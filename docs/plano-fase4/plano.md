@@ -26,7 +26,7 @@ As regras do `CLAUDE.md` valem para tudo:
   - 4G (F4-08);
   - 4H (F4-10);
   - 4I (F4-23);
-  - 4A (F4-01: verde-salva e creme, cubo isométrico);
+  - 4A (F4-01: azul-ardósia e creme, casa com coração);
   - 4J (F4-24: assistente com o Claude — frase, talão, PDF da escola; à espera de uma chave da API).
   - F4-03 (fotografia de perfil, só adultos), F4-04 (arrastar para reordenar), PDF da Casa dentro da app e F4-16c
     (casa inteligente com o Home Assistant).

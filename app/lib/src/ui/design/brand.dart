@@ -1,17 +1,16 @@
 import 'package:flutter/material.dart';
 
-/// As cores do símbolo: o verde-salva da marca, o creme, a hortelã e o damasco (as mesmas da paleta, suaves para os
+/// As cores do símbolo: o azul-ardósia da marca, o creme, o coral e o azul-céu (as mesmas da paleta, suaves para os
 /// olhos).
 abstract final class KubicoBrand {
-  static const sage = Color(0xFF3E6B57);
-  static const cream = Color(0xFFF7F5EF);
-  static const mint = Color(0xFFA5D1BB);
-  static const apricot = Color(0xFFE8956D);
-  static const night = Color(0xFF161A17);
+  static const slate = Color(0xFF3D5A80);
+  static const cream = Color(0xFFF6F4EF);
+  static const coral = Color(0xFFE07A5F);
+  static const sky = Color(0xFF98C1D9);
+  static const night = Color(0xFF1B2430);
 }
 
-/// O símbolo do Kubico: um cubo ("kubico") em perspetiva, com as três faces em creme, hortelã e damasco, sobre o
-/// verde-salva. O mesmo desenho serve para o logótipo na app e para os ícones das plataformas
+/// O símbolo do Kubico: uma casa em creme com um coração coral à porta, sobre o azul-ardósia. O mesmo desenho serve para o logótipo na app e para os ícones das plataformas
 /// (`tool/brand_icons_test.dart`), por isso não depende de imagens.
 class KubicoMark extends StatelessWidget {
   const KubicoMark({this.size = 72, super.key});
@@ -29,7 +28,7 @@ class KubicoMark extends StatelessWidget {
 /// Pinta o símbolo num quadrado. Com [fullBleed], o fundo ocupa tudo e o desenho fica na zona segura central (80 %),
 /// como pedem os ícones "maskable" da web e os adaptativos do Android; sem ele, o fundo é um quadrado arredondado.
 class KubicoMarkPainter extends CustomPainter {
-  const KubicoMarkPainter({this.fullBleed = false, this.background = KubicoBrand.sage});
+  const KubicoMarkPainter({this.fullBleed = false, this.background = KubicoBrand.slate});
 
   final bool fullBleed;
   final Color background;
@@ -47,48 +46,56 @@ class KubicoMarkPainter extends CustomPainter {
     // O desenho num quadrado de 1 × 1 (encolhido para a zona segura quando o fundo ocupa tudo).
     final scale = fullBleed ? side * 0.8 : side;
     final origin = fullBleed ? Offset(side * 0.1, side * 0.1) : Offset.zero;
-    Offset p(double x, double y) => origin + Offset(x * scale, y * scale);
-    Path face(List<Offset> points) => Path()..addPolygon(points, true);
+    // A casa desenha-se à volta do centro (0,5; 0,53) e aumenta-se um pouco para se ler bem mesmo pequena.
+    const grow = 1.18;
+    Offset p(double x, double y) =>
+        origin + Offset((0.5 + (x - 0.5) * grow) * scale, (0.53 + (y - 0.53) * grow) * scale);
 
-    // O cubo: o vértice de cima, o centro (onde se juntam as três faces) e os cantos.
-    final top = p(0.5, 0.2);
-    final left = p(0.22, 0.36);
-    final right = p(0.78, 0.36);
-    final center = p(0.5, 0.52);
-    final bottomLeft = p(0.22, 0.68);
-    final bottomRight = p(0.78, 0.68);
-    final bottom = p(0.5, 0.84);
-
-    // Os cantos arredondados vêm de um traço da mesma cor à volta de cada face.
-    void draw(List<Offset> points, Color color) {
-      final path = face(points);
-      canvas
-        ..drawPath(path, Paint()..color = color)
-        ..drawPath(
-          path,
-          Paint()
-            ..color = color
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = scale * 0.05
-            ..strokeJoin = StrokeJoin.round,
-        );
-    }
-
-    // A face de cima por último: tapa as junções das outras duas.
-    draw([left, center, bottom, bottomLeft], KubicoBrand.cream);
-    draw([center, right, bottomRight, bottom], KubicoBrand.apricot);
-    draw([top, right, center, left], KubicoBrand.mint);
-
-    // As arestas entre as faces, finas, na cor do fundo: o cubo lê-se mesmo pequeno (favicon).
-    final edge = Paint()
-      ..color = background
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = scale * 0.022
-      ..strokeCap = StrokeCap.butt;
+    // A casa: telhado em bico e cantos de baixo arredondados (o traço da mesma cor arredonda o bico e os beirais).
+    final house = Path()
+      ..moveTo(p(0.25, 0.5).dx, p(0.25, 0.5).dy)
+      ..lineTo(p(0.5, 0.285).dx, p(0.5, 0.285).dy)
+      ..lineTo(p(0.75, 0.5).dx, p(0.75, 0.5).dy)
+      ..lineTo(p(0.75, 0.73).dx, p(0.75, 0.73).dy)
+      ..arcToPoint(p(0.714, 0.768), radius: Radius.circular(scale * 0.036 * grow))
+      ..lineTo(p(0.286, 0.768).dx, p(0.286, 0.768).dy)
+      ..arcToPoint(p(0.25, 0.73), radius: Radius.circular(scale * 0.036 * grow))
+      ..close();
     canvas
-      ..drawLine(center, left, edge)
-      ..drawLine(center, right, edge)
-      ..drawLine(center, bottom, edge);
+      ..drawPath(house, Paint()..color = KubicoBrand.cream)
+      ..drawPath(
+        house,
+        Paint()
+          ..color = KubicoBrand.cream
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = scale * 0.04 * grow
+          ..strokeJoin = StrokeJoin.round,
+      );
+
+    // O coração: dois arcos e a ponta em baixo, ao centro da casa.
+    final cx = 0.5;
+    final heart = Path()
+      ..moveTo(p(cx, 0.696).dx, p(cx, 0.696).dy)
+      ..cubicTo(
+        p(cx - 0.09, 0.634).dx,
+        p(cx - 0.09, 0.634).dy,
+        p(cx - 0.125, 0.59).dx,
+        p(cx - 0.125, 0.59).dy,
+        p(cx - 0.125, 0.545).dx,
+        p(cx - 0.125, 0.545).dy,
+      )
+      ..arcToPoint(p(cx, 0.527), radius: Radius.circular(scale * 0.0625 * grow))
+      ..arcToPoint(p(cx + 0.125, 0.545), radius: Radius.circular(scale * 0.0625 * grow))
+      ..cubicTo(
+        p(cx + 0.125, 0.59).dx,
+        p(cx + 0.125, 0.59).dy,
+        p(cx + 0.09, 0.634).dx,
+        p(cx + 0.09, 0.634).dy,
+        p(cx, 0.696).dx,
+        p(cx, 0.696).dy,
+      )
+      ..close();
+    canvas.drawPath(heart, Paint()..color = KubicoBrand.coral);
   }
 
   @override
