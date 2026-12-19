@@ -16,10 +16,13 @@ namespace Kubico.Api.Tests;
 public class HomeTests(KubicoApiFactory factory) : IClassFixture<KubicoApiFactory>
 {
     [Theory]
-    [InlineData("2026-11-03", "2027-05-01", "2028-05-10")]
-    [InlineData("2026-05-05", "2026-05-01", "2026-05-10")]
-    [InlineData("2030-01-01", "2030-05-01", "2030-05-10")]
-    public void Road_tax_is_due_in_the_registration_month_and_inspections_follow_the_4_2_2_1_rule(
+    [InlineData("2026-05-05", "2026-05-01", "2026-05-10")] // até 2026, o mês da matrícula
+    [InlineData("2026-11-03", "2027-10-01", "2028-05-10")] // 2027: outubro (Decreto-Lei 161/2026, artigo 6.º)
+    [InlineData("2027-10-31", "2027-10-01", "2028-05-10")]
+    [InlineData("2027-11-01", "2028-04-01", "2028-05-10")] // desde 2028: abril (artigo 17.º do Código do IUC)
+    [InlineData("2030-01-01", "2030-04-01", "2030-05-10")]
+    [InlineData("2030-05-01", "2031-04-01", "2030-05-10")]
+    public void Road_tax_follows_the_2027_calendar_and_inspections_follow_the_4_2_2_1_rule(
         string today, string iuc, string inspection)
     {
         var registered = new DateOnly(2020, 5, 10);
@@ -27,6 +30,79 @@ public class HomeTests(KubicoApiFactory factory) : IClassFixture<KubicoApiFactor
 
         Assert.Equal(DateOnly.Parse(iuc), PortugalCalendar.NextIuc(registered, day));
         Assert.Equal(DateOnly.Parse(inspection), PortugalCalendar.NextInspection(registered, day));
+    }
+
+    [Fact]
+    public void A_car_registered_this_year_only_pays_the_yearly_road_tax_from_the_next()
+    {
+        Assert.Equal(new DateOnly(2028, 4, 1), PortugalCalendar.NextIuc(new DateOnly(2027, 2, 3), new DateOnly(2027, 3, 1)));
+        Assert.Empty(PortugalCalendar.IucDates(2026));
+        Assert.Equal([7, 10], PortugalCalendar.IucDates(2027).Select(d => d.Date.Month));
+        Assert.Equal([4, 7, 10], PortugalCalendar.IucDates(2028).Select(d => d.Date.Month));
+    }
+
+    [Fact]
+    public async Task The_documents_of_whoever_leaves_are_deleted_with_their_files_and_the_others_stay()
+    {
+        var (mum, auth, household) = await Fase1.HouseholdAsync(factory);
+        var url = $"/api/households/{household}/home";
+        var (leaver, leaverId) = await Fase1.MemberAsync(factory, mum, household, "Ana", HouseholdRole.Adult);
+        var (_, removedId) = await Fase1.MemberAsync(factory, mum, household, "Rui", HouseholdRole.Adult);
+        var (deleted, deletedId) = await Fase1.MemberAsync(factory, mum, household, "Zé", HouseholdRole.Adult);
+        var (_, childId, _) = await Fase1.ChildProfileAsync(factory, mum, household, "Rita");
+        var gone = new List<Guid>();
+        foreach (var owner in new[] { leaverId, removedId, deletedId, childId })
+        {
+            gone.Add(await DocumentWithFileAsync(mum, url, "Cartão de cidadão", owner));
+        }
+
+        var mine = await DocumentWithFileAsync(mum, url, "O meu passaporte", auth.User.Id);
+        var shared = await DocumentWithFileAsync(mum, url, "Seguro da casa", null);
+
+        (await leaver.PostAsync($"/api/households/{household}/leave", null)).EnsureSuccessStatusCode();
+        (await mum.DeleteAsync($"/api/households/{household}/members/{removedId}")).EnsureSuccessStatusCode();
+        (await mum.DeleteAsync($"/api/households/{household}/members/{childId}")).EnsureSuccessStatusCode();
+        using var deleteAccount = new HttpRequestMessage(HttpMethod.Delete, "/api/account")
+        {
+            Content = JsonContent.Create(new Kubico.Api.Auth.DeleteAccountRequest("palavra-passe-segura")),
+        };
+        (await deleted.SendAsync(deleteAccount)).EnsureSuccessStatusCode();
+
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<KubicoDbContext>();
+        var left = await db.HomeDocuments.Where(d => d.HouseholdId == household).Select(d => d.Id).ToListAsync();
+        Assert.Equal(new[] { mine, shared }.Order(), left.Order());
+        Assert.False(await db.HomeFiles.AnyAsync(f => gone.Contains(f.OwnerId)));
+        Assert.Equal(2, await db.HomeFiles.CountAsync(f => f.OwnerId == mine || f.OwnerId == shared));
+    }
+
+    [Fact]
+    public async Task The_daily_cleanup_deletes_the_documents_left_behind_before_this_rule()
+    {
+        var (mum, auth, household) = await Fase1.HouseholdAsync(factory);
+        var url = $"/api/households/{household}/home";
+        var mine = await DocumentWithFileAsync(mum, url, "O meu passaporte", auth.User.Id);
+        var orphan = await DocumentWithFileAsync(mum, url, "De quem já saiu", auth.User.Id);
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<KubicoDbContext>();
+        await db.HomeDocuments.Where(d => d.Id == orphan)
+            .ExecuteUpdateAsync(s => s.SetProperty(d => d.OwnerUserId, Guid.NewGuid()));
+
+        var report = await scope.ServiceProvider.GetRequiredService<Kubico.Api.Common.MaintenanceService>().RunAsync(default);
+
+        Assert.Equal(1, report.HomeDocuments);
+        Assert.Equal([mine], await db.HomeDocuments.Where(d => d.HouseholdId == household).Select(d => d.Id).ToListAsync());
+        Assert.False(await db.HomeFiles.AnyAsync(f => f.OwnerId == orphan));
+        Assert.True(await db.HomeFiles.AnyAsync(f => f.OwnerId == mine));
+    }
+
+    private static async Task<Guid> DocumentWithFileAsync(HttpClient client, string url, string name, Guid? owner)
+    {
+        var document = await NotificationTests.Post<DocumentDto>(client, $"{url}/documents",
+            new SaveDocumentRequest(DocumentKind.CitizenCard, name, owner, "12345678"));
+        using var pdf = new MultipartFormDataContent { { new ByteArrayContent("%PDF-1.4 cópia"u8.ToArray()), "file", "copia.pdf" } };
+        (await client.PostAsync($"{url}/files?ownerId={document.Id}", pdf)).EnsureSuccessStatusCode();
+        return document.Id;
     }
 
     [Fact]
@@ -112,12 +188,12 @@ public sealed class HomeReminderTests : IDisposable
     private readonly KubicoApiFactory _factory = new();
 
     [Fact]
-    public async Task On_the_first_of_february_the_household_hears_about_irs_road_tax_warranty_documents_and_birthdays()
+    public async Task On_the_first_of_february_the_household_hears_about_irs_warranty_documents_and_birthdays()
     {
         var (mum, auth, household) = await Fase1.HouseholdAsync(_factory);
         var (child, _, _) = await Fase1.ChildProfileAsync(_factory, mum, household, "Rita");
         var url = $"/api/households/{household}/home";
-        var day = new DateOnly(2027, 2, 1);
+        var day = new DateOnly(_factory.Today.Year + 1, 2, 1);
         await NotificationTests.Post<ApplianceDto>(mum, $"{url}/appliances", new SaveApplianceRequest(
             "Carro", ApplianceKind.Car, FirstRegistration: new DateOnly(2019, 2, 20)));
         await NotificationTests.Post<ApplianceDto>(mum, $"{url}/appliances", new SaveApplianceRequest(
@@ -141,7 +217,8 @@ public sealed class HomeReminderTests : IDisposable
         var mine = titles.Where(t => t.UserId == auth.User.Id).Select(t => t.Title).ToList();
 
         Assert.Contains("IRS: valida as faturas no e-Fatura até 25 de fevereiro", mine);
-        Assert.Contains("IUC de «Carro» para pagar este mês", mine);
+        // O IUC já não é no mês da matrícula (Decreto-Lei 161/2026).
+        Assert.DoesNotContain(mine, t => t.StartsWith("IUC"));
         Assert.Contains("A garantia de «Máquina da loiça» acaba daqui a 30 dias", mine);
         Assert.Contains("«Passaporte da Mãe» caduca daqui a 60 dias", mine);
         Assert.Contains("Amanhã faz anos: Avó", mine);
@@ -149,6 +226,39 @@ public sealed class HomeReminderTests : IDisposable
         Assert.Contains(titles, t => t.UserId != auth.User.Id && t.Title == "Amanhã faz anos: Avó");
         Assert.DoesNotContain(titles, t => t.UserId != auth.User.Id && t.Title.StartsWith("IRS"));
         _ = child;
+    }
+
+    [Fact]
+    public async Task On_the_first_of_april_the_road_tax_and_the_irs_are_two_warnings_and_two_cars_are_only_one()
+    {
+        var (mum, auth, household) = await Fase1.HouseholdAsync(_factory);
+        var year = Math.Max(_factory.Today.Year + 1, 2028);
+        foreach (var car in new[] { "Carro", "Carrinha" })
+        {
+            await NotificationTests.Post<ApplianceDto>(mum, $"/api/households/{household}/home/appliances", new SaveApplianceRequest(
+                car, ApplianceKind.Car, FirstRegistration: new DateOnly(2019, 2, 20)));
+        }
+
+        var zone = TimeZoneInfo.FindSystemTimeZoneById("Europe/Lisbon");
+        var local = new DateTime(year, 4, 1, 9, 2, 0);
+        _factory.Clock.SetUtcNow(new DateTimeOffset(local, zone.GetUtcOffset(local)).ToUniversalTime());
+        for (var run = 0; run < 2; run++)
+        {
+            await using var scope = _factory.Services.CreateAsyncScope();
+            await scope.ServiceProvider.GetRequiredService<ReminderService>().RunAsync(default);
+        }
+
+        await using var check = _factory.Services.CreateAsyncScope();
+        var titles = await check.ServiceProvider.GetRequiredService<KubicoDbContext>().Notifications.AsNoTracking()
+            .Where(n => n.Kind == NotificationKind.HomeReminder && n.UserId == auth.User.Id)
+            .Select(n => n.Title)
+            .ToListAsync();
+        Assert.Equal(
+            [
+                "IRS: a entrega da declaração começa hoje (até 30 de junho)",
+                "IUC para pagar até ao fim deste mês (acima de 100 €, pode ser em prestações)",
+            ],
+            titles.Order(StringComparer.Ordinal));
     }
 
     public void Dispose() => _factory.Dispose();

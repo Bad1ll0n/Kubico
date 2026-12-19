@@ -55,7 +55,7 @@ class _Server {
             'warrantyUntil': null,
             'plate': 'AA-00-BB',
             'firstRegistration': '2020-05-10',
-            'nextIuc': '2027-05-01',
+            'nextIuc': '2027-10-01',
             'nextInspection': '2028-05-10',
             'notes': null,
             'maintenance': [
@@ -143,7 +143,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Carro'));
     await tester.pumpAndSettle();
-    expect(find.text('IUC: pagar em 1/5/2027'), findsOneWidget);
+    expect(find.text('IUC: paga-se em outubro de 2027'), findsOneWidget);
+    expect(find.textContaining('a 1.ª prestação é em julho'), findsOneWidget);
     expect(find.text('Próxima inspeção: 10/5/2028'), findsOneWidget);
     await tester.tap(find.text('Feita'));
     await tester.pumpAndSettle();

@@ -236,7 +236,8 @@ class _DeleteAccountDialogState extends State<_DeleteAccountDialog> {
                 '• Sais de todas as casas. As casas onde mais ninguém tem conta são apagadas, com tudo o que têm '
                         '(incluindo os perfis de criança).\n'
                         '• Onde és a única pessoa a administrar, a administração passa para o adulto que lá está há mais tempo.\n'
-                        '• O que fizeste nas casas (tarefas feitas, artigos, eventos) fica para os outros, sem o teu nome.\n'
+                        '• O que fizeste nas casas (tarefas feitas, artigos, eventos) fica para os outros, sem o teu nome. '
+                        'Os teus documentos na Casa são apagados.\n'
                         '• Não se pode desfazer. Se quiseres, descarrega antes os teus dados.'
                     .tr,
               ),

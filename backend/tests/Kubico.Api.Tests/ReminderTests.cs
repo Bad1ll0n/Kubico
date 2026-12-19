@@ -38,7 +38,7 @@ public sealed class ReminderTests : IDisposable
         Assert.Equal(0, again);
         var reminder = Assert.Single(await RemindersAsync(NotificationKind.EventReminder));
         Assert.Equal(dadId, reminder.UserId);
-        Assert.Equal($"Lembrete: Natação às {start:HH:mm}", reminder.Title);
+        Assert.Equal($"Lembrete: Natação às {TimeZoneInfo.ConvertTime(start, Lisbon):HH:mm}", reminder.Title);
     }
 
     [Fact]
@@ -81,7 +81,7 @@ public sealed class ReminderTests : IDisposable
         (await dad.PostAsJsonAsync($"/api/households/{household}/chores/{dishes.Id}/complete", new { }, TestJson.Options))
             .EnsureSuccessStatusCode();
 
-        _factory.Clock.SetUtcNow(now.Date.AddHours(20).AddMinutes(2));
+        _factory.Clock.SetUtcNow(AtLisbon(today, new TimeOnly(20, 2)));
         var sent = await RunAsync();
 
         Assert.Equal(new TimeOnly(20, 0), bins.RemindAt);
@@ -99,7 +99,7 @@ public sealed class ReminderTests : IDisposable
         var now = _factory.Clock.GetUtcNow();
         var today = DateOnly.FromDateTime(now.UtcDateTime);
         await Fase1.ChoreAsync(admin, household, new SaveChoreRequest("Lixo", DueDate: today, AssigneeUserId: auth.User.Id));
-        var start = now.Date.AddHours(17).AddMinutes(30);
+        var start = AtLisbon(today, new TimeOnly(17, 30));
         await NotificationTests.Post<CalendarEventDto>(admin, $"/api/households/{household}/events",
             new SaveEventRequest("Natação", StartsAt: start, EndsAt: start.AddHours(1), ParticipantUserIds: [auth.User.Id]));
         // O Pai não quer o resumo da manhã.
@@ -108,9 +108,7 @@ public sealed class ReminderTests : IDisposable
             TestJson.Options)).EnsureSuccessStatusCode();
 
         // O fuso da casa é Lisboa: às 7h30 de lá.
-        var lisbon = TimeZoneInfo.FindSystemTimeZoneById("Europe/Lisbon");
-        var morning = new DateTimeOffset(today.ToDateTime(new TimeOnly(7, 31)), lisbon.GetUtcOffset(now.UtcDateTime));
-        _factory.Clock.SetUtcNow(morning);
+        _factory.Clock.SetUtcNow(AtLisbon(today, new TimeOnly(7, 31)));
         await RunAsync();
 
         var summaries = await RemindersAsync(NotificationKind.MorningSummary);
@@ -150,6 +148,15 @@ public sealed class ReminderTests : IDisposable
 
         Assert.Equal(System.Net.HttpStatusCode.BadRequest, tooMany.StatusCode);
         Assert.Equal(System.Net.HttpStatusCode.BadRequest, negative.StatusCode);
+    }
+
+    private static readonly TimeZoneInfo Lisbon = TimeZoneInfo.FindSystemTimeZoneById("Europe/Lisbon");
+
+    /// <summary>Uma hora de Lisboa (a da casa), com o desvio desse instante: certo também no dia da mudança de hora.</summary>
+    private static DateTimeOffset AtLisbon(DateOnly day, TimeOnly time)
+    {
+        var local = day.ToDateTime(time);
+        return new DateTimeOffset(local, Lisbon.GetUtcOffset(local)).ToUniversalTime();
     }
 
     private async Task<int> RunAsync()

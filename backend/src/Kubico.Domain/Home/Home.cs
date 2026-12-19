@@ -113,15 +113,48 @@ public class HouseContact
 /// <summary>As regras de Portugal (F4-08): IUC, inspeção periódica obrigatória (IPO) e IRS.</summary>
 public static class PortugalCalendar
 {
+    /// <summary>O primeiro ano com o calendário novo do IUC (Decreto-Lei n.º 161/2026, de 4 de agosto).</summary>
+    public const int NewIucYear = 2027;
+
     /// <summary>
-    /// O IUC paga-se no mês da primeira matrícula, todos os anos: o primeiro dia desse mês a partir de
-    /// <paramref name="today"/> (o deste ano, se ainda não passou o mês).
+    /// O mês (o seu primeiro dia) em que toda a gente tem IUC para pagar, a partir de <paramref name="today"/>. Até 2026,
+    /// o mês da matrícula; em 2027, outubro (artigo 6.º do Decreto-Lei 161/2026); desde 2028, abril (artigo 17.º do
+    /// Código do IUC). As prestações dependem do total de todos os veículos da pessoa, que a casa não sabe: estão nos
+    /// avisos (<see cref="IucDates"/>). No ano da matrícula, o imposto paga-se no registo, por isso só conta o seguinte.
     /// </summary>
     public static DateOnly NextIuc(DateOnly firstRegistration, DateOnly today)
     {
-        var thisYear = new DateOnly(today.Year, firstRegistration.Month, 1);
-        return thisYear.AddMonths(1) > today ? thisYear : thisYear.AddYears(1);
+        for (var year = Math.Max(today.Year, firstRegistration.Year + 1); ; year++)
+        {
+            var month = year < NewIucYear ? firstRegistration.Month : year == NewIucYear ? 10 : 4;
+            var due = new DateOnly(year, month, 1);
+            if (due.AddMonths(1) > today)
+            {
+                return due;
+            }
+        }
     }
+
+    /// <summary>
+    /// Os avisos do IUC de um ano com o calendário novo, no primeiro dia de cada mês de pagamento. Em 2027: outubro até
+    /// 500 €, julho e outubro acima disso. Desde 2028: abril até 100 €, abril e outubro até 500 €, e abril, julho e
+    /// outubro acima. O escalão é o total da pessoa, por isso o aviso diz a quem se aplica.
+    /// </summary>
+    public static IEnumerable<(DateOnly Date, string Title)> IucDates(int year) => year switch
+    {
+        < NewIucYear => [],
+        NewIucYear =>
+        [
+            (new DateOnly(year, 7, 1), "IUC: se o total dos teus carros passa de 500 €, paga a 1.ª prestação este mês"),
+            (new DateOnly(year, 10, 1), "IUC para pagar até ao fim deste mês"),
+        ],
+        _ =>
+        [
+            (new DateOnly(year, 4, 1), "IUC para pagar até ao fim deste mês (acima de 100 €, pode ser em prestações)"),
+            (new DateOnly(year, 7, 1), "IUC: se pagas em três prestações, a 2.ª é este mês"),
+            (new DateOnly(year, 10, 1), "IUC: se pagas em prestações, a última é este mês"),
+        ],
+    };
 
     /// <summary>
     /// A próxima inspeção de um ligeiro de passageiros: aos 4 anos da matrícula, depois de 2 em 2 anos até aos 8 e

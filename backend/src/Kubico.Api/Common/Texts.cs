@@ -390,6 +390,13 @@ public static partial class Texts
         ["A garantia de «{0}» acaba daqui a 30 dias"] = "The warranty for “{0}” ends in 30 days",
         ["Manutenção: {0} ({1})"] = "Maintenance: {0} ({1})",
         ["IUC de «{0}» para pagar este mês"] = "Road tax (IUC) for “{0}” is due this month",
+        ["IUC: se o total dos teus carros passa de 500 €, paga a 1.ª prestação este mês"] =
+            "Road tax (IUC): if the total for your cars is over €500, pay the 1st instalment this month",
+        ["IUC para pagar até ao fim deste mês"] = "Road tax (IUC) is due by the end of this month",
+        ["IUC para pagar até ao fim deste mês (acima de 100 €, pode ser em prestações)"] =
+            "Road tax (IUC) is due by the end of this month (over €100, you can pay in instalments)",
+        ["IUC: se pagas em três prestações, a 2.ª é este mês"] = "Road tax (IUC): if you pay in three instalments, the 2nd is due this month",
+        ["IUC: se pagas em prestações, a última é este mês"] = "Road tax (IUC): if you pay in instalments, the last one is due this month",
         ["Inspeção de «{0}» daqui a 30 dias"] = "Vehicle inspection for “{0}” in 30 days",
         ["IRS: valida as faturas no e-Fatura até 25 de fevereiro"] = "IRS: check your invoices on e-Fatura by 25 February",
         ["IRS: a entrega da declaração começa hoje (até 30 de junho)"] = "IRS: tax returns open today (until 30 June)",

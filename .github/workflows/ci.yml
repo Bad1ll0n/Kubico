@@ -20,6 +20,10 @@ jobs:
       - run: dotnet restore
       - run: dotnet build --no-restore -warnaserror
       - run: dotnet test --no-build
+      # A mesma suite num domingo em que muda a hora: os testes não podem depender do dia em que correm.
+      - run: dotnet test --no-build
+        env:
+          KUBICO_TEST_DATE: "2027-03-28"
 
   # Os mesmos testes no motor de produção: aplicam as migrações numa base PostgreSQL por servidor de testes e provam
   # a concorrência, as consultas e os índices únicos onde contam (em SQLite só se viam metade das diferenças).

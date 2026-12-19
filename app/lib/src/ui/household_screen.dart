@@ -232,14 +232,15 @@ class _HouseholdScreenState extends State<HouseholdScreen> {
         ? await _confirm(
             'Apagar o perfil de ${member.displayName}?'.tr,
             'O perfil deixa de existir e ${member.displayName} deixa de conseguir entrar. '
-                    'As tarefas feitas ficam no histórico.'
+                    'Os documentos deste perfil na Casa são apagados. As tarefas feitas ficam no histórico.'
                 .tr,
             'Apagar perfil'.tr,
           )
         : await _confirm(
             'Tirar ${member.displayName} da casa?'.tr,
             '${member.displayName} deixa de ver a casa. As tarefas que eram suas passam a quem vem a seguir na '
-                    'rotação, e deixa de estar nos eventos. As tarefas feitas ficam no histórico.'
+                    'rotação, e deixa de estar nos eventos. Os documentos dessa pessoa na Casa são apagados. '
+                    'As tarefas feitas ficam no histórico.'
                 .tr,
             'Tirar da casa'.tr,
           );
@@ -388,7 +389,9 @@ class _HouseholdScreenState extends State<HouseholdScreen> {
           )
         : await _confirm(
             'Sair de ${details.name}?'.tr,
-            'Deixas de ver a casa. As tarefas que eram tuas passam a quem vem a seguir na rotação.'.tr,
+            'Deixas de ver a casa. As tarefas que eram tuas passam a quem vem a seguir na rotação. '
+                    'Os teus documentos guardados na Casa são apagados.'
+                .tr,
             'Sair'.tr,
           );
     if (!confirmed || !mounted) return;

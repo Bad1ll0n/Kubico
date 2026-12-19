@@ -1,6 +1,7 @@
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using Kubico.Api.Auth;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -18,10 +19,15 @@ namespace Kubico.Api.Tests;
 public sealed class KubicoApiFactory : WebApplicationFactory<Program>
 {
     /// <summary>
-    /// Relógio controlado pelos testes: meia-noite UTC de hoje (no passado, para os tokens
-    /// JWT, que são validados com o relógio real, serem aceites).
+    /// Relógio controlado pelos testes: meia-noite UTC de um dia fixo, para o resultado não depender do dia em que
+    /// correm. Com a variável KUBICO_TEST_DATE (AAAA-MM-DD) corre-se tudo noutro dia: é assim que o CI experimenta um
+    /// domingo de verão e um dia de mudança de hora.
     /// </summary>
-    public FakeTimeProvider Clock { get; } = new(new DateTimeOffset(DateTime.UtcNow.Date, TimeSpan.Zero));
+    public FakeTimeProvider Clock { get; } = new(new DateTimeOffset(StartDate.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero));
+
+    private static DateOnly StartDate { get; } = Environment.GetEnvironmentVariable("KUBICO_TEST_DATE") is { Length: > 0 } date
+        ? DateOnly.ParseExact(date, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)
+        : new DateOnly(2026, 11, 4);
 
     public const string SupportEmail = "suporte@kubico.test";
 
@@ -53,8 +59,6 @@ public sealed class KubicoApiFactory : WebApplicationFactory<Program>
         builder.UseSetting("Database:MigrateOnStartup", "true");
         builder.UseSetting("Jwt:SigningKey", "test-signing-key-that-is-long-enough-0123456789");
 
-        // O relógio dos testes está à meia-noite e o JWT é validado com o relógio real: um token de acesso
-        // de 15 minutos já estaria expirado. Os testes dos refresh tokens usam o relógio falso (ver RefreshTokenTests).
         builder.UseSetting("Jwt:AccessTokenLifetimeMinutes", "1440");
 
         // O envio dos avisos para os telemóveis corre nos testes à mão (NotificationDispatcher), com o relógio falso.
@@ -76,6 +80,21 @@ public sealed class KubicoApiFactory : WebApplicationFactory<Program>
         builder.ConfigureTestServices(services =>
         {
             services.AddSingleton<TimeProvider>(Clock);
+
+            // O JWT valida-se com o relógio real, e o dos testes está parado noutro dia: a validade não se verifica aqui
+            // (a assinatura e o resto, sim), nem o SignalR fecha a ligação por causa dela. Os testes dos refresh tokens
+            // usam o relógio falso (ver RefreshTokenTests).
+            services.PostConfigure<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme, o =>
+            {
+                o.TokenValidationParameters.ValidateLifetime = false;
+                o.Events ??= new JwtBearerEvents();
+                var validated = o.Events.OnTokenValidated;
+                o.Events.OnTokenValidated = async context =>
+                {
+                    await validated(context);
+                    context.Properties.ExpiresUtc = null;
+                };
+            });
             services.AddSingleton<Kubico.Api.Shopping.IProductCatalog>(Products);
             services.AddSingleton<Kubico.Api.Assistant.IAssistant>(Assistant);
             services.AddSingleton<Kubico.Api.Home.IHomeAssistantClient>(HomeAssistant);

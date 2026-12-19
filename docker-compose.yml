@@ -67,7 +67,9 @@ services:
       retries: 3
       start_period: 30s
 
-  # Cópia de segurança da base, uma vez por dia, em ./backups (fora do Git); guardam-se 14 dias. Para repor:
+  # Cópia de segurança da base, uma vez por dia, em ./backups (fora do Git); guardam-se as 14 mais recentes, conte o tempo que
+  # contar entre elas. Uma cópia que falhe repete-se passados 5 minutos, e só substitui a anterior depois de lida
+  # com sucesso. `docker compose ps` mostra "unhealthy" se a última tiver mais de 26 horas. Para repor:
   #   docker compose exec -T db pg_restore -U kubico -d kubico --clean --if-exists < backups/kubico-AAAA-MM-DD.dump
   # A DataProtection:MasterKey (no .env) não vai na cópia: guarda-a noutro sítio, sem ela os segredos da 2FA e das
   # contas de calendário ligadas não se leem.
@@ -84,13 +86,25 @@ services:
     entrypoint:
       - sh
       - -c
-      - >-
+      - |
         while true; do
-        pg_dump -h db -U kubico -Fc kubico > /backups/kubico-$$(date +%F).dump.tmp &&
-        mv /backups/kubico-$$(date +%F).dump.tmp /backups/kubico-$$(date +%F).dump &&
-        find /backups -name 'kubico-*.dump' -mtime +14 -delete;
-        sleep 86400;
+          rm -f /backups/kubico-*.dump.tmp
+          name=/backups/kubico-$$(date +%F).dump
+          if pg_dump -h db -U kubico -Fc -f "$$name.tmp" kubico && pg_restore --list "$$name.tmp" > /dev/null && mv "$$name.tmp" "$$name"; then
+            ls -1 /backups/kubico-????-??-??.dump | sort -r | tail -n +15 | xargs -r rm -f --
+            echo "Cópia feita: $$name"
+            sleep 86400
+          else
+            echo "A cópia de segurança falhou; volta a tentar daqui a 5 minutos." >&2
+            sleep 300
+          fi
         done
+    healthcheck:
+      test: ["CMD-SHELL", "find /backups -name 'kubico-*.dump' -mmin -1560 | grep -q ."]
+      interval: 5m
+      timeout: 10s
+      retries: 1
+      start_period: 2m
 
 volumes:
   kubico-db:

@@ -22,7 +22,8 @@ public class MembershipService(
     /// <summary>
     /// Tira o membro da casa e arruma o que estava preso a ele: sai das rotações e as tarefas que eram suas passam a
     /// quem vem a seguir; deixa de participar nos eventos e de levar ou ir buscar; os pedidos de recompensa à espera
-    /// são cancelados; a ligação ao Google ou Outlook e os avisos desta casa desaparecem. O histórico (tarefas feitas,
+    /// são cancelados; a ligação ao Google ou Outlook e os avisos desta casa desaparecem; os documentos do cofre que
+    /// são dele apagam-se com os ficheiros (o cartão de cidadão de quem saiu não fica na casa). O histórico (tarefas feitas,
     /// pontos) fica. Um perfil de criança é apagado, porque só existe nesta casa. Nas contas Google, Outlook ou iCloud
     /// ligadas por ele a esta casa, o calendário do Kubico é apagado e o acesso retirado (como no "Desligar").
     /// </summary>
@@ -51,6 +52,15 @@ public class MembershipService(
             await db.MemberAbsences.Where(a => a.HouseholdId == householdId && a.UserId == userId).ToListAsync(ct));
         db.Allowances.RemoveRange(
             await db.Allowances.Where(a => a.HouseholdId == householdId && a.UserId == userId).ToListAsync(ct));
+        var documents = await db.HomeDocuments.Where(d => d.HouseholdId == householdId && d.OwnerUserId == userId).ToListAsync(ct);
+        var documentIds = documents.Select(d => d.Id).ToList();
+        db.HomeDocuments.RemoveRange(documents);
+        // Só os ids dos ficheiros: o conteúdo (até 10 MB cada) não precisa de vir à memória para se apagar.
+        var fileIds = await db.HomeFiles.Where(f => f.HouseholdId == householdId && documentIds.Contains(f.OwnerId))
+            .Select(f => f.Id).ToListAsync(ct);
+        db.Notifications.RemoveRange(await db.Notifications
+            .Where(n => n.HouseholdId == householdId && n.UserId != userId && n.EntityId != null && documentIds.Contains(n.EntityId.Value))
+            .ToListAsync(ct));
         db.Memberships.Remove(membership);
 
         var user = await db.Users.SingleAsync(u => u.Id == userId, ct);
@@ -70,7 +80,21 @@ public class MembershipService(
             db.ChorePhotos.RemoveRange(photos);
         }
 
-        await db.SaveChangesAsync(ct);
+        // Na mesma transação que o resto (a de quem chama, se já houver uma): ou sai tudo, ou não sai nada.
+        await using (var transaction = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(ct) : null)
+        {
+            await db.HomeFiles.Where(f => fileIds.Contains(f.Id)).ExecuteDeleteAsync(ct);
+            await db.SaveChangesAsync(ct);
+            if (transaction is not null)
+            {
+                await transaction.CommitAsync(ct);
+            }
+        }
+
+        if (documents.Count > 0)
+        {
+            await notifier.HomeChanged(householdId, ct);
+        }
 
         foreach (var chore in chores)
         {

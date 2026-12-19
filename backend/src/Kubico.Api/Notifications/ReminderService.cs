@@ -341,7 +341,7 @@ public class ReminderService(
 
     /// <summary>
     /// A área Casa (F4-07, F4-08, F4-12, F4-13), às 9h no fuso da casa: garantia a acabar daqui a 30 dias, manutenção
-    /// que vence hoje, IUC no primeiro dia do mês da matrícula, inspeção daqui a 30 dias, as datas do IRS (se a casa
+    /// que vence hoje, IUC no primeiro dia dos meses de pagamento, inspeção daqui a 30 dias, as datas do IRS (se a casa
     /// os quiser), documentos que caducam daqui a 60 e 30 dias (ao dono e a quem gere) e aniversários amanhã.
     /// </summary>
     private async Task<int> HomeRemindersAsync(DateTimeOffset now, CancellationToken ct)
@@ -358,6 +358,7 @@ public class ReminderService(
             }
 
             var reminders = new List<(Guid Entity, string Title, Guid? Owner, bool Everyone)>();
+            var paysRoadTax = false;
             foreach (var a in await db.Appliances.AsNoTracking().Where(a => a.HouseholdId == household.Id).ToListAsync(ct))
             {
                 if (a.WarrantyUntil == today.AddDays(30))
@@ -372,16 +373,21 @@ public class ReminderService(
 
                 if (a.FirstRegistration is { } first)
                 {
-                    if (Domain.Home.PortugalCalendar.NextIuc(first, today) == today)
-                    {
-                        reminders.Add((a.Id, $"IUC de «{a.Name}» para pagar este mês", null, false));
-                    }
-
+                    // No ano da matrícula o imposto paga-se no registo: o carro só conta a partir do ano seguinte.
+                    paysRoadTax |= first.Year < today.Year;
                     if (Domain.Home.PortugalCalendar.NextInspection(first, today) == today.AddDays(30))
                     {
                         reminders.Add((a.Id, $"Inspeção de «{a.Name}» daqui a 30 dias", null, false));
                     }
                 }
+            }
+
+            // Um só aviso por casa, e não um por carro: o IUC é um pagamento único por pessoa.
+            if (paysRoadTax)
+            {
+                reminders.AddRange(Domain.Home.PortugalCalendar.IucDates(today.Year)
+                    .Where(d => d.Date == today)
+                    .Select(d => (household.Id, d.Title, (Guid?)null, false)));
             }
 
             if (household.IrsReminders)
@@ -424,7 +430,8 @@ public class ReminderService(
                 List<Guid> recipients = owner is { } who
                     ? [.. managers.Append(who).Where(viewers.Contains).Distinct()]
                     : everyone ? viewers : managers;
-                sent += await SendAsync(household.Id, recipients, NotificationKind.HomeReminder, entity, dueAt, title, null, now, ct);
+                sent += await SendAsync(
+                    household.Id, recipients, NotificationKind.HomeReminder, entity, dueAt, title, null, now, ct, ReasonKey(entity, title));
             }
         }
 
@@ -453,6 +460,13 @@ public class ReminderService(
     }
 
     /// <summary>
+    /// A chave da reserva de um aviso da Casa: a coisa de que fala e o que diz. Só com a coisa, dois avisos do mesmo dia
+    /// (a garantia e a inspeção do carro, o IUC e o IRS a 1 de abril) engoliam-se um ao outro.
+    /// </summary>
+    private static Guid ReasonKey(Guid entity, string title) =>
+        new(System.Security.Cryptography.SHA256.HashData([.. entity.ToByteArray(), .. System.Text.Encoding.UTF8.GetBytes(title)]).AsSpan(0, 16));
+
+    /// <summary>
     /// Reserva o envio a cada pessoa (uma linha com índice único) e só a quem conseguiu reservar manda o aviso. Uma
     /// reserva que já existe (outra volta, outro processo) salta-se sem erro.
     /// </summary>
@@ -465,12 +479,13 @@ public class ReminderService(
         string title,
         string? body,
         DateTimeOffset now,
-        CancellationToken ct)
+        CancellationToken ct,
+        Guid? reservationKey = null)
     {
         var reserved = new List<Guid>();
         foreach (var userId in recipients.Distinct())
         {
-            var reservation = new SentReminder { UserId = userId, Kind = kind, EntityId = entityId, DueAt = dueAt, SentAt = now };
+            var reservation = new SentReminder { UserId = userId, Kind = kind, EntityId = reservationKey ?? entityId, DueAt = dueAt, SentAt = now };
             db.SentReminders.Add(reservation);
             try
             {

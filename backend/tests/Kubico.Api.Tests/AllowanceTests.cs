@@ -154,7 +154,8 @@ public sealed class AllowanceChangeTests : IDisposable
         (await admin.PutAsJsonAsync($"{url}/{rita}", new SaveAllowanceRequest(500), TestJson.Options)).EnsureSuccessStatusCode();
         var firstWeek = Allowance.PeriodStart(_factory.Today, AllowancePeriod.Weekly);
 
-        _factory.Clock.Advance(TimeSpan.FromDays(8));
+        // A terça-feira da semana seguinte: só uma semana acabada, seja qual for o dia em que se começa.
+        _factory.Clock.Advance(TimeSpan.FromDays(firstWeek.AddDays(8).DayNumber - _factory.Today.DayNumber));
         var toMonthly = await admin.PutAsJsonAsync($"{url}/{rita}", new SaveAllowanceRequest(500, Period: AllowancePeriod.Monthly), TestJson.Options);
         var lower = await admin.PutAsJsonAsync($"{url}/{rita}", new SaveAllowanceRequest(100), TestJson.Options);
         var same = await admin.PutAsJsonAsync($"{url}/{rita}", new SaveAllowanceRequest(500), TestJson.Options);

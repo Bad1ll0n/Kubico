@@ -80,6 +80,19 @@ class _HomeAreaScreenState extends State<HomeAreaScreen> {
     }
   }
 
+  /// O IUC é por mês, não por dia ("outubro de 2027").
+  String _roadTax(DateTime iuc) {
+    final month = '${monthName(iuc.month)} ${AppLanguage.isEnglish ? '' : 'de '}${iuc.year}';
+    return 'IUC: paga-se em $month'.tr;
+  }
+
+  /// As prestações dependem do total de todos os carros da pessoa (Decreto-Lei 161/2026), que a casa não sabe.
+  Widget? _roadTaxNote(DateTime iuc) => switch (iuc.year) {
+    < 2027 => null,
+    2027 => Text('Se o total dos teus carros passa de 500 €, a 1.ª prestação é em julho.'.tr),
+    _ => Text('Se o total dos teus carros passa de 100 €, podes pagar em prestações.'.tr),
+  };
+
   String _date(DateTime? d) => d == null ? '—' : '${d.day}/${d.month}/${d.year}';
 
   @override
@@ -173,7 +186,7 @@ class _HomeAreaScreenState extends State<HomeAreaScreen> {
             childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
             expandedCrossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              if (a.nextIuc != null) Text('IUC: pagar em ${_date(a.nextIuc)}'.tr),
+              if (a.nextIuc case final DateTime iuc) ...[Text(_roadTax(iuc)), ?_roadTaxNote(iuc)],
               if (a.nextInspection != null) Text('Próxima inspeção: ${_date(a.nextInspection)}'.tr),
               for (final m in a.maintenance)
                 ListTile(

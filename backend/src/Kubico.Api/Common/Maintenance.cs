@@ -8,7 +8,7 @@ namespace Kubico.Api.Common;
 
 /// <summary>O que uma limpeza apagou ou acertou (para o registo e os testes).</summary>
 public record MaintenanceReport(
-    int Activity, int Notifications, int RefreshTokens, int Photos, int RecurrenceEnds, int Purchases = 0, int SentReminders = 0, int AssistantUsage = 0);
+    int Activity, int Notifications, int RefreshTokens, int Photos, int RecurrenceEnds, int Purchases = 0, int SentReminders = 0, int AssistantUsage = 0, int HomeDocuments = 0);
 
 /// <summary>
 /// Limpezas que não dependem de ninguém abrir um ecrã (P13): o histórico com mais de 30 dias, os avisos com mais de
@@ -37,7 +37,27 @@ public class MaintenanceService(KubicoDbContext db, TimeProvider clock)
             await db.PurchaseRecords.Where(p => p.PurchasedAt < now - Shopping.ShoppingInsightsEndpoints.History).ExecuteDeleteAsync(ct),
             await db.SentReminders.Where(r => r.SentAt < now - TimeSpan.FromDays(60)).ExecuteDeleteAsync(ct),
             // Os contadores diários do assistente só servem no próprio dia; ficam 7 dias.
-            await db.AssistantUsages.Where(u => u.Day < DateOnly.FromDateTime(now.UtcDateTime).AddDays(-7)).ExecuteDeleteAsync(ct));
+            await db.AssistantUsages.Where(u => u.Day < DateOnly.FromDateTime(now.UtcDateTime).AddDays(-7)).ExecuteDeleteAsync(ct),
+            await PruneDocumentsOfLeaversAsync(ct));
+    }
+
+    /// <summary>
+    /// Os documentos do cofre de quem já não está na casa (quem saiu antes de o <c>MembershipService</c> os apagar), com
+    /// os seus ficheiros. Os da casa (sem dono) ficam.
+    /// </summary>
+    private async Task<int> PruneDocumentsOfLeaversAsync(CancellationToken ct)
+    {
+        var orphans = await db.HomeDocuments
+            .Where(d => d.OwnerUserId != null && !db.Memberships.Any(m => m.HouseholdId == d.HouseholdId && m.UserId == d.OwnerUserId))
+            .Select(d => d.Id)
+            .ToListAsync(ct);
+        if (orphans.Count == 0)
+        {
+            return 0;
+        }
+
+        await db.HomeFiles.Where(f => orphans.Contains(f.OwnerId)).ExecuteDeleteAsync(ct);
+        return await db.HomeDocuments.Where(d => orphans.Contains(d.Id)).ExecuteDeleteAsync(ct);
     }
 
     /// <summary>

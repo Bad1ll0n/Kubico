@@ -2,6 +2,11 @@
 
 Versão `6fc194d`, 19/12/2026. Junta os relatórios 01 a 07. Os achados marcados com ✔ foram confirmados no código uma segunda vez, fora do relatório que os encontrou.
 
+## Estado
+
+- **5A feito** (A1 a A5), mais o B9 do relatório 02: dois avisos da Casa no mesmo dia já não se engolem.
+- 5B a 5H por fazer.
+
 ## Veredicto
 
 A base é sólida: 398 testes do backend passam em SQLite e em PostgreSQL, 201 da app passam, o isolamento entre casas está certo nos endpoints revistos e não há segredos no repositório.

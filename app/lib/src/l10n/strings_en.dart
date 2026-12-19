@@ -468,7 +468,11 @@ const englishTexts = <String, String>{
   'Guarda os equipamentos da casa: a garantia, a manutenção e, no carro, o IUC e a inspeção.':
       'Keep the household appliances: warranty, maintenance and, for the car, road tax and inspection.',
   'Garantia até {0}': 'Warranty until {0}',
-  'IUC: pagar em {0}': 'Road tax (IUC): pay in {0}',
+  'IUC: paga-se em {0}': 'Road tax (IUC): due in {0}',
+  'Se o total dos teus carros passa de 500 €, a 1.ª prestação é em julho.':
+      'If the total for your cars is over €500, the 1st instalment is in July.',
+  'Se o total dos teus carros passa de 100 €, podes pagar em prestações.':
+      'If the total for your cars is over €100, you can pay in instalments.',
   'Próxima inspeção: {0}': 'Next inspection: {0}',
   'Feita': 'Done',
   'Juntar fatura ou manual': 'Attach invoice or manual',
@@ -613,11 +617,10 @@ const englishTexts = <String, String>{
   'Passar': 'Hand over',
   'A administração passou para {0}.': 'Administration passed to {0}.',
   'Apagar o perfil de {0}?': 'Delete {0}\'s profile?',
-  'O perfil deixa de existir e {0} deixa de conseguir entrar. As tarefas feitas ficam no histórico.':
-      'The profile stops existing and {0} can no longer sign in. Chores done stay in the history.',
+  'O perfil deixa de existir e {0} deixa de conseguir entrar. Os documentos deste perfil na Casa são apagados. As tarefas feitas ficam no histórico.': 'The profile stops existing and {0} can no longer sign in. Their documents in Home are deleted. Chores done stay in the history.',
   'Apagar perfil': 'Delete profile',
   'Tirar {0} da casa?': 'Remove {0} from the household?',
-  '{0} deixa de ver a casa. As tarefas que eram suas passam a quem vem a seguir na rotação, e deixa de estar nos eventos. As tarefas feitas ficam no histórico.': '{0} will no longer see the household. Their chores go to whoever is next in the rotation, and they are taken off events. Chores done stay in the history.',
+  '{0} deixa de ver a casa. As tarefas que eram suas passam a quem vem a seguir na rotação, e deixa de estar nos eventos. Os documentos dessa pessoa na Casa são apagados. As tarefas feitas ficam no histórico.': '{0} will no longer see the household. Their chores go to whoever is next in the rotation, and they are taken off events. Their documents in Home are deleted. Chores done stay in the history.',
   'Tirar da casa': 'Remove from household',
   'Perfil de {0} apagado.': '{0}\'s profile deleted.',
   '{0} já não está na casa.': '{0} is no longer in the household.',
@@ -635,8 +638,7 @@ const englishTexts = <String, String>{
   'És o último membro com conta. A casa é apagada com tudo o que tem: listas, tarefas, calendário, recompensas e os perfis das crianças.': 'You\'re the last member with an account. The household is deleted with everything in it: lists, chores, calendar, rewards and the children\'s profiles.',
   'Sair e apagar': 'Leave and delete',
   'Sair de {0}?': 'Leave {0}?',
-  'Deixas de ver a casa. As tarefas que eram tuas passam a quem vem a seguir na rotação.':
-      'You will no longer see the household. Your chores go to whoever is next in the rotation.',
+  'Deixas de ver a casa. As tarefas que eram tuas passam a quem vem a seguir na rotação. Os teus documentos guardados na Casa são apagados.': 'You will no longer see the household. Your chores go to whoever is next in the rotation. Your documents stored in Home are deleted.',
   'Sair': 'Leave',
   'Casa': 'Household',
   'Convidar': 'Invite',
@@ -850,7 +852,7 @@ const englishTexts = <String, String>{
   'Os calendários que o subscreveram deixam de receber os eventos.':
       'Calendars that subscribed to it stop getting the events.',
   'Marca a ausência no menu ao lado do nome (as das crianças, marca-as um adulto). Enquanto estiver fora, as rotações saltam essa pessoa e as tarefas que lhe cabiam passam a quem vem a seguir; as que não têm a quem passar ficam em pausa até ela voltar.': 'Set the absence in the menu next to their name (an adult sets the children\'s). While they are away, rotations skip that person and their chores go to whoever is next; those nobody can take are paused until they\'re back.',
-  '• Sais de todas as casas. As casas onde mais ninguém tem conta são apagadas, com tudo o que têm (incluindo os perfis de criança).\n• Onde és a única pessoa a administrar, a administração passa para o adulto que lá está há mais tempo.\n• O que fizeste nas casas (tarefas feitas, artigos, eventos) fica para os outros, sem o teu nome.\n• Não se pode desfazer. Se quiseres, descarrega antes os teus dados.': '• You leave every household. Households where nobody else has an account are deleted, with everything in them (including child profiles).\n• Where you are the only admin, administration passes to the adult who has been there longest.\n• What you did in the households (chores done, items, events) stays for the others, without your name.\n• This can\'t be undone. If you like, download your data first.',
+  '• Sais de todas as casas. As casas onde mais ninguém tem conta são apagadas, com tudo o que têm (incluindo os perfis de criança).\n• Onde és a única pessoa a administrar, a administração passa para o adulto que lá está há mais tempo.\n• O que fizeste nas casas (tarefas feitas, artigos, eventos) fica para os outros, sem o teu nome. Os teus documentos na Casa são apagados.\n• Não se pode desfazer. Se quiseres, descarrega antes os teus dados.': '• You leave every household. Households where nobody else has an account are deleted, with everything in them (including child profiles).\n• Where you are the only admin, administration passes to the adult who has been there longest.\n• What you did in the households (chores done, items, events) stays for the others, without your name. Your documents in Home are deleted.\n• This can\'t be undone. If you like, download your data first.',
   'Quem és?': 'Who are you?',
   'Sou {0}': 'I am {0}',
   '{0} está a usar o painel': '{0} is using the panel',
