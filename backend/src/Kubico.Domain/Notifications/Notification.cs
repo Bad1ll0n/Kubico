@@ -52,6 +52,12 @@ public enum NotificationKind
 
     /// <summary>Um aviso foi fixado no mural da casa.</summary>
     WallAnnouncement = 16,
+
+    /// <summary>Alguém da casa chegou bem a um sítio ("Cheguei bem").</summary>
+    CheckIn = 17,
+
+    /// <summary>Pediram-te para avisares quando chegares.</summary>
+    CheckInRequested = 18,
 }
 
 /// <summary>

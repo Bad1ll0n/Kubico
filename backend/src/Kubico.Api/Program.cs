@@ -319,6 +319,7 @@ api.MapHomeEndpoints();
 api.MapAssistantEndpoints();
 api.MapProfilePhotoEndpoints();
 api.MapWallEndpoints();
+api.MapCheckInEndpoints();
 api.MapSmartHomeEndpoints();
 api.MapProductEndpoints();
 api.MapChoreEndpoints();

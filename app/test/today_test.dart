@@ -130,6 +130,9 @@ class _Server {
             },
           ],
         ],
+        'checkIns': [
+          {'id': 'k1', 'userId': 'rita', 'place': 'School', 'label': null, 'createdAt': '2026-11-10T08:42:00Z'},
+        ],
         'notes': [
           {
             'id': 'n1',
@@ -140,6 +143,7 @@ class _Server {
           },
         ],
       }),
+      '/api/households/h1/check-ins' => _json({}),
       '/api/me' => _json({
         'user': {
           'id': me,
@@ -398,6 +402,36 @@ void main() {
       await tester.tap(find.text('Renda'));
       expect(opened, [HouseholdModule.expenses]);
     });
+  });
+
+  testWidgets('"Cheguei bem": mostra quem já chegou e avisa a casa com um toque', (tester) async {
+    await withClock(Clock.fixed(morning), () async {
+      final server = _Server(me: 'mae', role: 'Admin');
+      await _pump(tester, server);
+      expect(find.text('Rita chegou à escola'), findsOneWidget);
+
+      await tester.scrollUntilVisible(find.widgetWithText(FilledButton, 'Cheguei bem'), 200);
+      await tester.tap(find.widgetWithText(FilledButton, 'Cheguei bem'));
+      await tester.pumpAndSettle();
+      expect(find.text('A casa recebe um aviso. Não se partilha a tua localização.'), findsOneWidget);
+      await tester.tap(find.text('Trabalho'));
+      await tester.tap(find.text('Avisar a casa'));
+      await tester.pumpAndSettle();
+      final sent = server.requests.singleWhere((r) => r.startsWith('POST /api/households/h1/check-ins'));
+      expect(sent, contains('"place":"Work"'));
+      expect(sent, contains('"id":'));
+      expect(find.text('A casa já sabe que chegaste.'), findsOneWidget);
+    });
+  });
+
+  test('quem chegou lê-se na pessoa certa', () {
+    final mine = CheckIn(id: 'k', userId: 'u', place: CheckInPlace.other, label: 'Natação', at: DateTime(2026));
+    expect(mine.arrived, 'chegou: Natação');
+    expect(mine.arrivedMine, 'Chegaste: Natação');
+    expect(
+      CheckIn(id: 'k', userId: 'u', place: CheckInPlace.school, label: null, at: DateTime(2026)).arrivedMine,
+      'Chegaste à escola',
+    );
   });
 
   testWidgets('um evento só dos outros fica no resto da casa', (tester) async {

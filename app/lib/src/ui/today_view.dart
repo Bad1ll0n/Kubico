@@ -21,6 +21,7 @@ import 'payments_view.dart' show describeDue, paymentIcon;
 import 'deferred.dart';
 import 'quick_add.dart';
 import 'wall_screen.dart' deferred as wall;
+import '../shopping/shopping_repository.dart' show newItemId;
 import 'theme.dart';
 
 /// O meu dia, num só ecrã (é o ecrã inicial): quem está em casa, os meus pontos, a minha agenda e as minhas tarefas
@@ -48,6 +49,7 @@ class _TodayData {
     this.notes,
     this.payments,
     this.wall,
+    this.checkIns,
   });
 
   final HouseholdDetails details;
@@ -65,6 +67,9 @@ class _TodayData {
 
   /// O mural: os avisos fixados e as mensagens mais recentes.
   final WallPage? wall;
+
+  /// Quem avisou hoje que chegou.
+  final List<CheckIn>? checkIns;
 }
 
 class _TodayViewState extends State<TodayView> {
@@ -85,6 +90,7 @@ class _TodayViewState extends State<TodayView> {
         notes: bundle.notes,
         payments: bundle.payments,
         wall: bundle.wall,
+        checkIns: bundle.checkIns,
       );
     },
   );
@@ -117,6 +123,7 @@ class _TodayViewState extends State<TodayView> {
       _Greeting(name: data.details.member(me?.id)?.displayName ?? me?.displayName ?? '', today: today),
       _WhoIsHome(details: data.details, absences: data.absences, today: today),
       if (data.notes case final notes? when notes.isNotEmpty) _notes(notes),
+      if (data.checkIns case final checkIns?) _checkIns(data, checkIns, me?.id),
       if (data.wall case final wall?) _wall(data, wall),
       if (data.rewards != null) ?_myPoints(data, me?.id),
       if (data.calendar != null) _agenda(data, me?.id, today),
@@ -481,6 +488,88 @@ class _TodayViewState extends State<TodayView> {
           ),
       ],
     );
+  }
+
+  /// "Cheguei bem": quem já avisou hoje, o botão para avisar e o pedido a alguém para avisar.
+  Widget _checkIns(_TodayData data, List<CheckIn> checkIns, String? me) {
+    final colors = context.kubico.area(KubicoArea.today);
+    final others = data.details.members.where((m) => m.userId != me).toList();
+    return _Block(
+      key: const ValueKey('checkins'),
+      header: SectionHeader('Cheguei bem'.tr, icon: Icons.where_to_vote_rounded, color: colors.color),
+      children: [
+        for (final c in checkIns)
+          _Line(
+            leading: switch (data.details.member(c.userId)) {
+              final m? => MemberAvatar(name: m.displayName, color: m.color, emoji: m.avatar, photo: m.photo, size: 32),
+              null => const Icon(Icons.person_rounded),
+            },
+            title: c.userId == me ? c.arrivedMine : '${data.details.member(c.userId)?.displayName ?? ''} ${c.arrived}',
+            subtitle: formatTime(c.at.toLocal()),
+          ),
+        if (checkIns.isEmpty) _Empty('Ninguém avisou ainda hoje.'.tr),
+        Padding(
+          padding: const EdgeInsets.only(top: KubicoSpace.s8, right: KubicoSpace.s8),
+          // Lado a lado quando cabem; com letra grande, um por baixo do outro.
+          child: Wrap(
+            spacing: KubicoSpace.s8,
+            runSpacing: KubicoSpace.s8,
+            children: [
+              FilledButton.tonalIcon(
+                onPressed: _checkIn,
+                icon: const Icon(Icons.where_to_vote_rounded),
+                label: Text('Cheguei bem'.tr),
+              ),
+              if (others.isNotEmpty)
+                TextButton.icon(
+                  onPressed: () => _askToCheckIn(others),
+                  icon: const Icon(Icons.notifications_active_rounded),
+                  label: Text('Pedir aviso'.tr),
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Future<void> _checkIn() async {
+    final chosen = await showModalBottomSheet<(CheckInPlace, String?)>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (_) => const _CheckInSheet(),
+    );
+    if (chosen == null || !mounted) return;
+    final (place, label) = chosen;
+    try {
+      await context.read<ApiClient>().checkIn(_household.id, id: newItemId(), place: place, label: label);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('A casa já sabe que chegaste.'.tr)));
+      await _loader.load();
+    } catch (e) {
+      if (mounted) showError(context, e);
+    }
+  }
+
+  Future<void> _askToCheckIn(List<Member> others) async {
+    final chosen = await showModalBottomSheet<(Member, String?)>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (_) => _AskToCheckInSheet(members: others),
+    );
+    if (chosen == null || !mounted) return;
+    final (member, where) = chosen;
+    try {
+      await context.read<ApiClient>().askToCheckIn(_household.id, member.userId, where: where);
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('Pedimos a ${member.displayName} que avise quando chegar.'.tr)));
+      }
+    } catch (e) {
+      if (mounted) showError(context, e);
+    }
   }
 
   void _openWall() => pushDeferred<void>(context, wall.loadLibrary, () => wall.WallScreen(household: _household));
@@ -874,6 +963,152 @@ class _Empty extends StatelessWidget {
     child: Text(
       text,
       style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
+    ),
+  );
+}
+
+/// Onde chegaste: casa, escola, trabalho ou outro sítio (com o nome).
+class _CheckInSheet extends StatefulWidget {
+  const _CheckInSheet();
+
+  @override
+  State<_CheckInSheet> createState() => _CheckInSheetState();
+}
+
+class _CheckInSheetState extends State<_CheckInSheet> {
+  var _place = CheckInPlace.home;
+  final _label = TextEditingController();
+  String? _error;
+
+  @override
+  void dispose() {
+    _label.dispose();
+    super.dispose();
+  }
+
+  void _send() {
+    final label = _label.text.trim();
+    if (_place == CheckInPlace.other && label.isEmpty) {
+      setState(() => _error = 'Diz onde chegaste.'.tr);
+      return;
+    }
+    Navigator.pop(context, (_place, _place == CheckInPlace.other ? label : null));
+  }
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: EdgeInsets.fromLTRB(16, 0, 16, 16 + MediaQuery.viewInsetsOf(context).bottom),
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('Onde chegaste?'.tr, style: Theme.of(context).textTheme.titleLarge),
+        const SizedBox(height: 4),
+        Text(
+          'A casa recebe um aviso. Não se partilha a tua localização.'.tr,
+          style: Theme.of(context).textTheme.bodyMedium,
+        ),
+        const SizedBox(height: 12),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final place in CheckInPlace.values)
+              ChoiceChip(
+                label: Text(place.label),
+                selected: _place == place,
+                onSelected: (_) => setState(() {
+                  _place = place;
+                  _error = null;
+                }),
+              ),
+          ],
+        ),
+        if (_place == CheckInPlace.other) ...[
+          const SizedBox(height: 12),
+          TextField(
+            controller: _label,
+            autofocus: true,
+            maxLength: 60,
+            textCapitalization: TextCapitalization.sentences,
+            decoration: InputDecoration(labelText: 'Onde?'.tr, hintText: 'Natação, casa da avó…'.tr, errorText: _error),
+            onSubmitted: (_) => _send(),
+          ),
+        ],
+        const SizedBox(height: 12),
+        Align(
+          alignment: Alignment.centerRight,
+          child: FilledButton.icon(
+            onPressed: _send,
+            icon: const Icon(Icons.where_to_vote_rounded),
+            label: Text('Avisar a casa'.tr),
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+/// A quem pedir que avise quando chegar (e, se quiseres, onde).
+class _AskToCheckInSheet extends StatefulWidget {
+  const _AskToCheckInSheet({required this.members});
+
+  final List<Member> members;
+
+  @override
+  State<_AskToCheckInSheet> createState() => _AskToCheckInSheetState();
+}
+
+class _AskToCheckInSheetState extends State<_AskToCheckInSheet> {
+  Member? _who;
+  final _where = TextEditingController();
+
+  @override
+  void dispose() {
+    _where.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: EdgeInsets.fromLTRB(16, 0, 16, 16 + MediaQuery.viewInsetsOf(context).bottom),
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('Pedir para avisar quando chegar'.tr, style: Theme.of(context).textTheme.titleLarge),
+        const SizedBox(height: 12),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final m in widget.members)
+              ChoiceChip(
+                avatar: MemberAvatar(name: m.displayName, color: m.color, emoji: m.avatar, photo: m.photo, size: 24),
+                label: Text(m.displayName),
+                selected: _who == m,
+                onSelected: (_) => setState(() => _who = m),
+              ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        TextField(
+          controller: _where,
+          maxLength: 60,
+          textCapitalization: TextCapitalization.sentences,
+          decoration: InputDecoration(labelText: 'Onde? (opcional)'.tr),
+        ),
+        const SizedBox(height: 12),
+        Align(
+          alignment: Alignment.centerRight,
+          child: FilledButton(
+            onPressed: _who == null
+                ? null
+                : () => Navigator.pop(context, (_who!, _where.text.trim().isEmpty ? null : _where.text.trim())),
+            child: Text('Pedir'.tr),
+          ),
+        ),
+      ],
     ),
   );
 }

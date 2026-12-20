@@ -221,6 +221,8 @@ public static class AccountEndpoints
                     Casa = Casa(r.HouseholdId), Entidade = r.EntityName ?? r.EntityId, Estado = r.ToState, Tarefa = r.ChoreTitle,
                     Pontos = r.Points, CriadaPorMim = r.CreatedByUserId == userId, CriadaEm = r.CreatedAt,
                 }),
+            Chegadas = (await db.CheckIns.AsNoTracking().Where(c => c.UserId == userId).ToListAsync(ct))
+                .Select(c => new { Casa = Casa(c.HouseholdId), Sitio = c.Label ?? c.Place.ToString(), Em = c.CreatedAt }),
             Mural = (await db.WallPosts.AsNoTracking().Where(p => p.AuthorUserId == userId).ToListAsync(ct))
                 .Select(p => new
                 {

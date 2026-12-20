@@ -59,6 +59,7 @@ public class KubicoDbContext(DbContextOptions<KubicoDbContext> options) : DbCont
     public DbSet<NotificationPreferences> NotificationPreferences => Set<NotificationPreferences>();
     public DbSet<SentReminder> SentReminders => Set<SentReminder>();
     public DbSet<UserPhoto> UserPhotos => Set<UserPhoto>();
+    public DbSet<CheckIn> CheckIns => Set<CheckIn>();
     public DbSet<Kubico.Domain.Wall.WallPost> WallPosts => Set<Kubico.Domain.Wall.WallPost>();
     public DbSet<Kubico.Domain.Wall.WallPhoto> WallPhotos => Set<Kubico.Domain.Wall.WallPhoto>();
     public DbSet<Kubico.Domain.Wall.WallReaction> WallReactions => Set<Kubico.Domain.Wall.WallReaction>();
@@ -526,6 +527,16 @@ public class KubicoDbContext(DbContextOptions<KubicoDbContext> options) : DbCont
         {
             e.HasKey(b => new { b.Scope, b.Day });
             e.Property(b => b.Scope).HasMaxLength(50);
+        });
+
+        modelBuilder.Entity<CheckIn>(e =>
+        {
+            e.Property(x => x.Place).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.Label).HasMaxLength(CheckIn.MaxLabel);
+            e.HasIndex(x => new { x.HouseholdId, x.CreatedAt });
+            e.HasIndex(x => x.UserId);
+            e.HasOne<Household>().WithMany().HasForeignKey(x => x.HouseholdId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<User>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
         });
 
         modelBuilder.Entity<Kubico.Domain.Wall.WallPost>(e =>

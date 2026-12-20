@@ -23,7 +23,8 @@ public sealed record TodayDto(
     object? Rewards,
     object? Notes = null,
     object? Payments = null,
-    object? Wall = null);
+    object? Wall = null,
+    object? CheckIns = null);
 
 public static class TodayEndpoints
 {
@@ -84,10 +85,11 @@ public static class TodayEndpoints
 
         // O mural é de todos os membros: os avisos fixados e as duas mensagens mais recentes.
         var wall = await Wall.WallEndpoints.GetWall(householdId, null, 2, principal, db, access, ct);
+        var checkIns = await CheckInEndpoints.GetToday(householdId, principal, db, access, clock, ct);
 
         return Results.Ok(new TodayDto(
             details, Value(absences) ?? Array.Empty<object>(), Value(chores), Value(calendar), Value(lists), Value(rewards), notes, payments,
-            Value(wall)));
+            Value(wall), Value(checkIns)));
     }
 
     /// <summary>O conteúdo de uma resposta 200; null para as outras (sem acesso à área).</summary>

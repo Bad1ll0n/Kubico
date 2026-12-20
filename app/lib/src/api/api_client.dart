@@ -256,7 +256,9 @@ class ApiClient {
     final notes = json['notes'];
     final payments = json['payments'];
     final wall = json['wall'];
+    final checkIns = json['checkIns'];
     return TodayBundle(
+      checkIns: checkIns == null ? null : _readable(checkIns, CheckIn.fromJson),
       wall: wall == null ? null : WallPage.fromJson(wall as Map<String, dynamic>),
       notes: notes == null ? null : _readable(notes, HouseNote.fromJson),
       payments: payments == null ? null : _readable(payments, DuePayment.fromJson),
@@ -768,6 +770,14 @@ class ApiClient {
       activityId: json['activityId'] as int?,
     );
   }
+
+  /// "Cheguei bem": avisa a casa (com o [id] escolhido na app, repetir não avisa duas vezes).
+  Future<void> checkIn(String householdId, {required String id, required CheckInPlace place, String? label}) =>
+      _send('POST', '/api/households/$householdId/check-ins', body: {'id': id, 'place': place.wire, 'label': ?label});
+
+  /// Pede a alguém da casa que avise quando chegar.
+  Future<void> askToCheckIn(String householdId, String userId, {String? where}) =>
+      _send('POST', '/api/households/$householdId/check-ins/ask', body: {'userId': userId, 'where': ?where});
 
   /// Uma página do mural; com [before], as mensagens anteriores a esse instante.
   Future<WallPage> getWall(String householdId, {DateTime? before}) async {

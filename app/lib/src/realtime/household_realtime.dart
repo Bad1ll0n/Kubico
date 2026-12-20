@@ -100,6 +100,11 @@ class RewardsChanged extends HouseholdEvent {
   const RewardsChanged();
 }
 
+/// Alguém avisou que chegou ("Cheguei bem").
+class CheckInsChanged extends HouseholdEvent {
+  const CheckInsChanged();
+}
+
 /// O mural mudou (mensagem nova, apagada, fixada ou reação).
 class WallChanged extends HouseholdEvent {
   const WallChanged();
@@ -256,6 +261,7 @@ class HouseholdRealtime {
     connection.on('PaymentsChanged', (args) => _emit(args, (_) => const PaymentsChanged()));
     connection.on('HomeChanged', (args) => _emit(args, (_) => const HomeChanged()));
     connection.on('WallChanged', (args) => _emit(args, (_) => const WallChanged()));
+    connection.on('CheckInsChanged', (args) => _emit(args, (_) => const CheckInsChanged()));
 
     for (final name in ['RecipeUpserted', 'RecipeDeleted', 'MealPlanChanged']) {
       connection.on(name, (args) => _emit(args, (_) => const MealsChanged()));

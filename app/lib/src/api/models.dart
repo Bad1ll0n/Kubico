@@ -1002,6 +1002,59 @@ class HomeOverview {
   );
 }
 
+/// Onde se chegou ("Cheguei bem").
+enum CheckInPlace {
+  home('Home', 'Casa'),
+  school('School', 'Escola'),
+  work('Work', 'Trabalho'),
+  other('Other', 'Outro sítio');
+
+  const CheckInPlace(this.wire, this._label);
+
+  final String wire;
+  final String _label;
+
+  String get label => _label.tr;
+
+  static CheckInPlace parse(String? value) =>
+      CheckInPlace.values.where((p) => p.wire == value).firstOrNull ?? CheckInPlace.other;
+}
+
+/// A chegada de alguém da casa a um sítio (a pessoa é que avisa: não há localização).
+class CheckIn {
+  const CheckIn({required this.id, required this.userId, required this.place, required this.label, required this.at});
+
+  final String id;
+  final String userId;
+  final CheckInPlace place;
+  final String? label;
+  final DateTime at;
+
+  /// "chegou à escola", "chegou: Natação".
+  String get arrived => switch (place) {
+    CheckInPlace.home => 'chegou a casa'.tr,
+    CheckInPlace.school => 'chegou à escola'.tr,
+    CheckInPlace.work => 'chegou ao trabalho'.tr,
+    CheckInPlace.other => 'chegou: ${label ?? ''}'.tr,
+  };
+
+  /// O mesmo, dito a quem chegou ("Chegaste à escola").
+  String get arrivedMine => switch (place) {
+    CheckInPlace.home => 'Chegaste a casa'.tr,
+    CheckInPlace.school => 'Chegaste à escola'.tr,
+    CheckInPlace.work => 'Chegaste ao trabalho'.tr,
+    CheckInPlace.other => 'Chegaste: ${label ?? ''}'.tr,
+  };
+
+  factory CheckIn.fromJson(Map<String, dynamic> json) => CheckIn(
+    id: json['id'] as String,
+    userId: json['userId'] as String,
+    place: CheckInPlace.parse(json['place'] as String?),
+    label: json['label'] as String?,
+    at: DateTime.parse(json['createdAt'] as String),
+  );
+}
+
 /// Uma reação a uma mensagem do mural (uma por pessoa).
 class WallReaction {
   const WallReaction({required this.userId, required this.emoji});
@@ -1077,6 +1130,7 @@ class TodayBundle {
     this.notes,
     this.payments,
     this.wall,
+    this.checkIns,
   });
 
   final HouseholdDetails details;
@@ -1094,6 +1148,9 @@ class TodayBundle {
 
   /// O mural: os avisos fixados e as duas mensagens mais recentes (null num servidor antigo).
   final WallPage? wall;
+
+  /// Quem avisou hoje que chegou (a última chegada de cada um; null num servidor antigo).
+  final List<CheckIn>? checkIns;
 }
 
 class HouseholdDetails {

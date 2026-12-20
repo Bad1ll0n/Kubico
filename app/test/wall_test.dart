@@ -162,7 +162,9 @@ void main() {
     expect(find.text('Fixar como aviso (toda a casa recebe)'), findsNothing);
   });
 
-  test('um aviso do mural abre a casa no Hoje', () {
-    expect(NotificationTarget.of('WallAnnouncement', 'h1'), const NotificationTarget(householdId: 'h1'));
+  test('um aviso do mural ou do "Cheguei bem" abre a casa no Hoje', () {
+    for (final kind in ['WallAnnouncement', 'CheckIn', 'CheckInRequested']) {
+      expect(NotificationTarget.of(kind, 'h1'), const NotificationTarget(householdId: 'h1'), reason: kind);
+    }
   });
 }
