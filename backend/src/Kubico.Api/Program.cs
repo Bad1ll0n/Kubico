@@ -116,7 +116,11 @@ if (builder.Configuration.GetValue("CalendarSync:Enabled", true))
 builder.Services.AddSingleton<IPasswordHasher<User>, PasswordHasher<User>>();
 
 // A casa inteligente (F4-16c): o Home Assistant de cada casa, a cada minuto (SmartHomeService).
-builder.Services.AddHttpClient<IHomeAssistantClient, HomeAssistantClient>(http => http.Timeout = TimeSpan.FromSeconds(10))
+builder.Services.AddHttpClient<IHomeAssistantClient, HomeAssistantClient>(http =>
+    {
+        http.Timeout = TimeSpan.FromSeconds(10);
+        http.MaxResponseContentBufferSize = 8 * 1024 * 1024;
+    })
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 builder.Services.AddScoped<SmartHomeService>();
 if (builder.Configuration.GetValue("SmartHome:Enabled", true))

@@ -59,7 +59,8 @@ List<(String, String)> get helpTopics => [
   ),
   (
     'Perdi o telemóvel. Como termino a sessão nele?'.tr,
-    'No menu ⋮, abre "Dispositivos com sessão iniciada" e termina a sessão desse aparelho (ou em todos).'.tr,
+    'No menu dos três pontos, abre "Dispositivos com sessão iniciada" e termina a sessão desse aparelho (ou em todos).'
+        .tr,
   ),
 ];
 

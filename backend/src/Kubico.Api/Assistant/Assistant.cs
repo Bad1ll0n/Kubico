@@ -18,7 +18,8 @@ public interface IAssistant
 
 /// <summary>
 /// O que vai para o modelo. Leva só o necessário: a data de hoje, os nomes das listas e os artigos por comprar (para
-/// marcar os do talão). Nunca leva nomes, idades ou dados das crianças, nem de mais ninguém da casa.
+/// marcar os do talão). O Kubico não junta nomes, idades nem outros dados de quem vive na casa; mas a frase e o ficheiro
+/// vão como a pessoa os deu (um PDF da escola pode ter o nome e a turma da criança), e a app avisa disso.
 /// </summary>
 public record AssistantPrompt(
     string? Text,
@@ -54,9 +55,18 @@ public class AssistantOptions
 
     public string Model { get; set; } = "claude-opus-5-5";
 
-    /// <summary>Pedidos por casa e por dia.</summary>
+    /// <summary>Pedidos por dia, por casa e por pessoa (em todas as suas casas).</summary>
     public int DailyLimit { get; set; } = 30;
+
+    /// <summary>Pedidos por dia no servidor todo: o teto do que a API pode custar.</summary>
+    public int ServerDailyLimit { get; set; } = 500;
 }
+
+/// <summary>
+/// O modelo trabalhou (e o serviço cobrou), mas a resposta não serve: ficou cortada, não se percebe ou demorou demais. Ao
+/// contrário de uma falha de ligação, o pedido conta para o limite do dia.
+/// </summary>
+public sealed class AssistantAnswerException(string message, Exception? inner = null) : Exception(message, inner);
 
 /// <summary>Sem chave da API: o assistente não existe.</summary>
 public sealed class DisabledAssistant : IAssistant

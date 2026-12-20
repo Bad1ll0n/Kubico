@@ -199,13 +199,21 @@ class _Server {
         'chore': {..._chore('c1', 'Pôr a mesa', 'rita', '2026-11-10', points: 5), 'isDone': true},
         'pointsEarned': 5,
       }),
+      '/api/households/h1/chores/c3/complete' => _json({
+        'chore': {..._chore('c3', 'Tirar o lixo', null, '2026-11-10'), 'isDone': true},
+        'pointsEarned': 0,
+        'activityId': 7,
+      }),
+      '/api/households/h1/activity/7/undo' => http.Response('', 204),
       _ => http.Response('', 404),
     };
   }
 }
 
-Future<List<HouseholdModule>> _pump(WidgetTester tester, _Server server) async {
-  tester.view.physicalSize = const Size(500, 2400);
+Future<List<HouseholdModule>> _pump(WidgetTester tester, _Server server, {double textScale = 1}) async {
+  tester.platformDispatcher.textScaleFactorTestValue = textScale;
+  addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+  tester.view.physicalSize = Size(textScale > 1 ? 360 : 500, textScale > 1 ? 4800 : 2400);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   final api = ApiClient(baseUrl: 'http://api', httpClient: server.client)..accessToken = 't';
@@ -281,6 +289,34 @@ void main() {
       expect(find.text('Regar as plantas'), findsNothing, reason: 'é da Mãe');
       expect(find.text('Faltam 20 para «Gelado»'), findsOneWidget);
       expect(find.text('À espera de ti'), findsNothing);
+    });
+  });
+
+  testWidgets('o círculo conclui a tarefa no próprio Hoje e dá para desfazer', (tester) async {
+    await withClock(Clock.fixed(morning), () async {
+      final server = _Server(me: 'mae', role: 'Admin');
+      final opened = await _pump(tester, server);
+
+      await tester.tap(find.byTooltip('Marcar «Tirar o lixo» como feita'));
+      await tester.pumpAndSettle();
+      expect(opened, isEmpty, reason: 'não salta para as Tarefas');
+      expect(server.requests, contains('POST /api/households/h1/chores/c3/complete'));
+      expect(find.text('Feito!'), findsOneWidget);
+
+      await tester.tap(find.text('Desfazer'));
+      await tester.pumpAndSettle();
+      expect(server.requests, contains('POST /api/households/h1/activity/7/undo'));
+      expect(server.requests.last, 'GET /api/households/h1/today');
+    });
+  });
+
+  testWidgets('com a letra a 200 %, a hora vai por baixo do título e nada transborda', (tester) async {
+    await withClock(Clock.fixed(morning), () async {
+      await _pump(tester, _Server(me: 'mae', role: 'Admin'), textScale: 2);
+      expect(tester.takeException(), isNull);
+      expect(find.text('Agenda de hoje'), findsOneWidget);
+      final time = find.textContaining(RegExp(r'^\d\d:30'));
+      expect(tester.getTopLeft(time).dy, greaterThanOrEqualTo(tester.getBottomLeft(find.text('Natação')).dy));
     });
   });
 

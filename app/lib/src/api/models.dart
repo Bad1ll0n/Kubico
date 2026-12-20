@@ -726,18 +726,39 @@ class ExpenseTransfer {
   );
 }
 
+/// Um acerto já registado: quem pagou a quem.
+class Settlement {
+  const Settlement({required this.id, required this.transfer, required this.date, required this.createdByUserId});
+
+  final String id;
+  final ExpenseTransfer transfer;
+  final DateTime date;
+  final String? createdByUserId;
+
+  factory Settlement.fromJson(Map<String, dynamic> json) => Settlement(
+    id: json['id'] as String,
+    transfer: ExpenseTransfer.fromJson(json),
+    date: DateTime.parse(json['date'] as String),
+    createdByUserId: json['createdByUserId'] as String?,
+  );
+}
+
 /// As despesas recentes, o saldo de cada um (positivo: recebe; negativo: deve) e as transferências para acertar.
 class ExpensesOverview {
   const ExpensesOverview({
     required this.expenses,
     required this.balances,
     required this.transfers,
+    this.settlements = const [],
     this.formerMembers = const {},
   });
 
   final List<Expense> expenses;
   final List<({String userId, int netCents})> balances;
   final List<ExpenseTransfer> transfers;
+
+  /// Os acertos recentes.
+  final List<Settlement> settlements;
 
   /// Quem já saiu da casa mas continua nas contas: id → nome. Quem apagou a conta não vem aqui.
   final Map<String, String> formerMembers;
@@ -752,6 +773,9 @@ class ExpensesOverview {
         (userId: (b as Map)['userId'] as String, netCents: b['netCents'] as int),
     ],
     transfers: [for (final t in json['transfers'] as List) ExpenseTransfer.fromJson(t as Map<String, dynamic>)],
+    settlements: [
+      for (final s in json['settlements'] as List? ?? const []) Settlement.fromJson(s as Map<String, dynamic>),
+    ],
     formerMembers: {
       for (final m in json['formerMembers'] as List? ?? const [])
         (m as Map)['userId'] as String: m['displayName'] as String,
@@ -1473,6 +1497,9 @@ enum ChoreTimeOfDay {
 }
 
 /// Dados para criar ou editar uma tarefa.
+/// O que volta de concluir uma tarefa: como ficou, os pontos ganhos e o registo do histórico com que se desfaz.
+typedef CompletedChore = ({Chore chore, int points, int? activityId});
+
 class ChoreDraft {
   const ChoreDraft({
     required this.title,

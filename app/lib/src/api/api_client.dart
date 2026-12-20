@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
@@ -58,6 +59,9 @@ class ApiClient {
   /// Quanto se espera por uma resposta. Numa rede fraca (portal cativo, Wi-Fi do supermercado que "liga" mas não
   /// passa nada) o pedido ficava pendurado minutos; assim passa a "sem ligação" e entra o modo sem rede.
   Duration timeout = const Duration(seconds: 20);
+
+  /// O servidor espera até 90 s pelo Claude; aqui um pouco mais, para chegar a resposta dele.
+  Duration assistantTimeout = const Duration(seconds: 100);
 
   /// O mesmo para os envios de ficheiros (fotos), mais lentos.
   Duration uploadTimeout = const Duration(seconds: 60);
@@ -411,6 +415,9 @@ class ApiClient {
     upload: (field: 'file', bytes: bytes, filename: name),
   );
 
+  Future<void> deleteHomeFile(String householdId, String fileId) =>
+      _send('DELETE', '${_home(householdId)}/files/$fileId');
+
   Future<Uint8List> getHomeFile(String householdId, String fileId) async =>
       (await _execute('GET', '${_home(householdId)}/files/$fileId')).bodyBytes;
 
@@ -462,6 +469,8 @@ class ApiClient {
         if (file != null) 'fileBase64': base64Encode(file),
         'mediaType': ?mediaType,
       },
+      timeout: assistantTimeout,
+      timeoutMessage: 'O assistente demorou demasiado. Tenta com menos páginas ou um pedido mais curto.'.tr,
     ) as Map<String, dynamic>,
   );
 
@@ -473,13 +482,20 @@ class ApiClient {
   Future<ExpensesOverview> getExpenses(String householdId) async =>
       ExpensesOverview.fromJson(await _send('GET', '/api/households/$householdId/expenses') as Map<String, dynamic>);
 
-  Future<void> saveExpense(String householdId, ExpenseDraft draft, {String? expenseId}) => _send(
+  /// [newId]: o id da despesa nova, para repetir o pedido não a duplicar.
+  Future<void> saveExpense(String householdId, ExpenseDraft draft, {String? expenseId, String? newId}) => _send(
     expenseId == null ? 'POST' : 'PUT',
     '/api/households/$householdId/expenses${expenseId == null ? '' : '/$expenseId'}',
-    body: draft.toJson(),
+    body: {...draft.toJson(), if (expenseId == null) 'id': ?newId},
   );
 
-  Future<void> createSettlement(String householdId, ExpenseTransfer transfer, DateTime date) => _send(
+  Future<void> deleteExpense(String householdId, String id) =>
+      _send('DELETE', '/api/households/$householdId/expenses/$id');
+
+  Future<void> deleteSettlement(String householdId, String id) =>
+      _send('DELETE', '/api/households/$householdId/settlements/$id');
+
+  Future<void> createSettlement(String householdId, ExpenseTransfer transfer, DateTime date, {String? id}) => _send(
     'POST',
     '/api/households/$householdId/settlements',
     body: {
@@ -487,6 +503,7 @@ class ApiClient {
       'toUserId': transfer.toUserId,
       'amountCents': transfer.amountCents,
       'date': apiDate(date),
+      'id': ?id,
     },
   );
 
@@ -623,8 +640,8 @@ class ApiClient {
   Future<List<Chore>> getChores(String householdId) async =>
       _readable(await _send('GET', '/api/households/$householdId/chores'), Chore.fromJson);
 
-  Future<Chore> createChore(String householdId, ChoreDraft draft) async =>
-      Chore.fromJson(await _send('POST', '/api/households/$householdId/chores', body: draft.toJson()));
+  Future<Chore> createChore(String householdId, ChoreDraft draft, {String? id}) async =>
+      Chore.fromJson(await _send('POST', '/api/households/$householdId/chores', body: {...draft.toJson(), 'id': ?id}));
 
   Future<Chore> updateChore(String householdId, String choreId, ChoreDraft draft) async =>
       Chore.fromJson(await _send('PUT', '/api/households/$householdId/chores/$choreId', body: draft.toJson()));
@@ -632,9 +649,9 @@ class ApiClient {
   Future<void> deleteChore(String householdId, String choreId) =>
       _send('DELETE', '/api/households/$householdId/chores/$choreId');
 
-  /// Conclui a tarefa e devolve a versão atualizada e os pontos ganhos. [photoId]: a foto de prova já enviada.
+  /// Conclui a tarefa e devolve a versão atualizada, os pontos ganhos e o registo do histórico (para desfazer). [photoId]: a foto de prova já enviada.
   /// [doneByUserId]: quem gere as tarefas diz quem a fez (é para essa pessoa que vão os pontos).
-  Future<(Chore, int)> completeChore(
+  Future<CompletedChore> completeChore(
     String householdId,
     String choreId, {
     String? photoId,
@@ -646,7 +663,11 @@ class ApiClient {
       '/api/households/$householdId/chores/$choreId/complete',
       body: body.isEmpty ? null : body,
     ) as Map<String, dynamic>;
-    return (Chore.fromJson(json['chore'] as Map<String, dynamic>), json['pointsEarned'] as int);
+    return (
+      chore: Chore.fromJson(json['chore'] as Map<String, dynamic>),
+      points: json['pointsEarned'] as int,
+      activityId: json['activityId'] as int?,
+    );
   }
 
   /// Envia a foto de prova de uma tarefa e devolve o id com que se conclui.
@@ -758,8 +779,8 @@ class ApiClient {
     return CalendarRange.fromJson(json);
   }
 
-  Future<CalendarEvent> createEvent(String householdId, CalendarEventDraft draft) async =>
-      CalendarEvent.fromJson(await _send('POST', _eventsPath(householdId), body: draft.toJson()));
+  Future<CalendarEvent> createEvent(String householdId, CalendarEventDraft draft, {String? id}) async =>
+      CalendarEvent.fromJson(await _send('POST', _eventsPath(householdId), body: {...draft.toJson(), 'id': ?id}));
 
   Future<CalendarEvent> updateEvent(String householdId, String eventId, CalendarEventDraft draft) async =>
       CalendarEvent.fromJson(await _send('PUT', '${_eventsPath(householdId)}/$eventId', body: draft.toJson()));
@@ -894,11 +915,25 @@ class ApiClient {
   // --- HTTP ---
 
   /// Pedido com resposta em JSON (ou vazia). [upload] envia um ficheiro (multipart) em vez de [body].
-  Future<dynamic> _send(String method, String path, {Map<String, dynamic>? body, _Upload? upload}) async {
+  Future<dynamic> _send(
+    String method,
+    String path, {
+    Map<String, dynamic>? body,
+    _Upload? upload,
+    Duration? timeout,
+    String? timeoutMessage,
+  }) async {
     final cache = this.cache;
     final cacheable = cache != null && method == 'GET' && ResponseCache.isCacheable(path);
     try {
-      final response = await _execute(method, path, body: body, upload: upload);
+      final response = await _execute(
+        method,
+        path,
+        body: body,
+        upload: upload,
+        limit: timeout,
+        timeoutMessage: timeoutMessage,
+      );
       showingCopy.value = false;
       if (cacheable) cache.write(path, utf8.decode(response.bodyBytes));
       return _decode(response.bodyBytes);
@@ -917,6 +952,8 @@ class ApiClient {
     String path, {
     Map<String, dynamic>? body,
     _Upload? upload,
+    Duration? limit,
+    String? timeoutMessage,
     bool retry = true,
   }) async {
     final uri = Uri.parse('$baseUrl$path');
@@ -939,8 +976,12 @@ class ApiClient {
 
     final http.Response response;
     try {
-      final limit = upload == null ? timeout : uploadTimeout;
-      response = await http.Response.fromStream(await _http.send(request).timeout(limit)).timeout(limit);
+      final wait = limit ?? (upload == null ? timeout : uploadTimeout);
+      response = await http.Response.fromStream(await _http.send(request).timeout(wait)).timeout(wait);
+    } on TimeoutException {
+      throw timeoutMessage == null
+          ? ApiException(0, 'Sem ligação ao servidor. Verifica a tua internet.'.tr)
+          : ApiException(408, timeoutMessage);
     } on Exception {
       throw ApiException(0, 'Sem ligação ao servidor. Verifica a tua internet.'.tr);
     }
@@ -948,7 +989,17 @@ class ApiClient {
 
     final renew = onUnauthorized;
     if (response.statusCode == 401 && retry && accessToken != null && renew != null && !_authPaths.contains(path)) {
-      if (await renew()) return _execute(method, path, body: body, upload: upload, retry: false);
+      if (await renew()) {
+        return _execute(
+          method,
+          path,
+          body: body,
+          upload: upload,
+          limit: limit,
+          timeoutMessage: timeoutMessage,
+          retry: false,
+        );
+      }
     }
 
     final problem = _decode(response.bodyBytes);

@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -8,9 +6,10 @@ import 'package:provider/provider.dart';
 import '../api/api_client.dart';
 import '../api/models.dart';
 import '../l10n/strings.dart';
-import '../realtime/coalesced_reload.dart';
 import '../realtime/household_realtime.dart';
+import '../realtime/live_loader.dart';
 import '../session/session_controller.dart';
+import '../shopping/shopping_repository.dart' show newItemId;
 import 'design/components.dart';
 import 'theme.dart';
 
@@ -25,45 +24,29 @@ class ExpensesView extends StatefulWidget {
 }
 
 class _ExpensesViewState extends State<ExpensesView> {
-  ExpensesOverview? _overview;
-  HouseholdDetails? _details;
-  Object? _error;
-  StreamSubscription<HouseholdEvent>? _events;
-  late final _reload = CoalescedReload(_load);
+  late final LiveLoader<({ExpensesOverview overview, HouseholdDetails details})> _loader = LiveLoader(
+    realtime: context.read<HouseholdRealtime>(),
+    when: (event) => event is ExpensesChanged || event is MembersChanged,
+    fetch: () async {
+      final results = await Future.wait<Object>([_api.getExpenses(_householdId), _api.getHousehold(_householdId)]);
+      return (overview: results[0] as ExpensesOverview, details: results[1] as HouseholdDetails);
+    },
+  );
 
+  /// Os acertos cuja resposta se perdeu: repetir usa o mesmo id, e o servidor não os regista duas vezes.
+  final _settling = <(String, String, int), String>{};
+
+  HouseholdDetails? get _details => _loader.data?.details;
+  ExpensesOverview? get _overview => _loader.data?.overview;
   ApiClient get _api => context.read<ApiClient>();
   String get _householdId => widget.household.id;
   ModuleAccess get _access => widget.household.accessTo(HouseholdModule.expenses);
   String? get _me => context.read<SessionController>().user?.id;
 
   @override
-  void initState() {
-    super.initState();
-    _events = context.read<HouseholdRealtime>().events.listen((event) {
-      if (event is ExpensesChanged) _reload.request();
-    });
-    _load();
-  }
-
-  @override
   void dispose() {
-    _events?.cancel();
-    _reload.dispose();
+    _loader.dispose();
     super.dispose();
-  }
-
-  Future<void> _load() async {
-    try {
-      final results = await Future.wait<Object>([_api.getExpenses(_householdId), _api.getHousehold(_householdId)]);
-      if (!mounted) return;
-      setState(() {
-        _overview = results[0] as ExpensesOverview;
-        _details = results[1] as HouseholdDetails;
-        _error = null;
-      });
-    } catch (e) {
-      if (mounted) setState(() => _error = e);
-    }
   }
 
   Widget _avatar(String userId) {
@@ -94,60 +77,112 @@ class _ExpensesViewState extends State<ExpensesView> {
       ?expense?.paidByUserId,
       ...?expense?.shares.map((s) => s.userId),
     }.difference({for (final m in adults) m.userId});
-    final draft = await showModalBottomSheet<ExpenseDraft>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      builder: (_) => _ExpenseEditor(
-        members: [
-          ...adults,
-          for (final id in others)
-            details.member(id) ??
-                Member(userId: id, displayName: _name(id), role: HouseholdRole.guest, color: MemberPalette.former),
-        ],
-        me: _me,
-        expense: expense,
-      ),
-    );
-    if (draft == null || !mounted) return;
+    final newId = newItemId();
+    ExpenseDraft? draft;
+    String? failure;
+    // Se não se conseguir guardar, o editor volta a abrir com o que se escreveu (e o mesmo id: repetir não duplica).
+    while (true) {
+      if (!mounted) return;
+      final result = await showModalBottomSheet<Object>(
+        context: context,
+        isScrollControlled: true,
+        showDragHandle: true,
+        builder: (_) => _ExpenseEditor(
+          members: [
+            ...adults,
+            for (final id in others)
+              details.member(id) ??
+                  Member(userId: id, displayName: _name(id), role: HouseholdRole.guest, color: MemberPalette.former),
+          ],
+          me: _me,
+          expense: expense,
+          draft: draft,
+          error: failure,
+        ),
+      );
+      if (result == null || !mounted) return;
+      if (result is! ExpenseDraft) return _delete(expense!);
+      draft = result;
+      try {
+        await _api.saveExpense(_householdId, draft, expenseId: expense?.id, newId: newId);
+        HapticFeedback.selectionClick();
+        await _loader.load();
+        return;
+      } catch (e) {
+        // No próprio editor: um aviso em baixo ficava tapado por ele.
+        failure = errorText(e);
+      }
+    }
+  }
+
+  Future<void> _run(Future<void> Function() action) async {
     try {
-      await _api.saveExpense(_householdId, draft, expenseId: expense?.id);
-      HapticFeedback.selectionClick();
-      await _load();
+      await action();
+      await _loader.load();
     } catch (e) {
       if (mounted) showError(context, e);
     }
+  }
+
+  Future<void> _delete(Expense expense) async {
+    final ok = await confirmAction(
+      context,
+      'Apagar «${expense.description}»?'.tr,
+      'Os saldos voltam a ser calculados sem esta despesa. Não dá para desfazer.'.tr,
+      'Apagar'.tr,
+    );
+    if (ok) await _run(() => _api.deleteExpense(_householdId, expense.id));
+  }
+
+  Future<void> _deleteSettlement(Settlement settlement) async {
+    final ok = await confirmAction(
+      context,
+      'Apagar este acerto?'.tr,
+      'A dívida volta a aparecer nos saldos. Não dá para desfazer.'.tr,
+      'Apagar'.tr,
+    );
+    if (ok) await _run(() => _api.deleteSettlement(_householdId, settlement.id));
   }
 
   Future<void> _settle(ExpenseTransfer t) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text('Registar o acerto?'.tr),
-        content: Text('${_name(t.fromUserId)} pagou ${formatEuros(t.amountCents)} a ${_name(t.toUserId)}.'.tr),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: Text('Cancelar'.tr)),
-          FilledButton(onPressed: () => Navigator.pop(context, true), child: Text('Registar'.tr)),
-        ],
-      ),
+    final ok = await confirmAction(
+      context,
+      'Registar o acerto?'.tr,
+      '${_name(t.fromUserId)} pagou ${formatEuros(t.amountCents)} a ${_name(t.toUserId)}.'.tr,
+      'Registar'.tr,
     );
-    if (ok != true || !mounted) return;
-    try {
-      await _api.createSettlement(_householdId, t, DateUtils.dateOnly(clock.now()));
-      await _load();
-    } catch (e) {
-      if (mounted) showError(context, e);
-    }
+    if (!ok || !mounted) return;
+    final key = (t.fromUserId, t.toUserId, t.amountCents);
+    final id = _settling.putIfAbsent(key, newItemId);
+    await _run(() async {
+      await _api.createSettlement(_householdId, t, DateUtils.dateOnly(clock.now()), id: id);
+      _settling.remove(key);
+    });
   }
 
   @override
-  Widget build(BuildContext context) {
-    final overview = _overview;
-    if (overview == null) {
-      return _error == null
-          ? const Center(child: CircularProgressIndicator())
-          : StateView.error(message: errorText(_error!), offline: isOffline(_error!), onRetry: _load);
-    }
+  Widget build(BuildContext context) =>
+      LiveLoaderView(loader: _loader, builder: (context, data) => _content(context, data.overview));
+
+  /// O valor à direita ou, com letra grande, por baixo do nome.
+  Widget _balance(BuildContext context, String userId, int netCents) {
+    final value = Text(
+      netCents > 0 ? 'recebe ${formatEuros(netCents)}'.tr : 'deve ${formatEuros(-netCents)}'.tr,
+      style: Theme.of(context).textTheme.titleSmall?.copyWith(
+        color: netCents > 0 ? context.kubico.success : context.kubico.warning,
+        fontFeatures: tabularFigures,
+      ),
+    );
+    final below = hasLargeText(context);
+    return ListTile(
+      leading: _avatar(userId),
+      title: Text(_name(userId)),
+      subtitle: below ? value : null,
+      trailing: below ? null : value,
+    );
+  }
+
+  Widget _content(BuildContext context, ExpensesOverview overview) {
     final theme = Theme.of(context);
     final canAdd = _access.canParticipate;
     return Scaffold(
@@ -159,7 +194,7 @@ class _ExpensesViewState extends State<ExpensesView> {
             )
           : null,
       body: RefreshIndicator(
-        onRefresh: _load,
+        onRefresh: _loader.load,
         child: ListView(
           padding: readablePadding(context),
           children: [
@@ -169,25 +204,14 @@ class _ExpensesViewState extends State<ExpensesView> {
                 padding: const EdgeInsets.all(8),
                 child: Text('Está tudo acertado.'.tr, style: theme.textTheme.bodyLarge),
               ),
-            for (final b in overview.balances)
-              ListTile(
-                leading: _avatar(b.userId),
-                title: Text(_name(b.userId)),
-                trailing: Text(
-                  b.netCents > 0 ? 'recebe ${formatEuros(b.netCents)}'.tr : 'deve ${formatEuros(-b.netCents)}'.tr,
-                  style: theme.textTheme.titleSmall?.copyWith(
-                    color: b.netCents > 0 ? context.kubico.success : context.kubico.warning,
-                    fontFeatures: tabularFigures,
-                  ),
-                ),
-              ),
+            for (final b in overview.balances) _balance(context, b.userId, b.netCents),
             if (overview.transfers.isNotEmpty) ...[
               SectionHeader('Para acertar'.tr),
               for (final t in overview.transfers)
                 Card(
                   child: ListTile(
                     leading: const Icon(Icons.swap_horiz_rounded),
-                    title: Text('${_name(t.fromUserId)} → ${_name(t.toUserId)}'),
+                    title: Text('${_name(t.fromUserId)} para ${_name(t.toUserId)}'.tr),
                     subtitle: Text(formatEuros(t.amountCents)),
                     trailing: canAdd ? TextButton(onPressed: () => _settle(t), child: Text('Acertar'.tr)) : null,
                   ),
@@ -201,18 +225,40 @@ class _ExpensesViewState extends State<ExpensesView> {
                 title: 'Ainda não há despesas'.tr,
                 message: canAdd ? 'Regista quem pagou o quê e a app diz quem deve a quem.'.tr : null,
               ),
-            for (final e in overview.expenses)
-              Card(
-                child: ListTile(
-                  leading: const Icon(Icons.receipt_long_rounded),
-                  title: Text(e.description),
-                  subtitle: Text('Pagou ${_name(e.paidByUserId)} · ${e.date.day}/${e.date.month}'.tr),
-                  trailing: Text(formatEuros(e.amountCents), style: const TextStyle(fontFeatures: tabularFigures)),
-                  onTap: _access.canManage || (canAdd && e.createdByUserId == _me) ? () => _edit(e) : null,
+            for (final e in overview.expenses) _expense(context, e, canAdd),
+            if (overview.settlements.isNotEmpty) ...[
+              SectionHeader('Acertos registados'.tr),
+              for (final s in overview.settlements)
+                ListTile(
+                  leading: const Icon(Icons.handshake_rounded),
+                  title: Text('${_name(s.transfer.fromUserId)} para ${_name(s.transfer.toUserId)}'.tr),
+                  subtitle: Text('${formatEuros(s.transfer.amountCents)} · ${s.date.day}/${s.date.month}'),
+                  trailing: _access.canManage || (canAdd && s.createdByUserId == _me)
+                      ? IconButton(
+                          tooltip: 'Apagar o acerto'.tr,
+                          icon: const Icon(Icons.delete_outline_rounded),
+                          onPressed: () => _deleteSettlement(s),
+                        )
+                      : null,
                 ),
-              ),
+            ],
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _expense(BuildContext context, Expense e, bool canAdd) {
+    final below = hasLargeText(context);
+    final amount = formatEuros(e.amountCents);
+    final paid = 'Pagou ${_name(e.paidByUserId)} · ${e.date.day}/${e.date.month}'.tr;
+    return Card(
+      child: ListTile(
+        leading: const Icon(Icons.receipt_long_rounded),
+        title: Text(e.description),
+        subtitle: Text(below ? '$amount\n$paid' : paid),
+        trailing: below ? null : Text(amount, style: const TextStyle(fontFeatures: tabularFigures)),
+        onTap: _access.canManage || (canAdd && e.createdByUserId == _me) ? () => _edit(e) : null,
       ),
     );
   }
@@ -220,27 +266,35 @@ class _ExpensesViewState extends State<ExpensesView> {
 
 /// Registar ou mudar uma despesa: descrição, valor, quem pagou e entre quem se divide (em partes iguais).
 class _ExpenseEditor extends StatefulWidget {
-  const _ExpenseEditor({required this.members, required this.me, this.expense});
+  const _ExpenseEditor({required this.members, required this.me, this.expense, this.draft, this.error});
+
+  /// O que o editor devolve quando se pede para apagar a despesa.
+  static const delete = 'apagar';
 
   final List<Member> members;
   final String? me;
   final Expense? expense;
+
+  /// O que já se tinha escrito (quando não se conseguiu guardar).
+  final ExpenseDraft? draft;
+  final String? error;
 
   @override
   State<_ExpenseEditor> createState() => _ExpenseEditorState();
 }
 
 class _ExpenseEditorState extends State<_ExpenseEditor> {
-  late final _description = TextEditingController(text: widget.expense?.description ?? '');
+  late final _description = TextEditingController(text: widget.draft?.description ?? widget.expense?.description ?? '');
+  late final int? _cents = widget.draft?.amountCents ?? widget.expense?.amountCents;
   late final _amount = TextEditingController(
-    text: widget.expense == null ? '' : (widget.expense!.amountCents / 100).toStringAsFixed(2).replaceAll('.', ','),
+    text: _cents == null ? '' : (_cents / 100).toStringAsFixed(2).replaceAll('.', ','),
   );
-  late String? _paidBy = widget.expense?.paidByUserId ?? widget.me ?? widget.members.firstOrNull?.userId;
+  late String? _paidBy =
+      widget.draft?.paidByUserId ?? widget.expense?.paidByUserId ?? widget.me ?? widget.members.firstOrNull?.userId;
   late final Set<String> _split = {
-    ...?widget.expense?.shares.map((s) => s.userId),
-    if (widget.expense == null) ...widget.members.map((m) => m.userId),
+    ...widget.draft?.splitWith ?? widget.expense?.shares.map((s) => s.userId) ?? widget.members.map((m) => m.userId),
   };
-  String? _error;
+  late String? _error = widget.error;
 
   @override
   void dispose() {
@@ -325,6 +379,11 @@ class _ExpenseEditorState extends State<_ExpenseEditor> {
             ),
             const SizedBox(height: 16),
             FilledButton(onPressed: _save, child: Text('Guardar'.tr)),
+            if (widget.expense != null)
+              TextButton(
+                onPressed: () => Navigator.pop(context, _ExpenseEditor.delete),
+                child: Text('Apagar a despesa'.tr),
+              ),
           ],
         ),
       ),

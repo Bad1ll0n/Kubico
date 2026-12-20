@@ -378,27 +378,32 @@ public class SmartHomeService(
     NotificationService notifications,
     ActivityLog activity,
     TimeProvider clock,
+    IServiceScopeFactory scopes,
     ILogger<SmartHomeService> logger)
 {
+    /// <summary>Quantas casas se verificam ao mesmo tempo: um Home Assistant lento ou desligado não atrasa as outras.</summary>
+    private const int MaxParallel = 8;
+
     public async Task RunAsync(CancellationToken ct)
     {
         var households = await db.SmartHomeConnections.AsNoTracking()
             .Where(c => db.SmartHomeRules.Any(r => r.HouseholdId == c.HouseholdId && r.Enabled))
             .Select(c => c.HouseholdId)
             .ToListAsync(ct);
-        foreach (var householdId in households)
-        {
-            try
+        await Parallel.ForEachAsync(households, new ParallelOptions { MaxDegreeOfParallelism = MaxParallel, CancellationToken = ct },
+            async (householdId, token) =>
             {
-                await CheckAsync(householdId, ct);
-            }
-            catch (Exception e) when (e is not OperationCanceledException)
-            {
-                logger.LogWarning(e, "A casa inteligente falhou na casa {HouseholdId}.", householdId);
-                // O que ficou por gravar não pode fazer falhar as casas seguintes.
-                db.ChangeTracker.Clear();
-            }
-        }
+                try
+                {
+                    // Cada casa com o seu DbContext: uma falha numa não estraga as outras.
+                    await using var scope = scopes.CreateAsyncScope();
+                    await scope.ServiceProvider.GetRequiredService<SmartHomeService>().CheckAsync(householdId, token);
+                }
+                catch (Exception e) when (!token.IsCancellationRequested)
+                {
+                    logger.LogWarning(e, "A casa inteligente falhou na casa {HouseholdId}.", householdId);
+                }
+            });
     }
 
     /// <summary>Verifica uma casa: lê os estados e cria as tarefas das regras que dispararam. Devolve quantas criou.</summary>

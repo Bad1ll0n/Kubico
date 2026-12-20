@@ -51,6 +51,7 @@ services:
       # O assistente com o Claude (API da Anthropic); sem chave, não aparece.
       Assistant__ApiKey: ${ASSISTANT_API_KEY:-}
       Assistant__DailyLimit: ${ASSISTANT_DAILY_LIMIT:-30}
+      Assistant__ServerDailyLimit: ${ASSISTANT_SERVER_DAILY_LIMIT:-500}
     volumes:
       - ./secrets:/run/secrets:ro
     ports:

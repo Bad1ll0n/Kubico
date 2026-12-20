@@ -21,6 +21,7 @@ class WeekTimeGrid extends StatefulWidget {
     this.focusedDay,
     this.onTapEvent,
     this.unavailable,
+    this.nameOf,
     super.key,
   });
 
@@ -39,6 +40,7 @@ class WeekTimeGrid extends StatefulWidget {
 
   /// O texto do conflito ("Ana tem outro compromisso a essa hora").
   final String Function(Iterable<String> userIds)? unavailable;
+  final String? Function(String userId)? nameOf;
 
   static const firstHour = 7;
   static const lastHour = 22;
@@ -264,6 +266,7 @@ class _WeekTimeGridState extends State<WeekTimeGrid> {
                             calendar: widget.calendar,
                             colorFor: widget.colorFor,
                             unavailable: widget.unavailable,
+                            nameOf: widget.nameOf,
                             onTap: (event, occurrence) => widget.onTapEvent != null
                                 ? widget.onTapEvent!(event, occurrence)
                                 : widget.onOpenDay(day),
@@ -412,6 +415,7 @@ class _DayColumn extends StatelessWidget {
     required this.calendar,
     required this.colorFor,
     required this.unavailable,
+    required this.nameOf,
     required this.onTap,
   });
 
@@ -424,6 +428,7 @@ class _DayColumn extends StatelessWidget {
   final CalendarRange calendar;
   final Color Function(CalendarEvent event) colorFor;
   final String Function(Iterable<String> userIds)? unavailable;
+  final String? Function(String userId)? nameOf;
   final void Function(CalendarEvent event, CalendarOccurrence occurrence) onTap;
 
   double _y(DateTime t) {
@@ -467,6 +472,9 @@ class _DayColumn extends StatelessWidget {
                 conflict: block.occurrence.conflictUserIds.isEmpty || unavailable == null
                     ? null
                     : unavailable!(block.occurrence.conflictUserIds),
+                people: [
+                  for (final id in calendar.events[block.occurrence.eventId]!.participantUserIds) ?nameOf?.call(id),
+                ],
                 onTap: () => onTap(calendar.events[block.occurrence.eventId]!, block.occurrence),
               ),
             ),
@@ -494,6 +502,7 @@ class _Block extends StatelessWidget {
     required this.end,
     required this.color,
     required this.conflict,
+    required this.people,
     required this.onTap,
   });
 
@@ -503,6 +512,9 @@ class _Block extends StatelessWidget {
   final DateTime end;
   final Color color;
   final String? conflict;
+
+  /// Quem participa (a cor só se vê: o leitor de ecrã diz os nomes).
+  final List<String> people;
   final VoidCallback onTap;
 
   @override
@@ -513,7 +525,8 @@ class _Block extends StatelessWidget {
     final scale = MediaQuery.textScalerOf(context).scale(1);
     return Semantics(
       button: true,
-      label: [event.title, times, if (event.location != null) event.location!, ?conflict].join(', '),
+      label: [event.title, times, ...people, ?event.location, ?conflict].join(', '),
+      onTap: onTap,
       excludeSemantics: true,
       child: Material(
         color: Color.alphaBlend(color.withValues(alpha: 0.2), theme.colorScheme.surface),

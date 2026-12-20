@@ -145,6 +145,21 @@ void showError(BuildContext context, Object error) {
     ..showSnackBar(SnackBar(content: Text(errorText(error))));
 }
 
+/// Pergunta antes de apagar (ou de outra ação que não se desfaz). Devolve true se a pessoa confirmou.
+Future<bool> confirmAction(BuildContext context, String title, String content, String action) async =>
+    await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(title),
+        content: Text(content),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: Text('Cancelar'.tr)),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(action)),
+        ],
+      ),
+    ) ==
+    true;
+
 /// O servidor recusou desfazer (ou não aceitar) uma tarefa cujos pontos já foram trocados: quem gere a área pode
 /// continuar na mesma, e a pessoa fica a dever esses pontos. Devolve true se confirmou.
 Future<bool> confirmPointsDebt(BuildContext context, ApiException error) async =>

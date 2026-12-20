@@ -410,6 +410,8 @@ public static partial class Texts
         ["IRS: a entrega da declaração começa hoje (até 30 de junho)"] = "IRS: tax returns open today (until 30 June)",
         ["IRS: a entrega da declaração já começou (até 30 de junho)"] = "IRS: tax returns are open (until 30 June)",
         ["IRS: faltam {0} dias para acabar o prazo de entrega"] = "IRS: {0} days left to file your tax return",
+        ["«{0}» renova daqui a {1} dias: para mudar, avisa a seguradora até {2}"] =
+            "“{0}” renews in {1} days: to change it, tell the insurer by {2}",
         ["«{0}» caduca daqui a {1} dias"] = "“{0}” expires in {1} days",
         ["Amanhã faz anos: {0}"] = "Birthday tomorrow: {0}",
         ["Hoje faz anos: {0}"] = "Birthday today: {0}",
@@ -712,6 +714,18 @@ public static partial class Texts
         ["Escreve o que queres ou junta uma fotografia ou um PDF."] = "Write what you want or attach a photo or a PDF.",
         ["A casa já usou todos os pedidos ao assistente de hoje. Volta a tentar amanhã."] =
             "The household has used all of today's assistant requests. Try again tomorrow.",
+        ["Já fizeste todos os pedidos ao assistente de hoje. Volta a tentar amanhã."] =
+            "You have used all your assistant requests for today. Try again tomorrow.",
+        ["O assistente já atingiu o limite de hoje. Volta a tentar amanhã."] =
+            "The assistant has reached today's limit. Try again tomorrow.",
+        ["O assistente demorou demasiado. Tenta com menos páginas ou um pedido mais curto."] =
+            "The assistant took too long. Try fewer pages or a shorter request.",
+        ["A resposta ficou demasiado comprida. Pede menos coisas de cada vez ou envia menos páginas."] =
+            "The answer was too long. Ask for fewer things at a time or send fewer pages.",
+        ["O assistente respondeu algo que não se percebe. Tenta escrever o pedido de outra forma."] =
+            "The assistant's answer couldn't be understood. Try wording the request differently.",
+        ["O PDF tem demasiadas páginas (máximo 40)."] = "The PDF has too many pages (maximum 40).",
+        ["Este pedido já foi usado noutra casa."] = "This request was already used in another household.",
         ["O assistente não respondeu. Tenta outra vez daqui a pouco."] = "The assistant didn't respond. Try again in a moment.",
         ["O ficheiro é demasiado grande."] = "The file is too large.",
         ["O ficheiro não é válido."] = "The file isn't valid.",

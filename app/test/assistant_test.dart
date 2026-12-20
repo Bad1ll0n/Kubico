@@ -25,6 +25,15 @@ class _Server {
   final requests = <String>[];
   Map<String, dynamic>? asked;
 
+  /// Os ids com que chegou cada tarefa; a primeira resposta perde-se.
+  final choreIds = <Object?>[];
+  bool loseFirstChore = false;
+
+  bool _lose(http.Request request) {
+    choreIds.add((jsonDecode(request.body) as Map)['id']);
+    return loseFirstChore && choreIds.length == 1;
+  }
+
   late final client = MockClient((request) async {
     final path = request.url.path;
     if (request.method != 'GET') requests.add('${request.method} $path');
@@ -94,6 +103,7 @@ class _Server {
         'createdByUserId': 'mae',
         'updatedAt': '2026-11-04T10:00:00Z',
       }, 201),
+      ('POST', '/api/households/h1/chores') when _lose(request) => throw http.ClientException('sem rede'),
       ('POST', '/api/households/h1/chores') => _json({
         'id': 'c1',
         'householdId': 'h1',
@@ -108,34 +118,39 @@ class _Server {
   });
 }
 
-void main() {
-  testWidgets('o assistente propõe, a pessoa escolhe e só as escolhidas acontecem (F4-24)', (tester) async {
-    tester.view.physicalSize = const Size(700, 2400);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-    final server = _Server();
-    final api = ApiClient(baseUrl: 'http://api', httpClient: server.client)..accessToken = 't';
-    final session = SessionController(api: api, store: MemoryTokenStore());
-    await session.refresh();
-    final shopping = ShoppingRepository(api: api, store: MemoryKeyValueStore(), saveDelay: Duration.zero);
-    final receipt = Uint8List.fromList([0xFF, 0xD8, 0xFF, 1, 2, 3]);
+Future<void> _pump(WidgetTester tester, _Server server, Uint8List receipt) async {
+  tester.view.physicalSize = const Size(700, 2400);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  final api = ApiClient(baseUrl: 'http://api', httpClient: server.client)..accessToken = 't';
+  final session = SessionController(api: api, store: MemoryTokenStore());
+  await session.refresh();
+  final shopping = ShoppingRepository(api: api, store: MemoryKeyValueStore(), saveDelay: Duration.zero);
+  addTearDown(shopping.dispose);
 
-    await tester.pumpWidget(
-      MultiProvider(
-        providers: [
-          Provider.value(value: api),
-          ChangeNotifierProvider.value(value: session),
-          ChangeNotifierProvider.value(value: shopping),
-        ],
-        child: MaterialApp(
-          home: AssistantScreen(
-            household: const HouseholdSummary(id: 'h1', name: 'Casa', role: HouseholdRole.admin),
-            pickFile: (_, {required pdf}) async => (bytes: receipt, name: 'talao.jpg', mediaType: 'image/jpeg'),
-          ),
+  await tester.pumpWidget(
+    MultiProvider(
+      providers: [
+        Provider.value(value: api),
+        ChangeNotifierProvider.value(value: session),
+        ChangeNotifierProvider.value(value: shopping),
+      ],
+      child: MaterialApp(
+        home: AssistantScreen(
+          household: const HouseholdSummary(id: 'h1', name: 'Casa', role: HouseholdRole.admin),
+          pickFile: (_, {required pdf}) async => (bytes: receipt, name: 'talao.jpg', mediaType: 'image/jpeg'),
         ),
       ),
-    );
-    await tester.pumpAndSettle();
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
+void main() {
+  testWidgets('o assistente propõe, a pessoa escolhe e só as escolhidas acontecem (F4-24)', (tester) async {
+    final server = _Server();
+    final receipt = Uint8List.fromList([0xFF, 0xD8, 0xFF, 1, 2, 3]);
+    await _pump(tester, server, receipt);
     expect(find.text('2 de 30 pedidos hoje nesta casa'), findsOneWidget);
 
     await tester.enterText(find.byType(TextField), 'Põe leite e pão e marca o dentista');
@@ -168,7 +183,6 @@ void main() {
     // Os artigos seguem pela fila das compras (com o id gerado na app).
     expect(server.requests.where((r) => r == 'POST /api/households/h1/lists/l1/items'), hasLength(2));
     expect(find.text('Feito.'), findsWidgets);
-    shopping.dispose();
   });
 
   test('cada proposta tem um resumo legível', () {
@@ -189,5 +203,44 @@ void main() {
     expect(describeAssistantAction(allDay).$3, '21/12/2026 – 02/01/2027');
     expect(check.kind, AssistantActionKind.checkItems);
     expect(describeAssistantAction(check).$2, 'Marcar como comprado em «Mercearia»');
+  });
+
+  testWidgets('repetir uma ação que falhou usa o mesmo id e limpa o erro; o aviso do que se envia está à vista', (
+    tester,
+  ) async {
+    final server = _Server()..loseFirstChore = true;
+    await _pump(tester, server, Uint8List(0));
+    expect(find.textContaining('pode ter o nome das crianças'), findsOneWidget);
+    expect(find.textContaining('Nunca levam dados'), findsNothing);
+
+    await tester.enterText(find.byType(TextField), 'Tarefas');
+    await tester.tap(find.text('Pedir propostas'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Fazer as escolhidas'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Sem ligação ao servidor'), findsOneWidget);
+
+    await tester.tap(find.text('Fazer as escolhidas'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Sem ligação ao servidor'), findsNothing);
+    expect(server.choreIds, hasLength(2));
+    expect(server.choreIds.first, isNotNull);
+    expect(server.choreIds.last, server.choreIds.first, reason: 'o servidor reconhece o pedido repetido');
+    expect(server.requests.where((r) => r == 'POST /api/households/h1/events'), hasLength(1));
+  });
+
+  test('o assistente tem tempo para responder, e se demorar demais não se diz "sem ligação"', () async {
+    final api =
+        ApiClient(
+            baseUrl: 'http://api',
+            httpClient: MockClient((_) => Future.delayed(const Duration(seconds: 5), () => http.Response('', 200))),
+          )
+          ..accessToken = 't'
+          ..assistantTimeout = const Duration(milliseconds: 20);
+    expect(ApiClient(baseUrl: 'http://api').assistantTimeout, greaterThan(const Duration(seconds: 90)));
+    await expectLater(
+      api.askAssistant('h1', text: 'olá'),
+      throwsA(isA<ApiException>().having((e) => e.message, 'mensagem', contains('demorou demasiado'))),
+    );
   });
 }

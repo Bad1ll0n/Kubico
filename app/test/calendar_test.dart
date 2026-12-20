@@ -452,6 +452,38 @@ void main() {
     expect(find.text('10'), findsWidgets);
   });
 
+  testWidgets('o leitor de ecrã ouve o dia por inteiro e o que lá há, e na semana quem participa', (tester) async {
+    final semantics = tester.ensureSemantics();
+    final api = _FakeApi();
+    await _pump(tester, api, HouseholdRole.adult);
+    await tester.tap(find.text('Mês'));
+    await tester.pumpAndSettle();
+
+    final day = find.bySemanticsLabel(RegExp('10 de novembro.*evento.*Futebol.*há um conflito'));
+    expect(day, findsOneWidget);
+    expect(
+      tester.getSemantics(day),
+      matchesSemantics(
+        label: tester.getSemantics(day).label,
+        isButton: true,
+        hasTapAction: true,
+        hasSelectedState: true,
+        isSelected: true,
+      ),
+    );
+    expect(find.bySemanticsLabel(RegExp('1 de novembro.*Todos os Santos')), findsOneWidget);
+
+    await tester.tap(find.text('Semana'));
+    await tester.pumpAndSettle();
+    final block = find.bySemanticsLabel(RegExp('Futebol, .*Rita'));
+    expect(block, findsOneWidget);
+    // Abre-se também com o leitor de ecrã (a ação de tocar estava escondida).
+    tester.semantics.tap(find.semantics.byLabel(RegExp('Futebol, .*Rita')));
+    await tester.pumpAndSettle();
+    expect(find.text('Guardar'), findsOneWidget);
+    semantics.dispose();
+  });
+
   group('semana em grelha de horas', () {
     CalendarOccurrence at(String id, int h1, int m1, int h2, int m2) => CalendarOccurrence(
       eventId: id,

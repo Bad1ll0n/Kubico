@@ -242,11 +242,11 @@ const englishTexts = <String, String>{
   'Só para ver': 'View only',
   'Subscreve este endereço no Google Calendar, no Outlook ou no iPhone para veres os eventos da casa junto dos teus. As alterações aparecem lá ao fim de algum tempo (no Google, até umas horas).': 'Subscribe to this address in Google Calendar, Outlook or on your iPhone to see the household events alongside yours. Changes show up there after a while (in Google, up to a few hours).',
   'Como subscrever': 'How to subscribe',
-  'Google Calendar (no computador): Outros calendários → + → A partir do URL.':
-      'Google Calendar (on a computer): Other calendars → + → From URL.',
-  'Outlook: Adicionar calendário → Subscrever a partir da Web.': 'Outlook: Add calendar → Subscribe from web.',
-  'iPhone: Definições → Calendário → Contas → Adicionar conta → Outra → Calendário subscrito.':
-      'iPhone: Settings → Calendar → Accounts → Add Account → Other → Add Subscribed Calendar.',
+  'Google Calendar (no computador): Outros calendários › + › A partir do URL.':
+      'Google Calendar (on a computer): Other calendars › + › From URL.',
+  'Outlook: Adicionar calendário › Subscrever a partir da Web.': 'Outlook: Add calendar › Subscribe from web.',
+  'iPhone: Definições › Calendário › Contas › Adicionar conta › Outra › Calendário subscrito.':
+      'iPhone: Settings › Calendar › Accounts › Add Account › Other › Add Subscribed Calendar.',
   'O endereço é só teu: quem o tiver vê os eventos da casa. Se o partilhares por engano, gera um novo.': 'The address is yours alone: anyone who has it can see the household events. If you share it by mistake, generate a new one.',
   'Gerar novo endereço': 'Generate a new address',
   'Copiar': 'Copy',
@@ -389,8 +389,8 @@ const englishTexts = <String, String>{
   'Como saio de uma casa?': 'How do I leave a household?',
   'Nos membros, carrega em "Sair desta casa". Se fores o único administrador, passa primeiro a administração a outra pessoa, no menu ao lado do nome dela.': 'In the members, tap "Leave this household". If you are the only admin, first hand over administration to someone else, in the menu next to their name.',
   'Perdi o telemóvel. Como termino a sessão nele?': 'I lost my phone. How do I sign out of it?',
-  'No menu ⋮, abre "Dispositivos com sessão iniciada" e termina a sessão desse aparelho (ou em todos).':
-      'In the ⋮ menu, open "Signed-in devices" and sign out of that device (or all of them).',
+  'No menu dos três pontos, abre "Dispositivos com sessão iniciada" e termina a sessão desse aparelho (ou em todos).':
+      'In the three-dot menu, open "Signed-in devices" and sign out of that device (or all of them).',
   'Obrigado! A mensagem foi enviada.': 'Thank you! Your message was sent.',
   'Ajuda e sugestões': 'Help and feedback',
   'Perguntas frequentes': 'Frequently asked questions',
@@ -826,7 +826,7 @@ const englishTexts = <String, String>{
   'Sim. No Calendário, carrega em "Ver noutros calendários": podes ligar a tua conta Google, Microsoft ou Apple (iCloud), e o que mudares lá também muda aqui, ou subscrever um endereço só para ver.': 'Yes. In Calendar, tap "See in other calendars": you can connect your Google, Microsoft or Apple (iCloud) account, and what you change there also changes here, or subscribe to a view-only address.',
   'Calendário ligado.': 'Calendar connected.',
   'Ligar o iCloud': 'Connect iCloud',
-  'Cria uma palavra-passe para o Kubico em appleid.apple.com → Iniciar sessão e segurança → Palavras-passe específicas da app. A palavra-passe normal do Apple ID não serve.': 'Create a password for Kubico at appleid.apple.com → Sign-In and Security → App-Specific Passwords. Your normal Apple ID password won\'t work.',
+  'Cria uma palavra-passe para o Kubico em appleid.apple.com › Iniciar sessão e segurança › Palavras-passe específicas da app. A palavra-passe normal do Apple ID não serve.': 'Create a password for Kubico at appleid.apple.com › Sign-In and Security › App-Specific Passwords. Your normal Apple ID password won\'t work.',
   'Palavra-passe específica da app': 'App-specific password',
   'Indica o Apple ID e a palavra-passe da app.': 'Enter the Apple ID and the app password.',
   'Ligar a conta': 'Connect account',
@@ -963,4 +963,43 @@ const englishTexts = <String, String>{
   'Ligado · verificado às {0}': 'Connected · checked at {0}',
   'Quando «{0}» ficar «{1}»': 'When “{0}” changes to “{1}”',
   'Agora está «{0}»': 'It is “{0}” now',
+  'Desligar o Home Assistant?': 'Disconnect Home Assistant?',
+  'As regras ficam guardadas mas deixam de criar tarefas. Para voltar a ligar é preciso o endereço e um token.':
+      'The rules are kept but stop creating chores. To connect again you need the address and a token.',
+  // Fase 5C.
+  '{0} para {1}': '{0} to {1}',
+  'Não foi possível atualizar: o que vês pode não ser o mais recente.':
+      'Couldn’t refresh: what you see may not be the latest.',
+  'Não foi possível ler esta semana.': 'Couldn’t load this week.',
+  'O que escreves e o ficheiro que juntas vão para o Claude, da Anthropic, tal como estão. Um documento da escola pode ter o nome das crianças: envia só o que for preciso.': 'What you write and the file you attach go to Claude, by Anthropic, as they are. A school document may include children’s names: send only what is needed.',
+  'Desligado, ninguém nesta casa o pode usar. As crianças nunca o usam.':
+      'When off, nobody in this household can use it. Children never use it.',
+  'O assistente demorou demasiado. Tenta com menos páginas ou um pedido mais curto.':
+      'The assistant took too long. Try fewer pages or a shorter request.',
+  'Tirar «{0}»?': 'Remove “{0}”?',
+  'As manutenções e os ficheiros (faturas, manuais) apagam-se também, e não dá para desfazer.':
+      'Its maintenance tasks and files (invoices, manuals) are deleted too, and this can’t be undone.',
+  'Escolher um PDF': 'Choose a PDF',
+  'Juntar uma fotografia': 'Attach a photo',
+  'Juntar fotografia ou PDF': 'Attach a photo or PDF',
+  'O ficheiro tem de ter no máximo 10 MB.': 'The file must be at most 10 MB.',
+  'Não dá para desfazer.': 'This can’t be undone.',
+  'Os ficheiros do documento apagam-se também, e não dá para desfazer.':
+      'The document’s files are deleted too, and this can’t be undone.',
+  'Apagar o documento': 'Delete document',
+  'Apagar o contacto': 'Delete contact',
+  'Apagar o ficheiro': 'Delete file',
+  'Os saldos voltam a ser calculados sem esta despesa. Não dá para desfazer.':
+      'Balances are recalculated without this expense. This can’t be undone.',
+  'Apagar este acerto?': 'Delete this settlement?',
+  'A dívida volta a aparecer nos saldos. Não dá para desfazer.':
+      'The debt shows up in the balances again. This can’t be undone.',
+  'Apagar a despesa': 'Delete expense',
+  'Apagar o acerto': 'Delete settlement',
+  'Acertos registados': 'Recorded settlements',
+  'Prémios': 'Rewards',
+  'sem eventos': 'no events',
+  '1 evento': '1 event',
+  '{0} eventos': '{0} events',
+  'há um conflito': 'there is a conflict',
 };

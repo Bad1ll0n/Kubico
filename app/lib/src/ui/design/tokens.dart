@@ -335,3 +335,6 @@ extension KubicoThemeX on BuildContext {
   /// Os tons da cor de um membro (o hex que vem do servidor) para o tema atual.
   MemberTones memberTones(String hexOrKey) => MemberPalette.tones(hexOrKey, Theme.of(this).brightness);
 }
+
+/// Letra bastante maior do que o normal (a partir de 140 %): o que estava lado a lado passa a ficar por baixo.
+bool hasLargeText(BuildContext context) => MediaQuery.textScalerOf(context).scale(10) >= 14;

@@ -8,13 +8,13 @@ import 'package:provider/provider.dart';
 import '../api/api_client.dart';
 import '../api/models.dart';
 import '../l10n/strings.dart';
-import '../realtime/coalesced_reload.dart';
 import '../realtime/household_realtime.dart';
+import '../realtime/live_loader.dart';
 import '../session/session_controller.dart';
-import 'chore_history_screen.dart' show pickChorePhoto;
 import 'dates_pt.dart';
 import 'deferred.dart';
 import 'pdf_preview_screen.dart' deferred as pdf;
+import 'pick_file.dart';
 import 'smart_home_view.dart';
 import 'design/components.dart';
 import 'theme.dart';
@@ -22,60 +22,41 @@ import 'theme.dart';
 /// A área Casa (F4-07, F4-08, F4-12, F4-13): o quadro de recados, os equipamentos (garantias, manutenções e, num
 /// carro, o IUC e a inspeção), o cofre de documentos e os contactos úteis com os aniversários.
 class HomeAreaScreen extends StatefulWidget {
-  const HomeAreaScreen({required this.household, super.key});
+  const HomeAreaScreen({required this.household, this.pickFile = pickPhotoOrPdf, super.key});
 
   final HouseholdSummary household;
+  final FilePicker pickFile;
 
   @override
   State<HomeAreaScreen> createState() => _HomeAreaScreenState();
 }
 
 class _HomeAreaScreenState extends State<HomeAreaScreen> {
-  HomeOverview? _home;
-  HouseholdDetails? _details;
-  Object? _error;
-  StreamSubscription<HouseholdEvent>? _events;
-  late final _reload = CoalescedReload(_load);
+  late final LiveLoader<({HomeOverview home, HouseholdDetails details})> _loader = LiveLoader(
+    realtime: context.read<HouseholdRealtime>(),
+    when: (event) => event is HomeChanged || event is MembersChanged,
+    fetch: () async {
+      final results = await Future.wait<Object>([_api.getHome(_householdId), _api.getHousehold(_householdId)]);
+      return (home: results[0] as HomeOverview, details: results[1] as HouseholdDetails);
+    },
+  );
 
+  HouseholdDetails? get _details => _loader.data?.details;
   ApiClient get _api => context.read<ApiClient>();
   String get _householdId => widget.household.id;
   ModuleAccess get _access => widget.household.accessTo(HouseholdModule.home);
   String? get _me => context.read<SessionController>().user?.id;
 
   @override
-  void initState() {
-    super.initState();
-    _events = context.read<HouseholdRealtime>().events.listen((event) {
-      if (event is HomeChanged) _reload.request();
-    });
-    _load();
-  }
-
-  @override
   void dispose() {
-    _events?.cancel();
-    _reload.dispose();
+    _loader.dispose();
     super.dispose();
-  }
-
-  Future<void> _load() async {
-    try {
-      final results = await Future.wait<Object>([_api.getHome(_householdId), _api.getHousehold(_householdId)]);
-      if (!mounted) return;
-      setState(() {
-        _home = results[0] as HomeOverview;
-        _details = results[1] as HouseholdDetails;
-        _error = null;
-      });
-    } catch (e) {
-      if (mounted) setState(() => _error = e);
-    }
   }
 
   Future<void> _run(Future<void> Function() action) async {
     try {
       await action();
-      await _load();
+      await _loader.load();
     } catch (e) {
       if (mounted) showError(context, e);
     }
@@ -98,7 +79,6 @@ class _HomeAreaScreenState extends State<HomeAreaScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final home = _home;
     // A casa inteligente só aparece a quem gere a Casa (tem o token do Home Assistant).
     final smart = _access.canManage;
     return DefaultTabController(
@@ -117,19 +97,18 @@ class _HomeAreaScreenState extends State<HomeAreaScreen> {
             ],
           ),
         ),
-        body: home == null
-            ? (_error == null
-                  ? const Center(child: CircularProgressIndicator())
-                  : StateView.error(message: errorText(_error!), offline: isOffline(_error!), onRetry: _load))
-            : TabBarView(
-                children: [
-                  _notes(home),
-                  _appliances(home),
-                  _documents(home),
-                  _contacts(home),
-                  if (smart) SmartHomeView(householdId: _householdId, members: _details?.members ?? const []),
-                ],
-              ),
+        body: LiveLoaderView(
+          loader: _loader,
+          builder: (context, data) => TabBarView(
+            children: [
+              _notes(data.home),
+              _appliances(data.home),
+              _documents(data.home),
+              _contacts(data.home),
+              if (smart) SmartHomeView(householdId: _householdId, members: data.details.members),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -202,7 +181,7 @@ class _HomeAreaScreenState extends State<HomeAreaScreen> {
                         )
                       : null,
                 ),
-              _Files(files: a.files, householdId: _householdId),
+              _Files(files: a.files, householdId: _householdId, onDelete: _access.canManage ? _deleteFile : null),
               if (_access.canManage)
                 Wrap(
                   spacing: 8,
@@ -218,7 +197,7 @@ class _HomeAreaScreenState extends State<HomeAreaScreen> {
                       label: Text('Mudar'.tr),
                     ),
                     TextButton.icon(
-                      onPressed: () => _run(() => _api.deleteAppliance(_householdId, a.id)),
+                      onPressed: () => _deleteAppliance(a),
                       icon: const Icon(Icons.delete_outline_rounded),
                       label: Text('Tirar'.tr),
                     ),
@@ -230,21 +209,67 @@ class _HomeAreaScreenState extends State<HomeAreaScreen> {
     ],
   );
 
+  Future<void> _deleteAppliance(Appliance a) async {
+    final ok = await confirmAction(
+      context,
+      'Tirar «${a.name}»?'.tr,
+      'As manutenções e os ficheiros (faturas, manuais) apagam-se também, e não dá para desfazer.'.tr,
+      'Tirar'.tr,
+    );
+    if (ok) await _run(() => _api.deleteAppliance(_householdId, a.id));
+  }
+
+  /// Junta uma imagem ou um PDF a um equipamento ou a um documento.
   Future<void> _attach(String ownerId) async {
-    final photo = await pickChorePhoto(context);
-    if (photo == null) return;
-    await _run(() => _api.uploadHomeFile(_householdId, ownerId, photo.bytes, photo.name));
+    final pdf = await showModalBottomSheet<bool>(
+      context: context,
+      showDragHandle: true,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.picture_as_pdf_rounded),
+              title: Text('Escolher um PDF'.tr),
+              onTap: () => Navigator.pop(context, true),
+            ),
+            ListTile(
+              leading: const Icon(Icons.image_rounded),
+              title: Text('Juntar uma fotografia'.tr),
+              onTap: () => Navigator.pop(context, false),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (pdf == null || !mounted) return;
+    try {
+      final file = await widget.pickFile(context, pdf: pdf);
+      if (file == null || !mounted) return;
+      if (file.bytes.length > 10 * 1024 * 1024) {
+        showError(context, 'O ficheiro tem de ter no máximo 10 MB.'.tr);
+        return;
+      }
+      await _run(() => _api.uploadHomeFile(_householdId, ownerId, file.bytes, file.name));
+    } catch (e) {
+      if (mounted) showError(context, e);
+    }
+  }
+
+  Future<void> _deleteFile(HomeFile file) async {
+    final ok = await confirmAction(context, 'Apagar «${file.fileName}»?'.tr, 'Não dá para desfazer.'.tr, 'Apagar'.tr);
+    if (ok) await _run(() => _api.deleteHomeFile(_householdId, file.id));
   }
 
   Future<void> _editAppliance([Appliance? a]) async {
-    final body = await showModalBottomSheet<Map<String, dynamic>>(
+    final result = await showModalBottomSheet<Object>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
       builder: (_) => _ApplianceEditor(appliance: a),
     );
-    if (body == null) return;
-    await _run(() => _api.saveAppliance(_householdId, body, id: a?.id));
+    if (result is! Map<String, dynamic>) return;
+    await _run(() => _api.saveAppliance(_householdId, result, id: a?.id));
   }
 
   // Documentos.
@@ -253,10 +278,16 @@ class _HomeAreaScreenState extends State<HomeAreaScreen> {
     onAdd: _access.canParticipate ? () => _editDocument() : null,
     addLabel: 'Novo documento'.tr,
     empty: 'Guarda aqui os documentos e a validade: a app avisa antes de caducarem.'.tr,
-    children: [
-      for (final d in home.documents)
-        Card(
-          child: ListTile(
+    children: [for (final d in home.documents) _documentCard(d)],
+  );
+
+  Widget _documentCard(HomeDocument d) {
+    final mine = _access.canManage || (_access.canParticipate && d.ownerUserId != null && d.ownerUserId == _me);
+    return Card(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ListTile(
             leading: const Icon(Icons.badge_rounded),
             title: Text(d.name),
             subtitle: Text(
@@ -273,11 +304,28 @@ class _HomeAreaScreenState extends State<HomeAreaScreen> {
                     onPressed: () => _showNumber(d),
                   )
                 : null,
-            onTap: _access.canManage || d.ownerUserId == _me ? () => _editDocument(d) : null,
+            onTap: mine ? () => _editDocument(d) : null,
           ),
-        ),
-    ],
-  );
+          if (mine || d.files.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _Files(files: d.files, householdId: _householdId, onDelete: mine ? _deleteFile : null),
+                  if (mine)
+                    TextButton.icon(
+                      onPressed: () => _attach(d.id),
+                      icon: const Icon(Icons.attach_file_rounded),
+                      label: Text('Juntar fotografia ou PDF'.tr),
+                    ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
 
   /// O número pede-se só quando se quer ver: não fica na cópia sem rede nem à vista na lista.
   Future<void> _showNumber(HomeDocument d) async {
@@ -321,7 +369,7 @@ class _HomeAreaScreenState extends State<HomeAreaScreen> {
       }
       if (!mounted) return;
     }
-    final body = await showModalBottomSheet<Map<String, dynamic>>(
+    final result = await showModalBottomSheet<Object>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
@@ -337,8 +385,18 @@ class _HomeAreaScreenState extends State<HomeAreaScreen> {
               ],
       ),
     );
-    if (body == null) return;
-    await _run(() => _api.saveDocument(_householdId, body, id: d?.id));
+    if (!mounted) return;
+    if (result == _deleted) {
+      final ok = await confirmAction(
+        context,
+        'Apagar «${d!.name}»?'.tr,
+        'Os ficheiros do documento apagam-se também, e não dá para desfazer.'.tr,
+        'Apagar'.tr,
+      );
+      if (ok) await _run(() => _api.deleteDocument(_householdId, d.id));
+    } else if (result is Map<String, dynamic>) {
+      await _run(() => _api.saveDocument(_householdId, result, id: d?.id));
+    }
   }
 
   // Contactos e aniversários.
@@ -371,14 +429,19 @@ class _HomeAreaScreenState extends State<HomeAreaScreen> {
   );
 
   Future<void> _editContact([HouseContact? c]) async {
-    final body = await showModalBottomSheet<Map<String, dynamic>>(
+    final result = await showModalBottomSheet<Object>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
-      builder: (_) => _ContactEditor(contact: c),
+      builder: (_) => _ContactEditor(contact: c, canDelete: c != null && _access.canManage),
     );
-    if (body == null) return;
-    await _run(() => _api.saveContact(_householdId, body, id: c?.id));
+    if (!mounted) return;
+    if (result == _deleted) {
+      final ok = await confirmAction(context, 'Apagar «${c!.name}»?'.tr, 'Não dá para desfazer.'.tr, 'Apagar'.tr);
+      if (ok) await _run(() => _api.deleteContact(_householdId, c.id));
+    } else if (result is Map<String, dynamic>) {
+      await _run(() => _api.saveContact(_householdId, result, id: c?.id));
+    }
   }
 }
 
@@ -411,39 +474,53 @@ class _Section extends StatelessWidget {
   );
 }
 
-/// Os ficheiros de um equipamento: as imagens abrem-se num diálogo e os PDF no visualizador (biblioteca diferida).
+/// O que um editor devolve quando a pessoa pede para apagar.
+const _deleted = 'apagar';
+
+/// Os ficheiros de um equipamento ou documento: as imagens abrem-se num diálogo e os PDF no visualizador (biblioteca
+/// diferida).
 class _Files extends StatelessWidget {
-  const _Files({required this.files, required this.householdId});
+  const _Files({required this.files, required this.householdId, this.onDelete});
 
   final List<HomeFile> files;
   final String householdId;
+  final void Function(HomeFile file)? onDelete;
+
+  Future<void> _open(BuildContext context, HomeFile f) async {
+    final api = context.read<ApiClient>();
+    if (!f.isImage) {
+      await pushDeferred<void>(
+        context,
+        pdf.loadLibrary,
+        () => pdf.PdfPreviewScreen(name: f.fileName, load: () => api.getHomeFile(householdId, f.id)),
+      );
+      return;
+    }
+    try {
+      final bytes = await api.getHomeFile(householdId, f.id);
+      if (!context.mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (context) => Dialog(
+          child: InteractiveViewer(child: Image.memory(bytes, semanticLabel: f.fileName)),
+        ),
+      );
+    } catch (e) {
+      if (context.mounted) showError(context, e);
+    }
+  }
 
   @override
   Widget build(BuildContext context) => Wrap(
     spacing: 8,
     children: [
       for (final f in files)
-        ActionChip(
+        InputChip(
           avatar: Icon(f.isImage ? Icons.image_rounded : Icons.picture_as_pdf_rounded, size: 18),
           label: Text(f.fileName),
-          onPressed: f.isImage
-              ? () async {
-                  final api = context.read<ApiClient>();
-                  final bytes = await api.getHomeFile(householdId, f.id);
-                  if (!context.mounted) return;
-                  await showDialog<void>(
-                    context: context,
-                    builder: (context) => Dialog(child: InteractiveViewer(child: Image.memory(bytes))),
-                  );
-                }
-              : () => pushDeferred<void>(
-                  context,
-                  pdf.loadLibrary,
-                  () => pdf.PdfPreviewScreen(
-                    name: f.fileName,
-                    load: () => context.read<ApiClient>().getHomeFile(householdId, f.id),
-                  ),
-                ),
+          onPressed: () => _open(context, f),
+          onDeleted: onDelete == null ? null : () => onDelete!(f),
+          deleteButtonTooltipMessage: 'Apagar o ficheiro'.tr,
         ),
     ],
   );
@@ -690,6 +767,8 @@ class _DocumentEditorState extends State<_DocumentEditor> {
             },
             child: Text('Guardar'.tr),
           ),
+          if (widget.document != null)
+            TextButton(onPressed: () => Navigator.pop(context, _deleted), child: Text('Apagar o documento'.tr)),
         ],
       ),
     ),
@@ -697,9 +776,10 @@ class _DocumentEditorState extends State<_DocumentEditor> {
 }
 
 class _ContactEditor extends StatefulWidget {
-  const _ContactEditor({this.contact});
+  const _ContactEditor({this.contact, this.canDelete = false});
 
   final HouseContact? contact;
+  final bool canDelete;
 
   @override
   State<_ContactEditor> createState() => _ContactEditorState();
@@ -756,6 +836,8 @@ class _ContactEditorState extends State<_ContactEditor> {
             },
             child: Text('Guardar'.tr),
           ),
+          if (widget.canDelete)
+            TextButton(onPressed: () => Navigator.pop(context, _deleted), child: Text('Apagar o contacto'.tr)),
         ],
       ),
     ),

@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -7,8 +5,8 @@ import 'package:provider/provider.dart';
 import '../api/api_client.dart';
 import '../api/models.dart';
 import '../l10n/strings.dart';
-import '../realtime/coalesced_reload.dart';
 import '../realtime/household_realtime.dart';
+import '../realtime/live_loader.dart';
 import 'dates_pt.dart';
 import 'design/components.dart';
 import 'shopping_items_view.dart' show parseItemInput;
@@ -25,13 +23,33 @@ class MealsView extends StatefulWidget {
   State<MealsView> createState() => _MealsViewState();
 }
 
+/// As receitas e o plano da semana que começa em [monday].
+typedef _Meals = ({DateTime monday, List<Recipe> recipes, Map<(DateTime, MealSlot), MealPlanEntry> plan});
+
 class _MealsViewState extends State<MealsView> {
   late DateTime _monday = _mondayOf(clock.now());
-  List<Recipe>? _recipes;
-  Map<(DateTime, MealSlot), MealPlanEntry> _plan = {};
-  Object? _error;
-  StreamSubscription<HouseholdEvent>? _events;
-  late final _reload = CoalescedReload(_load);
+  late final LiveLoader<_Meals> _loader = LiveLoader(
+    realtime: context.read<HouseholdRealtime>(),
+    when: (event) => event is MealsChanged,
+    fetch: () async {
+      final days = _days;
+      final results = await Future.wait<Object>([
+        _api.getRecipes(_householdId),
+        _api.getMealPlan(_householdId, days.first, days.last),
+      ]);
+      return (
+        monday: days.first,
+        recipes: results[0] as List<Recipe>,
+        plan: {
+          for (final e in results[1] as List<MealPlanEntry>)
+            if (!e.isEmpty) (DateUtils.dateOnly(e.date), e.slot): e,
+        },
+      );
+    },
+  );
+
+  List<Recipe>? get _recipes => _loader.data?.recipes;
+  Map<(DateTime, MealSlot), MealPlanEntry> get _plan => _loader.data?.plan ?? {};
 
   ApiClient get _api => context.read<ApiClient>();
   String get _householdId => widget.household.id;
@@ -42,45 +60,14 @@ class _MealsViewState extends State<MealsView> {
   List<DateTime> get _days => [for (var i = 0; i < 7; i++) DateTime(_monday.year, _monday.month, _monday.day + i)];
 
   @override
-  void initState() {
-    super.initState();
-    _events = context.read<HouseholdRealtime>().events.listen((event) {
-      if (event is MealsChanged) _reload.request();
-    });
-    _load();
-  }
-
-  @override
   void dispose() {
-    _events?.cancel();
-    _reload.dispose();
+    _loader.dispose();
     super.dispose();
-  }
-
-  Future<void> _load() async {
-    try {
-      final days = _days;
-      final results = await Future.wait<Object>([
-        _api.getRecipes(_householdId),
-        _api.getMealPlan(_householdId, days.first, days.last),
-      ]);
-      if (!mounted) return;
-      setState(() {
-        _recipes = results[0] as List<Recipe>;
-        _plan = {
-          for (final e in results[1] as List<MealPlanEntry>)
-            if (!e.isEmpty) (DateUtils.dateOnly(e.date), e.slot): e,
-        };
-        _error = null;
-      });
-    } catch (e) {
-      if (mounted) setState(() => _error = e);
-    }
   }
 
   void _week(int delta) {
     setState(() => _monday = DateTime(_monday.year, _monday.month, _monday.day + 7 * delta));
-    _load();
+    _loader.load();
   }
 
   Recipe? _recipe(String? id) => _recipes?.where((r) => r.id == id).firstOrNull;
@@ -100,6 +87,8 @@ class _MealsViewState extends State<MealsView> {
       final saved = await _api.saveMeal(_householdId, day, slot, recipeId: choice.recipeId, text: choice.text);
       if (!mounted) return;
       setState(() => saved.isEmpty ? _plan.remove((day, slot)) : _plan[(day, slot)] = saved);
+      // Uma recarga que já ia a caminho podia trazer o plano de antes.
+      await _loader.load();
     } catch (e) {
       if (mounted) showError(context, e);
     }
@@ -163,20 +152,17 @@ class _MealsViewState extends State<MealsView> {
       } else {
         await _api.saveRecipe(_householdId, result.draft!, recipeId: recipe?.id);
       }
-      await _load();
+      await _loader.load();
     } catch (e) {
       if (mounted) showError(context, e);
     }
   }
 
   @override
-  Widget build(BuildContext context) {
-    final recipes = _recipes;
-    if (recipes == null) {
-      return _error == null
-          ? const Center(child: CircularProgressIndicator())
-          : StateView.error(message: errorText(_error!), offline: isOffline(_error!), onRetry: _load);
-    }
+  Widget build(BuildContext context) =>
+      LiveLoaderView(loader: _loader, builder: (context, data) => _tabs(data.recipes));
+
+  Widget _tabs(List<Recipe> recipes) {
     return DefaultTabController(
       length: 2,
       child: Column(
@@ -198,9 +184,11 @@ class _MealsViewState extends State<MealsView> {
     final days = _days;
     final today = DateUtils.dateOnly(clock.now());
     final canPlan = _access.canParticipate;
+    // A semana pedida ainda não chegou (ou falhou): diz-se, em vez de a mostrar vazia.
+    final ready = _loader.data?.monday == days.first;
     final canShop = widget.household.accessTo(HouseholdModule.shopping).canParticipate;
     return RefreshIndicator(
-      onRefresh: _load,
+      onRefresh: _loader.load,
       child: ListView(
         padding: readablePadding(context),
         children: [
@@ -225,7 +213,7 @@ class _MealsViewState extends State<MealsView> {
               ),
             ],
           ),
-          if (canShop && _plan.values.any((e) => e.recipeId != null))
+          if (canShop && ready && _plan.values.any((e) => e.recipeId != null))
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 8),
               child: FilledButton.tonalIcon(
@@ -234,31 +222,43 @@ class _MealsViewState extends State<MealsView> {
                 label: Text('Pôr os ingredientes na lista'.tr),
               ),
             ),
-          for (final day in days)
-            Card(
-              color: day == today ? theme.colorScheme.primaryContainer.withValues(alpha: 0.4) : null,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 4),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-                      child: Text(capitalize(formatLongDate(day)), style: theme.textTheme.titleSmall),
-                    ),
-                    for (final slot in MealSlot.values)
-                      ListTile(
-                        dense: true,
-                        leading: Icon(slot == MealSlot.lunch ? Icons.wb_sunny_rounded : Icons.nightlight_round_rounded),
-                        title: Text(_describe(_plan[(day, slot)])),
-                        subtitle: Text(slot.label),
-                        onTap: canPlan ? () => _choose(day, slot) : null,
-                        trailing: canPlan ? const Icon(Icons.edit_rounded, size: 18) : null,
+          if (!ready)
+            Padding(
+              padding: const EdgeInsets.all(32),
+              child: Center(
+                child: _loader.error == null
+                    ? const CircularProgressIndicator()
+                    : Text('Não foi possível ler esta semana.'.tr, textAlign: TextAlign.center),
+              ),
+            )
+          else
+            for (final day in days)
+              Card(
+                color: day == today ? theme.colorScheme.primaryContainer.withValues(alpha: 0.4) : null,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                        child: Text(capitalize(formatLongDate(day)), style: theme.textTheme.titleSmall),
                       ),
-                  ],
+                      for (final slot in MealSlot.values)
+                        ListTile(
+                          dense: true,
+                          leading: Icon(
+                            slot == MealSlot.lunch ? Icons.wb_sunny_rounded : Icons.nightlight_round_rounded,
+                          ),
+                          title: Text(_describe(_plan[(day, slot)])),
+                          subtitle: Text(slot.label),
+                          onTap: canPlan ? () => _choose(day, slot) : null,
+                          trailing: canPlan ? const Icon(Icons.edit_rounded, size: 18) : null,
+                        ),
+                    ],
+                  ),
                 ),
               ),
-            ),
         ],
       ),
     );

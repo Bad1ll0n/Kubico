@@ -55,6 +55,7 @@ public class KubicoDbContext(DbContextOptions<KubicoDbContext> options) : DbCont
     public DbSet<SentReminder> SentReminders => Set<SentReminder>();
     public DbSet<UserPhoto> UserPhotos => Set<UserPhoto>();
     public DbSet<Kubico.Domain.Assistant.AssistantUsage> AssistantUsages => Set<Kubico.Domain.Assistant.AssistantUsage>();
+    public DbSet<Kubico.Domain.Assistant.AssistantBudget> AssistantBudgets => Set<Kubico.Domain.Assistant.AssistantBudget>();
     public DbSet<PushDevice> PushDevices => Set<PushDevice>();
     public DbSet<MemberAbsence> MemberAbsences => Set<MemberAbsence>();
     public DbSet<HouseholdPermission> HouseholdPermissions => Set<HouseholdPermission>();
@@ -461,6 +462,12 @@ public class KubicoDbContext(DbContextOptions<KubicoDbContext> options) : DbCont
         {
             e.HasKey(u => new { u.HouseholdId, u.Day });
             e.HasOne<Household>().WithMany().HasForeignKey(u => u.HouseholdId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<Kubico.Domain.Assistant.AssistantBudget>(e =>
+        {
+            e.HasKey(b => new { b.Scope, b.Day });
+            e.Property(b => b.Scope).HasMaxLength(50);
         });
 
         modelBuilder.Entity<UserPhoto>(e =>

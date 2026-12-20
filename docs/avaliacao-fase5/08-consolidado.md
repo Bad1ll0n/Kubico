@@ -6,7 +6,8 @@ Versão `6fc194d`, 19/12/2026. Junta os relatórios 01 a 07. Os achados marcados
 
 - **5A feito** (A1 a A5), mais o B9 do relatório 02: dois avisos da Casa no mesmo dia já não se engolem.
 - **5B feito** (A6 a A13, A26, B7 e B8). A versão do Flutter no CI ficou fixa: a mais recente trouxe avisos novos que o punham vermelho sem o código mudar.
-- 5C a 5H por fazer.
+- **5C feito** (A14 a A18, A20 a A25 e A27, com a peça comum `LiveLoader`). Ao repetir um pedido de criar, o servidor reconhece o id e não duplica; concluir uma tarefa no Hoje ou nas Tarefas passou a ter "Desfazer".
+- 5D a 5H por fazer.
 
 ## Veredicto
 

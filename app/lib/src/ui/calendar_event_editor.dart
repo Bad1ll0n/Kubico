@@ -5,6 +5,7 @@ import '../api/models.dart';
 import '../l10n/strings.dart';
 import 'dates_pt.dart';
 import 'design/components.dart';
+import 'design/tokens.dart';
 
 /// Resultado do editor: guardar (com os dados) ou apagar.
 sealed class CalendarEventEditorResult {
@@ -453,16 +454,23 @@ class _DateTimeRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final date = OutlinedButton(onPressed: onPickDate, child: Text(formatShortDate(value)));
+    final time = OutlinedButton(onPressed: onPickTime, child: Text(formatTime(value)));
+    if (hasLargeText(context)) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(label),
+          const SizedBox(height: 4),
+          Wrap(spacing: 8, runSpacing: 4, children: [date, if (showTime) time]),
+        ],
+      );
+    }
     return Row(
       children: [
         SizedBox(width: 96, child: Text(label)),
-        Expanded(
-          child: OutlinedButton(onPressed: onPickDate, child: Text(formatShortDate(value))),
-        ),
-        if (showTime) ...[
-          const SizedBox(width: 8),
-          OutlinedButton(onPressed: onPickTime, child: Text(formatTime(value))),
-        ],
+        Expanded(child: date),
+        if (showTime) ...[const SizedBox(width: 8), time],
       ],
     );
   }

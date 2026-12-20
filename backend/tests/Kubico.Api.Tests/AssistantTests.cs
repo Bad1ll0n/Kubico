@@ -13,7 +13,7 @@ namespace Kubico.Api.Tests;
 /// <summary>O assistente (F4-24): propõe ações a partir de uma frase, de um talão ou de um PDF, sem fazer nada sozinho.</summary>
 public class AssistantTests(KubicoApiFactory factory) : IClassFixture<KubicoApiFactory>
 {
-    private static readonly byte[] Png = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3];
+    private static readonly byte[] Png = PhotoLimitsTests.Png(800, 600);
     private static readonly byte[] Pdf = "%PDF-1.4 calendário escolar"u8.ToArray();
 
     [Fact]
@@ -144,6 +144,70 @@ public class AssistantTests(KubicoApiFactory factory) : IClassFixture<KubicoApiF
         Assert.Equal(3, statuses.Count(s => s == HttpStatusCode.TooManyRequests));
         Assert.Equal(new AssistantStatusDto(true, true, 3, 3), status);
         _ = auth;
+    }
+
+    [Fact]
+    public async Task An_answer_that_does_not_serve_still_counts_because_it_was_paid()
+    {
+        var (mum, _, household) = await Fase1.HouseholdAsync(factory);
+        var url = $"/api/households/{household}/assistant";
+        factory.Assistant.Respond = _ => throw new AssistantAnswerException(
+            "A resposta ficou demasiado comprida. Pede menos coisas de cada vez ou envia menos páginas.");
+
+        var truncated = await mum.PostAsJsonAsync(url, new AssistantRequest("tudo", null, null), TestJson.Options);
+        var status = await mum.GetFromJsonAsync<AssistantStatusDto>(url, TestJson.Options);
+
+        Assert.Equal(HttpStatusCode.BadGateway, truncated.StatusCode);
+        Assert.Contains("demasiado comprida", await truncated.Content.ReadAsStringAsync());
+        Assert.Equal(1, status!.UsedToday);
+    }
+
+    [Fact]
+    public async Task New_households_give_no_extra_requests_and_the_server_has_a_ceiling()
+    {
+        using var own = new KubicoApiFactory();
+        using var limited = own.WithWebHostBuilder(b =>
+            b.UseSetting("Assistant:DailyLimit", "2").UseSetting("Assistant:ServerDailyLimit", "3"));
+        own.Assistant.Respond = _ => new AssistantDraft("ok", []);
+        var (mum, _) = await CreateUserAsync(limited);
+        var (dad, _) = await CreateUserAsync(limited);
+
+        async Task<(HttpStatusCode, string)> AskInNewHousehold(HttpClient client)
+        {
+            var household = (await HouseholdTests.CreateHousehold(client, "Casa")).Id;
+            var response = await client.PostAsJsonAsync($"/api/households/{household}/assistant", new AssistantRequest("olá", null, null), TestJson.Options);
+            return (response.StatusCode, await response.Content.ReadAsStringAsync());
+        }
+
+        Assert.Equal(HttpStatusCode.OK, (await AskInNewHousehold(mum)).Item1);
+        Assert.Equal(HttpStatusCode.OK, (await AskInNewHousehold(mum)).Item1);
+        var third = await AskInNewHousehold(mum);
+        Assert.Equal(HttpStatusCode.OK, (await AskInNewHousehold(dad)).Item1);
+        var full = await AskInNewHousehold(dad);
+
+        Assert.Equal(HttpStatusCode.TooManyRequests, third.Item1);
+        Assert.Contains("Já fizeste todos os pedidos", third.Item2);
+        Assert.Equal(HttpStatusCode.TooManyRequests, full.Item1);
+        Assert.Contains("limite de hoje", full.Item2);
+    }
+
+    [Fact]
+    public async Task Photos_lose_their_metadata_and_long_documents_are_refused()
+    {
+        var (mum, _, household) = await Fase1.HouseholdAsync(factory);
+        var url = $"/api/households/{household}/assistant";
+        factory.Assistant.Prompts.Clear();
+        factory.Assistant.Respond = _ => new AssistantDraft("ok", []);
+        byte[] secret = [0, 0, 0, 9, .. "tEXtGPS 38.7 "u8, 0, 0, 0, 0];
+        byte[] photo = [.. Png[..^12], .. secret[..4], .. "tEXt"u8, .. "GPS 38.70"u8, 0, 0, 0, 0, .. Png[^12..]];
+
+        (await mum.PostAsJsonAsync(url, new AssistantRequest(null, Convert.ToBase64String(photo), null), TestJson.Options)).EnsureSuccessStatusCode();
+        var pages = string.Concat(Enumerable.Repeat("<< /Type /Page >>\n", 41));
+        var tooLong = await mum.PostAsJsonAsync(url, new AssistantRequest(null,
+            Convert.ToBase64String(System.Text.Encoding.ASCII.GetBytes("%PDF-1.4 /Type /Pages " + pages)), null), TestJson.Options);
+
+        Assert.DoesNotContain("GPS", System.Text.Encoding.Latin1.GetString(Assert.Single(factory.Assistant.Prompts).File!));
+        Assert.Equal(HttpStatusCode.BadRequest, tooLong.StatusCode);
     }
 
     [Fact]

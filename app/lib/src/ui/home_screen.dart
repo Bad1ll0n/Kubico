@@ -503,7 +503,10 @@ class _HomeScreenState extends State<HomeScreen> {
                       NavigationDestination(
                         icon: Icon(s.icon),
                         selectedIcon: Icon(s.selectedIcon, color: context.kubico.area(s.area).onContainer),
-                        label: s.module?.label ?? 'Hoje'.tr,
+                        // "Recompensas" não cabe num quinto do ecrã com letra grande.
+                        label: s.module == HouseholdModule.rewards && hasLargeText(context)
+                            ? 'Prémios'.tr
+                            : s.module?.label ?? 'Hoje'.tr,
                       ),
                   ],
                 ),
@@ -613,6 +616,9 @@ class _ShoppingTabs extends StatelessWidget {
     child: Column(
       children: [
         TabBar(
+          // Com letra grande, os separadores deslizam em vez de cortar o nome.
+          isScrollable: hasLargeText(context),
+          tabAlignment: hasLargeText(context) ? TabAlignment.start : null,
           tabs: [for (final (icon, label, _) in tabs) Tab(icon: Icon(icon), text: label)],
         ),
         Expanded(

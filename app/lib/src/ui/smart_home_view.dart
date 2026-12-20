@@ -84,6 +84,16 @@ class _SmartHomeViewState extends State<SmartHomeView> {
     }
   }
 
+  Future<void> _disconnect() async {
+    final ok = await confirmAction(
+      context,
+      'Desligar o Home Assistant?'.tr,
+      'As regras ficam guardadas mas deixam de criar tarefas. Para voltar a ligar é preciso o endereço e um token.'.tr,
+      'Desligar'.tr,
+    );
+    if (ok) await _run(() => _api.disconnectSmartHome(widget.householdId));
+  }
+
   Future<void> _editRule([SmartHomeRule? rule]) async {
     List<SmartHomeEntity> entities;
     try {
@@ -163,9 +173,8 @@ class _SmartHomeViewState extends State<SmartHomeView> {
               subtitle: Text(_status(home)),
               trailing: PopupMenuButton<String>(
                 tooltip: 'Mais opções'.tr,
-                onSelected: (value) => value == 'check'
-                    ? _run(() => _api.checkSmartHome(widget.householdId))
-                    : _run(() => _api.disconnectSmartHome(widget.householdId)),
+                onSelected: (value) =>
+                    value == 'check' ? _run(() => _api.checkSmartHome(widget.householdId)) : _disconnect(),
                 itemBuilder: (_) => [
                   PopupMenuItem(value: 'check', child: Text('Verificar agora'.tr)),
                   PopupMenuItem(value: 'disconnect', child: Text('Desligar'.tr)),

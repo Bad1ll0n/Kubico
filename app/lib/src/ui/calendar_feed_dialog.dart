@@ -112,9 +112,9 @@ class _CalendarFeedDialogState extends State<_CalendarFeedDialog> {
             const SizedBox(height: 16),
             Text('Como subscrever'.tr, style: theme.textTheme.titleSmall),
             const SizedBox(height: 4),
-            Text('Google Calendar (no computador): Outros calendários → + → A partir do URL.'.tr),
-            Text('Outlook: Adicionar calendário → Subscrever a partir da Web.'.tr),
-            Text('iPhone: Definições → Calendário → Contas → Adicionar conta → Outra → Calendário subscrito.'.tr),
+            Text('Google Calendar (no computador): Outros calendários › + › A partir do URL.'.tr),
+            Text('Outlook: Adicionar calendário › Subscrever a partir da Web.'.tr),
+            Text('iPhone: Definições › Calendário › Contas › Adicionar conta › Outra › Calendário subscrito.'.tr),
             const SizedBox(height: 12),
             Text(
               'O endereço é só teu: quem o tiver vê os eventos da casa. Se o partilhares por engano, gera um novo.'.tr,

@@ -18,7 +18,7 @@ namespace Kubico.Infrastructure.Persistence.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.13")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -80,6 +80,23 @@ namespace Kubico.Infrastructure.Persistence.Migrations
                     b.HasIndex("HouseholdId", "Id");
 
                     b.ToTable("ActivityEntries");
+                });
+
+            modelBuilder.Entity("Kubico.Domain.Assistant.AssistantBudget", b =>
+                {
+                    b.Property<string>("Scope")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.Property<DateOnly>("Day")
+                        .HasColumnType("date");
+
+                    b.Property<int>("Count")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Scope", "Day");
+
+                    b.ToTable("AssistantBudgets");
                 });
 
             modelBuilder.Entity("Kubico.Domain.Assistant.AssistantUsage", b =>

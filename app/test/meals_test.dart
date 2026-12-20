@@ -21,11 +21,15 @@ http.Response _json(Object body, [int status = 200]) => http.Response.bytes(
 class _Server {
   final requests = <String>[];
 
+  /// A semana (segunda-feira) que o servidor não consegue ler.
+  String? failWeek;
+
   late final client = MockClient((request) async {
     final path = request.url.path;
     requests.add(
       '${request.method} ${request.url.path}${request.url.hasQuery ? '?${request.url.query}' : ''} ${request.body}',
     );
+    if (path.endsWith('/meals') && request.url.queryParameters['from'] == failWeek) return http.Response('', 500);
     return switch ((request.method, path)) {
       ('GET', '/api/households/h1/recipes') => _json([
         {
@@ -107,8 +111,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Bacalhau à Brás'));
       await tester.pumpAndSettle();
-      expect(server.requests.last, 'PUT /api/households/h1/meals/2026-11-09/Lunch {"recipeId":"r2"}');
-      expect(find.text('Bacalhau à Brás'), findsOneWidget);
+      expect(server.requests, contains('PUT /api/households/h1/meals/2026-11-09/Lunch {"recipeId":"r2"}'));
 
       await tester.tap(find.text('Pôr os ingredientes na lista'));
       await tester.pumpAndSettle();
@@ -117,6 +120,17 @@ void main() {
         'POST /api/households/h1/meals/to-list {"from":"2026-11-09","to":"2026-11-15","listId":"l1"}',
       );
       expect(find.text('Foram para a lista «Supermercado»: Cenoura.'), findsOneWidget);
+
+      // Uma semana que não se consegue ler não parece uma semana sem nada marcado.
+      server.failWeek = '2026-11-16';
+      await tester.tap(find.byTooltip('Semana seguinte'));
+      await tester.pumpAndSettle();
+      expect(find.text('Não foi possível ler esta semana.'), findsOneWidget);
+      expect(find.text('—'), findsNothing);
+      server.failWeek = null;
+      await tester.tap(find.text('Tentar de novo'));
+      await tester.pumpAndSettle();
+      expect(find.text('—'), findsWidgets);
     });
   });
 }

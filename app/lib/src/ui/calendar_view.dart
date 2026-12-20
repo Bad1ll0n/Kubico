@@ -357,12 +357,33 @@ class _CalendarViewState extends State<CalendarView> {
   }
 
   Widget _toolbar(BuildContext context) {
-    final modes = SegmentedButton<CalendarMode>(
-      segments: [for (final m in CalendarMode.values) ButtonSegment(value: m, label: Text(m.label))],
-      selected: {_mode},
-      showSelectedIcon: false,
-      onSelectionChanged: (selection) => _go(_selected, selection.single),
+    final large = hasLargeText(context);
+    final title = Text(
+      rangeTitle(_mode, _selected),
+      textAlign: TextAlign.center,
+      style: Theme.of(context).textTheme.titleMedium,
     );
+    // Com letra grande, "Semana" não cabe num terço do ecrã: chips que passam para a linha de baixo.
+    final modes = large
+        ? Wrap(
+            alignment: WrapAlignment.center,
+            spacing: 8,
+            children: [
+              for (final m in CalendarMode.values)
+                ChoiceChip(
+                  label: Text(m.label),
+                  selected: m == _mode,
+                  showCheckmark: false,
+                  onSelected: (_) => _go(_selected, m),
+                ),
+            ],
+          )
+        : SegmentedButton<CalendarMode>(
+            segments: [for (final m in CalendarMode.values) ButtonSegment(value: m, label: Text(m.label))],
+            selected: {_mode},
+            showSelectedIcon: false,
+            onSelectionChanged: (selection) => _go(_selected, selection.single),
+          );
     final wide = MediaQuery.sizeOf(context).width >= wideBreakpoint;
     // Num ecrã largo, as vistas e a navegação numa só linha (no telemóvel, duas).
     return Padding(
@@ -371,6 +392,8 @@ class _CalendarViewState extends State<CalendarView> {
         direction: wide ? Axis.horizontal : Axis.vertical,
         children: [
           if (wide) Flexible(child: modes) else modes,
+          // O mês por inteiro numa linha só dele, em vez de partido entre as setas.
+          if (large && !wide) title,
           if (wide) const SizedBox(width: 16),
           _ExpandedIf(
             wide,
@@ -381,13 +404,7 @@ class _CalendarViewState extends State<CalendarView> {
                   onPressed: () => _go(shiftFocus(_mode, _selected, -1)),
                   icon: const Icon(Icons.chevron_left_rounded),
                 ),
-                Expanded(
-                  child: Text(
-                    rangeTitle(_mode, _selected),
-                    textAlign: TextAlign.center,
-                    style: Theme.of(context).textTheme.titleMedium,
-                  ),
-                ),
+                Expanded(child: large && !wide ? const SizedBox.shrink() : title),
                 IconButton(
                   tooltip: 'Seguinte'.tr,
                   onPressed: () => _go(shiftFocus(_mode, _selected, 1)),
@@ -475,6 +492,7 @@ class _CalendarViewState extends State<CalendarView> {
           colorFor: _colorFor,
           focusedDay: _selected,
           unavailable: _unavailable,
+          nameOf: (id) => _details?.member(id)?.displayName,
           onOpenDay: (day) => _go(day, CalendarMode.day),
           onTapEvent: canManage ? (event, occurrence) => _edit(event, occurrence) : null,
         ),
@@ -628,6 +646,18 @@ class _MonthGrid extends StatelessWidget {
       isToday: day == today,
       isSelected: day == selected,
       isHoliday: calendar.holidayOn(day) != null,
+      label: [
+        formatLongDate(day),
+        if (day == today) 'hoje'.tr,
+        ?calendar.holidayOn(day)?.name,
+        switch (occurrences.length) {
+          0 => 'sem eventos'.tr,
+          1 => '1 evento'.tr,
+          final n => '$n eventos'.tr,
+        },
+        for (final o in occurrences.take(3)) calendar.events[o.eventId]!.title,
+        if (occurrences.any((o) => o.conflictUserIds.isNotEmpty)) 'há um conflito'.tr,
+      ].join(', '),
       dots: [for (final o in occurrences.take(3)) colorFor(calendar.events[o.eventId]!)],
       more: occurrences.length - 3,
       onTap: () => onSelect(day),
@@ -643,6 +673,7 @@ class _DayCell extends StatelessWidget {
     required this.isToday,
     required this.isSelected,
     required this.isHoliday,
+    required this.label,
     required this.dots,
     required this.more,
     required this.onTap,
@@ -653,6 +684,9 @@ class _DayCell extends StatelessWidget {
   final bool isToday;
   final bool isSelected;
   final bool isHoliday;
+
+  /// O que o leitor de ecrã diz: a data por inteiro e o que há nesse dia (os pontos só se veem).
+  final String label;
 
   /// Cores dos primeiros eventos do dia.
   final List<Color> dots;
@@ -670,48 +704,55 @@ class _DayCell extends StatelessWidget {
         : isHoliday
         ? context.kubico.info
         : (inMonth ? scheme.onSurface : scheme.onSurfaceVariant);
-    return Padding(
-      padding: const EdgeInsets.all(2),
-      child: Material(
-        color: isSelected ? scheme.primaryContainer : Colors.transparent,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: BorderSide.none),
-        child: InkWell(
-          onTap: onTap,
-          customBorder: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-          // Altura mínima, não fixa: com letra grande a célula cresce em vez de cortar o número.
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 56),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 6),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  // O hoje num círculo cheio (não só um contorno), para se ver de relance.
-                  Container(
-                    padding: const EdgeInsets.all(4),
-                    constraints: const BoxConstraints(minWidth: 28),
-                    decoration: isToday ? BoxDecoration(color: scheme.primary, shape: BoxShape.circle) : null,
-                    child: Text(
-                      '${day.day}',
-                      textAlign: TextAlign.center,
-                      style: Theme.of(context).textTheme.labelLarge
-                          ?.copyWith(color: dayColor, fontFeatures: tabularFigures),
+    return Semantics(
+      button: true,
+      selected: isSelected,
+      label: label,
+      onTap: onTap,
+      excludeSemantics: true,
+      child: Padding(
+        padding: const EdgeInsets.all(2),
+        child: Material(
+          color: isSelected ? scheme.primaryContainer : Colors.transparent,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: BorderSide.none),
+          child: InkWell(
+            onTap: onTap,
+            customBorder: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            // Altura mínima, não fixa: com letra grande a célula cresce em vez de cortar o número.
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 56),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    // O hoje num círculo cheio (não só um contorno), para se ver de relance.
+                    Container(
+                      padding: const EdgeInsets.all(4),
+                      constraints: const BoxConstraints(minWidth: 28),
+                      decoration: isToday ? BoxDecoration(color: scheme.primary, shape: BoxShape.circle) : null,
+                      child: Text(
+                        '${day.day}',
+                        textAlign: TextAlign.center,
+                        style: Theme.of(context).textTheme.labelLarge
+                            ?.copyWith(color: dayColor, fontFeatures: tabularFigures),
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 2),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      for (final color in dots) _Dot(color: color),
-                      if (more > 0)
-                        Text(
-                          '+$more',
-                          style: Theme.of(context).textTheme.labelSmall
-                              ?.copyWith(color: scheme.onSurfaceVariant, fontSize: 10, height: 1),
-                        ),
-                    ],
-                  ),
-                ],
+                    const SizedBox(height: 2),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        for (final color in dots) _Dot(color: color),
+                        if (more > 0)
+                          Text(
+                            '+$more',
+                            style: Theme.of(context).textTheme.labelSmall
+                                ?.copyWith(color: scheme.onSurfaceVariant, fontSize: 10, height: 1),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
               ),
             ),
           ),

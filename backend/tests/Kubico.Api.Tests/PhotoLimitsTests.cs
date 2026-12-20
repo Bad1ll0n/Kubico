@@ -59,7 +59,7 @@ public class PhotoLimitsTests(KubicoApiFactory factory) : IClassFixture<KubicoAp
     }
 
     /// <summary>Um PNG só com o cabeçalho (IHDR) com estas dimensões, a imagem (IDAT) e o fim.</summary>
-    private static byte[] Png(int width, int height)
+    internal static byte[] Png(int width, int height)
     {
         static byte[] Chunk(string type, byte[] data) =>
             [.. BitConverter.GetBytes(data.Length).Reverse(), .. Encoding.ASCII.GetBytes(type), .. data, 0, 0, 0, 0];

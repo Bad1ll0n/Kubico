@@ -58,7 +58,8 @@ public sealed class HomeAssistantClient(HttpClient http) : IHomeAssistantClient
         HttpResponseMessage response;
         try
         {
-            response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
+            // Com o corpo: o tempo e o tamanho máximos do HttpClient valem para a resposta inteira.
+            response = await http.SendAsync(request, HttpCompletionOption.ResponseContentRead, ct);
         }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested)
         {

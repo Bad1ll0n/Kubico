@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -94,4 +95,46 @@ void main() {
     expect(manifest, contains('"background_color": "${hex(light.surface)}"'));
     expect(manifest, contains('"theme_color": "${hex(light.primary)}"'));
   });
+
+  test('os textos só usam símbolos das nossas fontes (senão aparecem quadrados até o motor da web ir à Google)', () {
+    final fonts = [
+      for (final name in ['Nunito', 'AtkinsonHyperlegibleNext'])
+        _charactersOf(File('assets/fonts/$name.ttf').readAsBytesSync()),
+    ];
+    final missing = <String>{};
+    for (final file in Directory('lib').listSync(recursive: true).whereType<File>()) {
+      // Os emojis dos avatares vêm mesmo da fonte de emojis do aparelho.
+      if (!file.path.endsWith('.dart') || file.path.endsWith('account_screen.dart')) continue;
+      for (final line in file.readAsLinesSync()) {
+        final code = line.replaceFirst(RegExp(r'(^|\s)//.*'), '');
+        for (final rune in code.runes.where((r) => r > 126)) {
+          if (!fonts.every((f) => f.contains(rune))) missing.add('${String.fromCharCode(rune)} em ${file.path}');
+        }
+      }
+    }
+    expect(missing, isEmpty);
+  });
+}
+
+/// Os caracteres que uma fonte TrueType desenha (tabela cmap, formato 4).
+Set<int> _charactersOf(Uint8List font) {
+  final data = ByteData.sublistView(font);
+  final characters = <int>{};
+  for (var i = 0; i < data.getUint16(4); i++) {
+    final record = 12 + 16 * i;
+    if (String.fromCharCodes(font, record, record + 4) != 'cmap') continue;
+    final cmap = data.getUint32(record + 8);
+    for (var s = 0; s < data.getUint16(cmap + 2); s++) {
+      final table = cmap + data.getUint32(cmap + 8 + 8 * s);
+      if (data.getUint16(table) != 4) continue;
+      final size = data.getUint16(table + 6);
+      for (var k = 0; k < size; k += 2) {
+        final end = data.getUint16(table + 14 + k);
+        for (var c = data.getUint16(table + 16 + size + k); c <= end; c++) {
+          characters.add(c);
+        }
+      }
+    }
+  }
+  return characters;
 }

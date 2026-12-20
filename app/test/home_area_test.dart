@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -25,7 +26,8 @@ class _Server {
 
   late final client = MockClient((request) async {
     final path = request.url.path;
-    if (request.method != 'GET') requests.add('${request.method} $path ${request.body}');
+    final body = utf8.decode(request.bodyBytes, allowMalformed: true);
+    if (request.method != 'GET') requests.add('${request.method} ${request.url.path} $body');
     return switch ((request.method, path)) {
       ('GET', '/api/me') => _json({
         'user': {'id': 'mae', 'email': 'mae@kubico.test', 'displayName': 'Mãe', 'isChildProfile': false},
@@ -102,9 +104,42 @@ class _Server {
         headers: {'content-type': 'application/pdf'},
       ),
       ('POST', _) => _json({}, 201),
+      ('DELETE', _) => http.Response('', 204),
       _ => http.Response('', 404),
     };
   });
+}
+
+Future<void> _pump(WidgetTester tester, _Server server) async {
+  tester.view.physicalSize = const Size(600, 1600);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  final api = ApiClient(baseUrl: 'http://api', httpClient: server.client)..accessToken = 't';
+  final session = SessionController(api: api, store: MemoryTokenStore());
+  await session.refresh();
+
+  await tester.pumpWidget(
+    MultiProvider(
+      providers: [
+        Provider.value(value: api),
+        ChangeNotifierProvider.value(value: session),
+        Provider.value(
+          value: HouseholdRealtime(baseUrl: 'http://api', accessToken: () => 't'),
+        ),
+      ],
+      child: MaterialApp(
+        home: HomeAreaScreen(
+          pickFile: (_, {required pdf}) async => (
+            bytes: Uint8List.fromList(utf8.encode(pdf ? '%PDF-1.4' : 'imagem')),
+            name: pdf ? 'apolice.pdf' : 'foto.jpg',
+            mediaType: pdf ? 'application/pdf' : 'image/jpeg',
+          ),
+          household: const HouseholdSummary(id: 'h1', name: 'Casa', role: HouseholdRole.admin),
+        ),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
 }
 
 void main() {
@@ -113,31 +148,8 @@ void main() {
   });
 
   testWidgets('a casa mostra recados, o carro com o IUC e a inspeção, o cofre e os aniversários', (tester) async {
-    tester.view.physicalSize = const Size(600, 1600);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
     final server = _Server();
-    final api = ApiClient(baseUrl: 'http://api', httpClient: server.client)..accessToken = 't';
-    final session = SessionController(api: api, store: MemoryTokenStore());
-    await session.refresh();
-
-    await tester.pumpWidget(
-      MultiProvider(
-        providers: [
-          Provider.value(value: api),
-          ChangeNotifierProvider.value(value: session),
-          Provider.value(
-            value: HouseholdRealtime(baseUrl: 'http://api', accessToken: () => 't'),
-          ),
-        ],
-        child: const MaterialApp(
-          home: HomeAreaScreen(
-            household: HouseholdSummary(id: 'h1', name: 'Casa', role: HouseholdRole.admin),
-          ),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
+    await _pump(tester, server);
 
     expect(find.text('Hoje há jantar fora'), findsOneWidget);
 
@@ -186,5 +198,50 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Avó'), findsOneWidget);
     expect(find.text('Dr. Silva'), findsOneWidget);
+  });
+
+  testWidgets('um documento leva ficheiros, e apagar (equipamento, documento, contacto, ficheiro) pede confirmação', (
+    tester,
+  ) async {
+    final server = _Server();
+    await _pump(tester, server);
+
+    await tester.tap(find.text('Documentos'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Juntar fotografia ou PDF'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Escolher um PDF'));
+    await tester.pumpAndSettle();
+    expect(server.requests.single, startsWith('POST /api/households/h1/home/files '));
+    expect(server.requests.single, contains('apolice.pdf'));
+
+    Future<void> deleteVia(Finder button, String confirm, String path) async {
+      final before = server.requests.length;
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      expect(server.requests, hasLength(before), reason: 'primeiro pergunta');
+      await tester.tap(find.widgetWithText(FilledButton, confirm));
+      await tester.pumpAndSettle();
+      expect(server.requests.last, 'DELETE /api/households/h1/home/$path ');
+    }
+
+    await tester.tap(find.text('Passaporte da Mãe'));
+    await tester.pumpAndSettle();
+    await deleteVia(find.text('Apagar o documento'), 'Apagar', 'documents/d1');
+
+    await tester.tap(find.text('Contactos'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Dr. Silva'));
+    await tester.pumpAndSettle();
+    await deleteVia(find.text('Apagar o contacto'), 'Apagar', 'contacts/c1');
+
+    await tester.ensureVisible(find.text('Equipamentos'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Equipamentos'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Carro'));
+    await tester.pumpAndSettle();
+    await deleteVia(find.byTooltip('Apagar o ficheiro'), 'Apagar', 'files/f1');
+    await deleteVia(find.text('Tirar'), 'Tirar', 'appliances/a1');
   });
 }

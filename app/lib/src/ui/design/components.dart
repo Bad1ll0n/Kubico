@@ -181,8 +181,9 @@ class SectionHeader extends StatelessWidget {
                 Flexible(
                   child: Text(
                     title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                    // Com letra grande, o título parte-se em linhas em vez de se cortar.
+                    maxLines: hasLargeText(context) ? null : 1,
+                    overflow: hasLargeText(context) ? null : TextOverflow.ellipsis,
                     // No telemóvel, um pouco mais pequeno: o título, o contador e a ação cabem numa linha.
                     style: theme.textTheme.titleLarge?.copyWith(
                       color: color ?? theme.colorScheme.onSurface,

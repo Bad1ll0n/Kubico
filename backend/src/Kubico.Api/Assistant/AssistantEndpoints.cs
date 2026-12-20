@@ -2,10 +2,12 @@ using System.ComponentModel.DataAnnotations;
 using System.Globalization;
 using System.Security.Claims;
 using System.Text;
+using System.Text.RegularExpressions;
 using Kubico.Api.Activity;
 using Kubico.Api.Auth;
 using Kubico.Api.Common;
 using Kubico.Domain.Assistant;
+using Kubico.Domain.Chores;
 using Kubico.Domain.Households;
 using Kubico.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -59,12 +61,17 @@ public record AssistantProposalDto(string? Reply, IReadOnlyList<AssistantActionD
 
 /// <summary>
 /// O assistente (F4-24): frase, talão ou PDF da escola → ações propostas. Só propõe; a app pede confirmação e cada
-/// ação passa pelos endpoints normais. As crianças não o usam e nada sobre elas vai para o modelo.
+/// ação passa pelos endpoints normais. As crianças não o usam. Cada pedido conta para o limite da casa, o da pessoa e o do
+/// servidor; só uma falha sem resposta do modelo os devolve.
 /// </summary>
-public static class AssistantEndpoints
+public static partial class AssistantEndpoints
 {
     public const int MaxImageBytes = 5 * 1024 * 1024;
     public const int MaxPdfBytes = 10 * 1024 * 1024;
+
+    /// <summary>Cada página de um PDF custa como uma imagem: um calendário da escola cabe à vontade.</summary>
+    public const int MaxPdfPages = 40;
+
     private const int MaxActions = 40;
     private const int MaxItemsPerAction = 50;
     private const int MaxUncheckedSent = 300;
@@ -183,11 +190,10 @@ public static class AssistantEndpoints
         var now = clock.GetUtcNow();
         var today = household.Today(now);
         var limit = options.Value.DailyLimit;
-        if (!await ReserveAsync(db, householdId, today, limit, ct))
+        var utcDay = DateOnly.FromDateTime(now.UtcDateTime);
+        if (await ReserveAsync(db, householdId, today, userId, utcDay, options.Value, ct) is { } refused)
         {
-            return Results.Problem(
-                title: "A casa já usou todos os pedidos ao assistente de hoje. Volta a tentar amanhã.",
-                statusCode: StatusCodes.Status429TooManyRequests);
+            return Results.Problem(title: refused, statusCode: StatusCodes.Status429TooManyRequests);
         }
 
         var levels = await access.GetAllAccessAsync(householdId, role!.Value, ct);
@@ -213,12 +219,21 @@ public static class AssistantEndpoints
                 request.Text?.Trim(), file, mediaType, today, language,
                 [.. lists.Select(l => l.Name)], [.. toBuy.Select(i => i.Name).Distinct()]), ct);
         }
+        catch (AssistantAnswerException e)
+        {
+            loggers.CreateLogger(typeof(AssistantEndpoints)).LogWarning(e, "A resposta do assistente não serviu na casa {HouseholdId}.", householdId);
+            return Results.Problem(title: e.Message, statusCode: StatusCodes.Status502BadGateway);
+        }
         catch (Exception e) when (!ct.IsCancellationRequested)
         {
-            // Uma falha do serviço não gasta o pedido do dia.
+            // O modelo não chegou a responder: o pedido não se gasta.
             loggers.CreateLogger(typeof(AssistantEndpoints)).LogWarning(e, "O assistente falhou na casa {HouseholdId}.", householdId);
+            var person = AssistantBudget.User(userId);
             await db.AssistantUsages.Where(u => u.HouseholdId == householdId && u.Day == today && u.Count > 0)
                 .ExecuteUpdateAsync(s => s.SetProperty(u => u.Count, u => u.Count - 1), CancellationToken.None);
+            await db.AssistantBudgets
+                .Where(b => b.Day == utcDay && (b.Scope == AssistantBudget.Server || b.Scope == person) && b.Count > 0)
+                .ExecuteUpdateAsync(s => s.SetProperty(b => b.Count, b => b.Count - 1), CancellationToken.None);
             return Results.Problem(title: "O assistente não respondeu. Tenta outra vez daqui a pouco.", statusCode: StatusCodes.Status502BadGateway);
         }
 
@@ -323,39 +338,68 @@ public static class AssistantEndpoints
         }
     }
 
-    /// <summary>Reserva um pedido do dia: só passa se o contador ainda estiver abaixo do limite (atómico).</summary>
-    private static async Task<bool> ReserveAsync(KubicoDbContext db, Guid householdId, DateOnly day, int limit, CancellationToken ct)
+    /// <summary>
+    /// Reserva um pedido nos três limites (casa, pessoa e servidor), ou em nenhum: cada um só passa se ainda estiver
+    /// abaixo do seu, e vão os três na mesma transação. Devolve a mensagem do que já se esgotou, ou null.
+    /// </summary>
+    private static async Task<string?> ReserveAsync(
+        KubicoDbContext db, Guid householdId, DateOnly today, Guid userId, DateOnly utcDay, AssistantOptions options, CancellationToken ct)
     {
-        for (var attempt = 0; attempt < 2; attempt++)
+        var person = AssistantBudget.User(userId);
+        await EnsureAsync(db, new AssistantUsage { HouseholdId = householdId, Day = today },
+            db.AssistantUsages.Where(u => u.HouseholdId == householdId && u.Day == today), ct);
+        foreach (var scope in new[] { person, AssistantBudget.Server })
         {
-            var reserved = await db.AssistantUsages
-                .Where(u => u.HouseholdId == householdId && u.Day == day && u.Count < limit)
-                .ExecuteUpdateAsync(s => s.SetProperty(u => u.Count, u => u.Count + 1), ct);
-            if (reserved == 1)
-            {
-                return true;
-            }
-
-            if (limit <= 0 || await db.AssistantUsages.AnyAsync(u => u.HouseholdId == householdId && u.Day == day, ct))
-            {
-                return false;
-            }
-
-            // O primeiro pedido do dia cria a linha; se outro pedido a criar ao mesmo tempo, volta-se a tentar.
-            var usage = new AssistantUsage { HouseholdId = householdId, Day = day, Count = 1 };
-            db.AssistantUsages.Add(usage);
-            try
-            {
-                await db.SaveChangesAsync(ct);
-                return true;
-            }
-            catch (DbUpdateException e) when (ApiExceptionHandler.IsUniqueViolation(e))
-            {
-                db.Entry(usage).State = EntityState.Detached;
-            }
+            await EnsureAsync(db, new AssistantBudget { Scope = scope, Day = utcDay },
+                db.AssistantBudgets.Where(b => b.Scope == scope && b.Day == utcDay), ct);
         }
 
-        return false;
+        // Sem CommitAsync, a transação desfaz-se e nenhum dos três fica contado.
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        if (await db.AssistantUsages.Where(u => u.HouseholdId == householdId && u.Day == today && u.Count < options.DailyLimit)
+                .ExecuteUpdateAsync(s => s.SetProperty(u => u.Count, u => u.Count + 1), ct) == 0)
+        {
+            return "A casa já usou todos os pedidos ao assistente de hoje. Volta a tentar amanhã.";
+        }
+
+        if (!await TakeAsync(person, options.DailyLimit))
+        {
+            return "Já fizeste todos os pedidos ao assistente de hoje. Volta a tentar amanhã.";
+        }
+
+        if (!await TakeAsync(AssistantBudget.Server, options.ServerDailyLimit))
+        {
+            return "O assistente já atingiu o limite de hoje. Volta a tentar amanhã.";
+        }
+
+        await transaction.CommitAsync(ct);
+        return null;
+
+        async Task<bool> TakeAsync(string scope, int limit) =>
+            await db.AssistantBudgets.Where(b => b.Scope == scope && b.Day == utcDay && b.Count < limit)
+                .ExecuteUpdateAsync(s => s.SetProperty(b => b.Count, b => b.Count + 1), ct) == 1;
+    }
+
+    /// <summary>O primeiro pedido do dia cria a linha do contador; se outro a criar ao mesmo tempo, serve a dele.</summary>
+    private static async Task EnsureAsync<T>(KubicoDbContext db, T row, IQueryable<T> existing, CancellationToken ct)
+        where T : class
+    {
+        if (await existing.AnyAsync(ct))
+        {
+            return;
+        }
+
+        db.Add(row);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException e) when (ApiExceptionHandler.IsUniqueViolation(e))
+        {
+            // Já lá está.
+        }
+
+        db.Entry(row).State = EntityState.Detached;
     }
 
     private static (byte[]? File, string? MediaType, IResult? Error) ReadFile(AssistantRequest request)
@@ -398,10 +442,32 @@ public static class AssistantEndpoints
         }
 
         var max = detected == "application/pdf" ? MaxPdfBytes : MaxImageBytes;
-        return data.Length > max
-            ? (null, null, Invalid("O ficheiro é demasiado grande."))
-            : (data, detected, null);
+        if (data.Length > max)
+        {
+            return (null, null, Invalid("O ficheiro é demasiado grande."));
+        }
+
+        if (detected == "application/pdf")
+        {
+            return CountPages(data) > MaxPdfPages
+                ? (null, null, Invalid("O PDF tem demasiadas páginas (máximo 40)."))
+                : (data, detected, null);
+        }
+
+        // O local onde se tirou a fotografia e o modelo do telemóvel não vão para o modelo.
+        return PhotoMetadata.Strip(data, detected) is { } clean
+            ? (clean, detected, null)
+            : (null, null, Invalid("O ficheiro não é válido."));
     }
+
+    /// <summary>
+    /// As páginas que se veem no PDF sem o abrir (os objetos "/Type /Page"). Um PDF que os guarde comprimidos passa: o
+    /// tamanho e os limites por dia continuam a valer.
+    /// </summary>
+    private static int CountPages(byte[] pdf) => PdfPage().Count(Encoding.Latin1.GetString(pdf));
+
+    [GeneratedRegex(@"/Type\s*/Page(?![A-Za-z])")]
+    private static partial Regex PdfPage();
 
     private static List<string> CleanItems(IReadOnlyList<string>? items) =>
         [.. (items ?? []).Select(i => Clean(i, 200)).OfType<string>().Distinct(StringComparer.CurrentCultureIgnoreCase).Take(MaxItemsPerAction)];

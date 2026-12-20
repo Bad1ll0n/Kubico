@@ -80,7 +80,7 @@ void main() {
         .timeout(const Duration(seconds: 10));
     await realtime.connect(household.id);
 
-    final (updated, points) = await admin.completeChore(household.id, chore.id);
+    final (chore: updated, :points, activityId: _) = await admin.completeChore(household.id, chore.id);
 
     expect(points, 3);
     expect(updated.assigneeUserId, partnerAuth.user.id);

@@ -7,9 +7,11 @@ import 'package:provider/provider.dart';
 import '../api/api_client.dart';
 import '../api/models.dart';
 import '../l10n/strings.dart';
-import '../realtime/coalesced_reload.dart';
+import '../offline/chore_queue.dart';
 import '../realtime/household_realtime.dart';
+import '../realtime/live_loader.dart';
 import '../session/session_controller.dart';
+import 'complete_chore.dart';
 import 'dates_pt.dart';
 import 'design/components.dart';
 import 'theme.dart';
@@ -50,70 +52,46 @@ class _TodayData {
 }
 
 class _TodayViewState extends State<TodayView> {
-  _TodayData? _data;
-  Object? _error;
-  late final _reload = CoalescedReload(_load);
-  StreamSubscription<HouseholdEvent>? _events;
-  StreamSubscription<void>? _reconnected;
+  late final LiveLoader<_TodayData> _loader = LiveLoader(
+    realtime: context.read<HouseholdRealtime>(),
+    // Tudo o que se mostra aqui pode mudar com os outros eventos.
+    when: (event) => event is! ShoppingItemUpserted && event is! ShoppingItemDeleted && event is! NotificationReceived,
+    fetch: () async {
+      // Um só pedido para tudo (F4-19).
+      final bundle = await context.read<ApiClient>().getToday(_household.id);
+      return _TodayData(
+        details: bundle.details,
+        absences: bundle.absences,
+        chores: bundle.chores,
+        calendar: bundle.calendar,
+        lists: bundle.lists,
+        rewards: bundle.rewards,
+        notes: bundle.notes,
+      );
+    },
+  );
+  StreamSubscription<void>? _sent;
 
   HouseholdSummary get _household => widget.household;
 
   @override
   void initState() {
     super.initState();
-    final realtime = context.read<HouseholdRealtime>();
-    _events = realtime.events.listen((event) {
-      // Tudo o que se mostra aqui pode mudar com estes eventos; as recargas juntam-se (CoalescedReload).
-      if (event is ShoppingItemUpserted || event is ShoppingItemDeleted || event is NotificationReceived) return;
-      _reload.request();
-    });
-    _reconnected = realtime.reconnected.listen((_) => _reload.request());
-    _load();
+    // Uma tarefa feita sem rede chegou ao servidor.
+    _sent = maybeChoreQueue(context, listen: false)?.sent.listen((_) => _loader.load());
   }
 
   @override
   void dispose() {
-    _events?.cancel();
-    _reconnected?.cancel();
-    _reload.dispose();
+    _sent?.cancel();
+    _loader.dispose();
     super.dispose();
   }
 
-  Future<void> _load() async {
-    try {
-      // Um só pedido para tudo (F4-19).
-      final bundle = await context.read<ApiClient>().getToday(_household.id);
-      if (!mounted) return;
-      setState(() {
-        _data = _TodayData(
-          details: bundle.details,
-          absences: bundle.absences,
-          chores: bundle.chores,
-          calendar: bundle.calendar,
-          lists: bundle.lists,
-          rewards: bundle.rewards,
-          notes: bundle.notes,
-        );
-        _error = null;
-      });
-    } catch (e) {
-      if (mounted) setState(() => _error = e);
-    }
-  }
-
   @override
-  Widget build(BuildContext context) {
-    final data = _data;
-    if (data == null) {
-      return _error == null
-          ? const Center(child: CircularProgressIndicator())
-          : StateView.error(
-              message: errorText(_error!),
-              offline: _error is ApiException && (_error! as ApiException).statusCode == 0,
-              onRetry: _load,
-            );
-    }
+  Widget build(BuildContext context) => LiveLoaderView(loader: _loader, builder: _content);
 
+  Widget _content(BuildContext context, _TodayData data) {
     final me = context.watch<SessionController>().user;
     // O dia na casa (o telemóvel pode estar noutro fuso).
     final today = data.details.todayAt(clock.now());
@@ -129,7 +107,7 @@ class _TodayViewState extends State<TodayView> {
     ];
 
     return RefreshIndicator(
-      onRefresh: _load,
+      onRefresh: _loader.load,
       child: LayoutBuilder(
         builder: (context, constraints) {
           // Num ecrã largo, duas colunas: a agenda e as tarefas à esquerda, o resto à direita.
@@ -211,18 +189,21 @@ class _TodayViewState extends State<TodayView> {
         for (final o in occurrences.take(5))
           if (calendar.events[o.eventId] case final event?)
             _Line(
-              leading: SizedBox(
-                width: 52,
-                child: Text(
-                  o.isAllDay ? 'Dia todo'.tr : formatTime(o.startsAt!.toLocal()),
-                  style: Theme.of(context).textTheme.labelLarge?.copyWith(fontFeatures: tabularFigures),
-                ),
-              ),
+              // Com letra grande, a hora vai por baixo do título em vez de lhe tirar a largura.
+              leading: hasLargeText(context)
+                  ? null
+                  : SizedBox(
+                      width: 52,
+                      child: Text(
+                        _timeOf(o),
+                        style: Theme.of(context).textTheme.labelLarge?.copyWith(fontFeatures: tabularFigures),
+                      ),
+                    ),
               accent: event.participantUserIds.isEmpty
                   ? colors.color
                   : memberColor(context, data.details.member(event.participantUserIds.first)?.color ?? ''),
               title: event.title,
-              subtitle: event.location,
+              subtitle: hasLargeText(context) ? [_timeOf(o), ?event.location].join(' · ') : event.location,
               trailing: _Avatars([for (final id in event.participantUserIds) ?data.details.member(id)]),
               warning: o.conflictUserIds.isNotEmpty ? 'Há um conflito neste evento.'.tr : null,
             ),
@@ -231,12 +212,47 @@ class _TodayViewState extends State<TodayView> {
     );
   }
 
+  String _timeOf(CalendarOccurrence o) => o.isAllDay ? 'Dia todo'.tr : formatTime(o.startsAt!.toLocal());
+
+  /// O círculo de uma tarefa: marca-a como feita aqui mesmo. As rotinas e as que pedem foto fazem-se nas Tarefas.
+  Widget _choreLeading(_TodayData data, Chore chore, String? me, DateTime today, Color color) {
+    final access = _household.accessTo(HouseholdModule.chores);
+    if (chore.isRoutine) {
+      return _LeadingIcon(
+        chore.timeOfDay == ChoreTimeOfDay.evening ? Icons.bedtime_rounded : Icons.wb_sunny_rounded,
+        color,
+      );
+    }
+    if (chore.requiresPhoto) return _LeadingIcon(Icons.photo_camera_rounded, color);
+    if (!canCompleteChore(chore, access: access, me: me, today: today)) {
+      return _LeadingIcon(Icons.task_alt_rounded, color);
+    }
+    return IconButton(
+      tooltip: 'Marcar «${chore.title}» como feita'.tr,
+      icon: Icon(Icons.radio_button_unchecked_rounded, color: color),
+      onPressed: () => completeChore(
+        context,
+        household: _household,
+        chore: chore,
+        details: data.details,
+        onChanged: (_) {
+          if (mounted) _loader.load();
+        },
+      ),
+    );
+  }
+
   Widget _chores(_TodayData data, String? me, DateTime today) {
+    final queued = maybeChoreQueue(context)?.pendingIn(_household.id) ?? const <String>{};
     final child = _household.role == HouseholdRole.child;
     final due =
         [
           for (final c in data.chores!)
-            if (!c.isDone && c.dueDate != null && !c.dueDate!.isAfter(today) && c.isAvailableOn(today))
+            if (!c.isDone &&
+                !queued.contains(c.id) &&
+                c.dueDate != null &&
+                !c.dueDate!.isAfter(today) &&
+                c.isAvailableOn(today))
               // As crianças veem as suas e as de qualquer pessoa; os adultos veem as da casa toda.
               if (!child || c.assigneeUserId == null || c.assigneeUserId == me) c,
         ]..sort((a, b) {
@@ -264,12 +280,7 @@ class _TodayViewState extends State<TodayView> {
         if (due.isEmpty) _Empty('Tudo feito por hoje!'.tr),
         for (final chore in due.take(6))
           _Line(
-            leading: Icon(
-              chore.isRoutine
-                  ? (chore.timeOfDay == ChoreTimeOfDay.evening ? Icons.bedtime_rounded : Icons.wb_sunny_rounded)
-                  : Icons.radio_button_unchecked_rounded,
-              color: colors.color,
-            ),
+            leading: _choreLeading(data, chore, me, today, colors.color),
             title: chore.title,
             subtitle: chore.isRoutine ? '${chore.doneSteps.length} de ${chore.steps.length} passos'.tr : null,
             trailing: Row(
@@ -549,17 +560,9 @@ class _Block extends StatelessWidget {
 }
 
 class _Line extends StatelessWidget {
-  const _Line({
-    required this.leading,
-    required this.title,
-    this.subtitle,
-    this.trailing,
-    this.accent,
-    this.warning,
-    this.onTap,
-  });
+  const _Line({required this.title, this.leading, this.subtitle, this.trailing, this.accent, this.warning, this.onTap});
 
-  final Widget leading;
+  final Widget? leading;
   final String title;
   final String? subtitle;
   final Widget? trailing;
@@ -581,8 +584,7 @@ class _Line extends StatelessWidget {
         padding: const EdgeInsets.symmetric(vertical: KubicoSpace.s8, horizontal: KubicoSpace.s4),
         child: Row(
           children: [
-            leading,
-            const SizedBox(width: KubicoSpace.s12),
+            if (leading != null) ...[leading!, const SizedBox(width: KubicoSpace.s12)],
             if (accent != null) ...[
               Container(
                 width: 4,
@@ -623,6 +625,17 @@ class _Line extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Um ícone com a mesma largura do botão de concluir, para os títulos das tarefas ficarem alinhados.
+class _LeadingIcon extends StatelessWidget {
+  const _LeadingIcon(this.icon, this.color);
+
+  final IconData icon;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(width: 48, child: Icon(icon, color: color));
 }
 
 class _Avatars extends StatelessWidget {

@@ -347,6 +347,156 @@ public sealed class ReliabilityTests : IDisposable
         Assert.Equal("saiu, e os seus eventos foram apagados", left.Summary);
     }
 
+    // --- Criar sem duplicar -------------------------------------------------
+
+    [Fact]
+    public async Task Repeating_a_creation_with_the_same_id_does_not_duplicate_even_in_parallel()
+    {
+        var (mum, auth, household) = await Fase1.HouseholdAsync(_factory);
+        var (stranger, strangerAuth, other) = await Fase1.HouseholdAsync(_factory);
+        var (_, anaId) = await Fase1.MemberAsync(_factory, mum, household, "Ana", HouseholdRole.Adult);
+        var today = _factory.Today;
+        var me = auth.User.Id;
+        var start = AtLisbon(today.AddDays(1), new TimeOnly(10, 0));
+        var url = $"/api/households/{household}";
+        (string Path, object Body)[] requests =
+        [
+            ("events", new SaveEventRequest("Dentista", StartsAt: start, EndsAt: start.AddHours(1), Id: Guid.NewGuid())),
+            ("chores", new SaveChoreRequest("Lixo", Id: Guid.NewGuid())),
+            ("expenses", new SaveExpenseRequest("Jantar", 1250, me, today, SplitWith: [me, anaId], Id: Guid.NewGuid())),
+            ("settlements", new SaveSettlementRequest(anaId, me, 100, today, Guid.NewGuid())),
+        ];
+        foreach (var (path, body) in requests)
+        {
+            var statuses = await Fase1.ParallelAsync(4, _ => mum.PostAsJsonAsync($"{url}/{path}", body, TestJson.Options));
+            var again = await mum.PostAsJsonAsync($"{url}/{path}", body, TestJson.Options);
+
+            Assert.Equal(1, statuses.Count(s => s == HttpStatusCode.Created));
+            Assert.Equal(3, statuses.Count(s => s == HttpStatusCode.OK));
+            Assert.Equal(HttpStatusCode.OK, again.StatusCode);
+        }
+
+        // O mesmo id noutra casa não mostra nada do que cá está.
+        var elsewhere = await stranger.PostAsJsonAsync($"/api/households/{other}/chores", requests[1].Body, TestJson.Options);
+        Assert.Equal(HttpStatusCode.Conflict, elsewhere.StatusCode);
+        Assert.DoesNotContain("Lixo", await elsewhere.Content.ReadAsStringAsync());
+
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<KubicoDbContext>();
+        Assert.Equal((1, 1, 1, 1), (
+            await db.CalendarEvents.CountAsync(), await db.Chores.CountAsync(), await db.Expenses.CountAsync(), await db.Settlements.CountAsync()));
+        _ = strangerAuth;
+    }
+
+    [Fact]
+    public async Task A_completed_chore_can_be_undone_with_the_entry_it_returns()
+    {
+        var (mum, _, household) = await Fase1.HouseholdAsync(_factory);
+        var chore = await NotificationTests.Post<ChoreDto>(mum, $"/api/households/{household}/chores", new SaveChoreRequest("Lixo", Points: 5));
+
+        var response = await mum.PostAsync($"/api/households/{household}/chores/{chore.Id}/complete", null);
+        var done = (await response.Content.ReadFromJsonAsync<ChoreCompletedDto>(TestJson.Options))!;
+        (await mum.PostAsync($"/api/households/{household}/activity/{done.ActivityId}/undo", null)).EnsureSuccessStatusCode();
+
+        var chores = await mum.GetFromJsonAsync<List<ChoreDto>>($"/api/households/{household}/chores", TestJson.Options);
+        Assert.False(Assert.Single(chores!).IsDone);
+    }
+
+    // --- Seguros e casa inteligente -----------------------------------------
+
+    [Fact]
+    public async Task The_last_insurance_warning_still_leaves_time_to_tell_the_insurer()
+    {
+        var (mum, _, household) = await Fase1.HouseholdAsync(_factory);
+        var today = _factory.Today;
+        var expires = today.AddDays(41);
+        await NotificationTests.Post<DocumentDto>(mum, $"/api/households/{household}/home/documents",
+            new SaveDocumentRequest(DocumentKind.Insurance, "Seguro do carro", ExpiresOn: expires));
+
+        _factory.Clock.SetUtcNow(AtLisbon(today.AddDays(1), new TimeOnly(9, 1)));
+        await RunAsync();
+        _factory.Clock.SetUtcNow(AtLisbon(today.AddDays(11), new TimeOnly(9, 1)));
+        await RunAsync();
+
+        Assert.Equal(
+            [$"«Seguro do carro» renova daqui a 40 dias: para mudar, avisa a seguradora até {expires.AddDays(-30).ToString("dd/MM", System.Globalization.CultureInfo.InvariantCulture)}"],
+            await TitlesAsync(NotificationKind.HomeReminder));
+    }
+
+    [Fact]
+    public async Task A_slow_home_assistant_does_not_hold_the_other_households_and_a_huge_answer_is_refused()
+    {
+        var slow = new HomeAssistantClient(new HttpClient(new SlowBody()) { Timeout = TimeSpan.FromMilliseconds(300) });
+        var huge = new HomeAssistantClient(new HttpClient(new HugeBody()) { MaxResponseContentBufferSize = 1024 });
+
+        // Os cabeçalhos chegam logo, o corpo nunca: o tempo máximo vale para a resposta toda.
+        await Assert.ThrowsAsync<HomeAssistantException>(() => slow.StatesAsync(new Uri("http://casa/"), "t", default));
+        await Assert.ThrowsAsync<HomeAssistantException>(() => huge.StatesAsync(new Uri("http://casa/"), "t", default));
+
+        // Duas casas ao mesmo tempo: cada uma só responde depois de a outra ter perguntado.
+        var both = new BothAtOnce();
+        await using var app = _factory.WithWebHostBuilder(b => b.ConfigureTestServices(s => s.AddSingleton<IHomeAssistantClient>(both)));
+        for (var i = 0; i < 2; i++)
+        {
+            var (client, _, household) = await Fase1.HouseholdAsync(_factory);
+            var smart = $"/api/households/{household}/smart-home";
+            (await client.PutAsJsonAsync($"{smart}/connection",
+                new SmartHomeConnectionRequest("http://192.168.1.50:8123", FakeHomeAssistant.Token), TestJson.Options)).EnsureSuccessStatusCode();
+            await NotificationTests.Post<SmartHomeRuleDto>(client, $"{smart}/rules", new SaveSmartHomeRuleRequest("sensor.x", "on", "Tarefa"));
+        }
+
+        await using var scope = app.Services.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<SmartHomeService>().RunAsync(default).WaitAsync(TimeSpan.FromSeconds(30));
+        Assert.Equal(2, both.Asked);
+    }
+
+    private sealed class BothAtOnce : IHomeAssistantClient
+    {
+        private readonly TaskCompletionSource _both = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int _asked;
+
+        public int Asked => _asked;
+
+        public Task CheckAsync(Uri baseUrl, string token, CancellationToken ct) => Task.CompletedTask;
+
+        public async Task<IReadOnlyList<HomeAssistantEntity>> StatesAsync(Uri baseUrl, string token, CancellationToken ct)
+        {
+            if (Interlocked.Increment(ref _asked) == 2)
+            {
+                _both.SetResult();
+            }
+
+            await _both.Task.WaitAsync(ct);
+            return [];
+        }
+    }
+
+    private sealed class SlowBody : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new NeverEnding() });
+    }
+
+    private sealed class NeverEnding : HttpContent
+    {
+        protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context) => Task.Delay(Timeout.Infinite);
+
+        protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context, CancellationToken cancellationToken) =>
+            Task.Delay(Timeout.Infinite, cancellationToken);
+
+        protected override bool TryComputeLength(out long length)
+        {
+            length = 0;
+            return false;
+        }
+    }
+
+    private sealed class HugeBody : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(new string('x', 5000)) });
+    }
+
     // --- Exportação ---------------------------------------------------------
 
     [Fact]

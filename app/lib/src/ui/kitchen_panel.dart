@@ -163,7 +163,11 @@ class _KitchenPanelScreenState extends State<KitchenPanelScreen> {
     if (doneBy == null || !mounted) return;
     final queue = maybeChoreQueue(context, listen: false);
     try {
-      final (_, points) = await context.read<ApiClient>().completeChore(_household.id, chore.id, doneByUserId: doneBy);
+      final (chore: _, :points, activityId: _) = await context.read<ApiClient>().completeChore(
+        _household.id,
+        chore.id,
+        doneByUserId: doneBy,
+      );
       if (!mounted) return;
       celebratePoints(context, points);
       // Quem está a usar o painel continua mais 2 minutos.

@@ -13,6 +13,7 @@ import '../realtime/household_realtime.dart';
 import '../session/session_controller.dart';
 import 'chore_editor.dart';
 import 'chore_history_screen.dart';
+import 'complete_chore.dart';
 import 'dates_pt.dart';
 import 'design/components.dart';
 import 'first_steps.dart';
@@ -161,109 +162,24 @@ class _ChoresViewState extends State<ChoresView> {
   /// Que dia é na casa (não no telemóvel, que pode estar noutro fuso): o mesmo "hoje" que o servidor usa.
   DateTime get _today => _details?.todayAt(clock.now()) ?? DateUtils.dateOnly(clock.now());
 
-  /// Quem gere conclui qualquer tarefa; quem usa, as suas e as de ninguém; quem só vê, nenhuma. Uma tarefa que se
-  /// repete só se faz uma vez em cada ocorrência: a seguinte fica à espera do seu dia.
-  bool _canComplete(Chore chore) =>
-      chore.isAvailableOn(_today) &&
-      (_access.canManage ||
-          (_access.canParticipate && (chore.assigneeUserId == null || chore.assigneeUserId == _myUserId)));
+  bool _canComplete(Chore chore) => canCompleteChore(chore, access: _access, me: _myUserId, today: _today);
 
-  /// Quem gere marca como feita a tarefa de outra pessoa (a criança sem telemóvel): pergunta quem a fez, com o
-  /// responsável escolhido. Os pontos vão para quem a fez.
-  Future<String?> _whoDidIt(Chore chore) async {
-    final assignee = chore.assigneeUserId;
-    final details = _details;
-    if (!_access.canManage || assignee == null || assignee == _myUserId || details == null) return _myUserId;
-    return showDialog<String>(
-      context: context,
-      builder: (context) => SimpleDialog(
-        title: Text('Quem fez «${chore.title}»?'.tr),
-        children: [
-          for (final member in details.members)
-            SimpleDialogOption(
-              onPressed: () => Navigator.pop(context, member.userId),
-              child: Row(
-                children: [
-                  MemberAvatar(
-                    name: member.displayName,
-                    color: member.color,
-                    emoji: member.avatar,
-                    photo: member.photo,
-                    size: 32,
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(child: Text(member.displayName)),
-                  if (member.userId == assignee) const Icon(Icons.check_rounded, size: 18),
-                ],
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-
-  Future<void> _complete(Chore chore) async {
-    final queue = maybeChoreQueue(context, listen: false);
-    try {
-      final doneBy = await _whoDidIt(chore);
-      if (doneBy == null || !mounted) return;
-      String? photoId;
-      if (chore.requiresPhoto) {
-        final photo = await widget.pickPhoto(context);
-        if (photo == null || !mounted) return;
-        photoId = await _api.uploadChorePhoto(_householdId, photo.bytes, photo.name);
-      }
-      final (Chore, int) result;
-      try {
-        result = await _api.completeChore(
-          _householdId,
-          chore.id,
-          photoId: photoId,
-          doneByUserId: doneBy == _myUserId ? null : doneBy,
-        );
-      } on ApiException catch (e) {
-        // Sem rede: fica na fila e envia-se quando a rede voltar (F4-14). Com foto não (a foto tem de ir antes).
-        if (e.statusCode != 0 || queue == null || photoId != null) rethrow;
-        await queue.enqueue(
-          householdId: _householdId,
-          choreId: chore.id,
-          title: chore.title,
-          doneByUserId: doneBy == _myUserId ? null : doneBy,
-        );
-        if (!mounted) return;
-        ScaffoldMessenger.of(context)
-          ..hideCurrentSnackBar()
-          ..showSnackBar(SnackBar(content: Text('Sem ligação: fica feita aqui e envia-se quando houver rede.'.tr)));
+  Future<void> _complete(Chore chore) => completeChore(
+    context,
+    household: widget.household,
+    chore: chore,
+    details: _details,
+    pickPhoto: widget.pickPhoto,
+    onChanged: (updated) {
+      if (!mounted) return;
+      if (updated == null) {
+        _load();
         return;
       }
-      final (updated, points) = result;
       _upsert(updated);
       _loadStats();
-      if (!mounted) return;
-      celebratePoints(context, points);
-      final next = updated.isDone ? null : _details?.member(updated.assigneeUserId)?.displayName;
-      final doer = doneBy == _myUserId ? null : _details?.member(doneBy)?.displayName;
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(
-            content: Text(
-              [
-                if (doer != null && points > 0)
-                  (points == 1 ? '+1 ponto para $doer!'.tr : '+$points pontos para $doer!'.tr)
-                else if (points > 0)
-                  (points == 1 ? '+1 ponto!'.tr : '+$points pontos!'.tr)
-                else
-                  'Feito!'.tr,
-                if (next != null && updated.rotates) 'Agora é a vez de $next.'.tr,
-              ].join(' '),
-            ),
-          ),
-        );
-    } catch (e) {
-      if (mounted) showError(context, e);
-    }
-  }
+    },
+  );
 
   /// Marca um passo da rotina; o último conclui-a.
   Future<void> _step(Chore chore, int index, bool done) async {

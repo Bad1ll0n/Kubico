@@ -31,7 +31,9 @@ public record SaveEventRequest(
     IReadOnlyList<Guid>? ParticipantUserIds = null,
     Guid? DropOffUserId = null,
     Guid? PickUpUserId = null,
-    IReadOnlyList<int>? ReminderMinutes = null);
+    IReadOnlyList<int>? ReminderMinutes = null,
+    // Só ao criar: repetir o pedido com o mesmo id não duplica (CreateOnce).
+    Guid? Id = null);
 
 public record CalendarEventDto(
     Guid Id,
@@ -189,6 +191,11 @@ public static class CalendarEndpoints
             return error;
         }
 
+        if (await CreateOnce.FindAsync(db.CalendarEvents, request.Id, householdId, ToDto, ct) is { } repeated)
+        {
+            return repeated;
+        }
+
         if (await Validate(db, householdId, request, ct) is { } invalid)
         {
             return invalid;
@@ -198,6 +205,7 @@ public static class CalendarEndpoints
         var zone = (await db.Households.AsNoTracking().SingleAsync(h => h.Id == householdId, ct)).TimeZone;
         var calendarEvent = new CalendarEvent
         {
+            Id = request.Id ?? Guid.NewGuid(),
             HouseholdId = householdId,
             Title = request.Title,
             CreatedByUserId = userId,
@@ -207,7 +215,10 @@ public static class CalendarEndpoints
 
         db.CalendarEvents.Add(calendarEvent);
         activity.Capture(householdId, userId, HouseholdModule.Calendar, $"criou o evento «{calendarEvent.Title}»");
-        await db.SaveChangesAsync(ct);
+        if (await CreateOnce.SaveAsync(db, db.CalendarEvents, request.Id, householdId, ToDto, ct) is { } first)
+        {
+            return first;
+        }
 
         var dto = ToDto(calendarEvent);
         await notifier.CalendarEventUpserted(householdId, dto, ct);

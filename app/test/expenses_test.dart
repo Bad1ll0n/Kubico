@@ -26,9 +26,13 @@ class _Server {
   final bool formerMember;
   final requests = <String>[];
 
+  /// Quantos pedidos de criar ficam sem resposta.
+  int losePosts = 0;
+
   late final client = MockClient((request) async {
     final path = request.url.path;
     if (request.method != 'GET') requests.add('${request.method} $path ${request.body}');
+    if (request.method == 'POST' && losePosts-- > 0) throw http.ClientException('sem rede');
     return switch ((request.method, path)) {
       ('GET', '/api/me') => _json({
         'user': {'id': 'mae', 'email': 'mae@kubico.test', 'displayName': 'Mãe', 'isChildProfile': false},
@@ -66,7 +70,16 @@ class _Server {
             'updatedAt': '2026-11-10T10:00:00Z',
           },
         ],
-        'settlements': <Object>[],
+        'settlements': [
+          {
+            'id': 's1',
+            'fromUserId': 'pai',
+            'toUserId': 'mae',
+            'amountCents': 500,
+            'date': '2026-11-09',
+            'createdByUserId': 'pai',
+          },
+        ],
         'balances': [
           {'userId': 'mae', 'netCents': 6000},
           {'userId': 'pai', 'netCents': -3000},
@@ -83,13 +96,16 @@ class _Server {
       }),
       ('POST', _) => _json({}, 201),
       ('PUT', _) => _json({}),
+      ('DELETE', _) => http.Response('', 204),
       _ => http.Response('', 404),
     };
   });
 }
 
-Future<void> _pump(WidgetTester tester, _Server server) async {
-  tester.view.physicalSize = const Size(600, 1600);
+Future<void> _pump(WidgetTester tester, _Server server, {double textScale = 1}) async {
+  tester.platformDispatcher.textScaleFactorTestValue = textScale;
+  addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+  tester.view.physicalSize = Size(textScale > 1 ? 360 : 600, textScale > 1 ? 3200 : 1600);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   final api = ApiClient(baseUrl: 'http://api', httpClient: server.client)..accessToken = 't';
@@ -153,7 +169,7 @@ void main() {
 
     expect(find.text('recebe 60,00 €'), findsOneWidget);
     expect(find.text('deve 30,00 €'), findsNWidgets(2));
-    expect(find.text('Pai → Mãe'), findsOneWidget);
+    expect(find.text('Pai para Mãe'), findsNWidgets(2), reason: 'por acertar e já registado');
 
     await tester.tap(find.text('Acertar').first);
     await tester.pumpAndSettle();
@@ -178,5 +194,73 @@ void main() {
     expect(body['amountCents'], 2490);
     expect(body['paidByUserId'], 'mae');
     expect(body['splitWith'], ['mae', 'pai'], reason: 'o Rui saiu da divisão');
+  });
+
+  Map<String, dynamic> bodyOf(String request) =>
+      jsonDecode(request.split(' ').skip(2).join(' ')) as Map<String, dynamic>;
+
+  testWidgets('se a resposta se perde, o que se escreveu fica e repetir leva o mesmo id', (tester) async {
+    final server = _Server()..losePosts = 2;
+    await _pump(tester, server);
+
+    await tester.tap(find.text('Acertar').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Registar'));
+    await tester.pumpAndSettle();
+    final lost = bodyOf(server.requests.last)['id'];
+    // O aviso sai antes de se tocar no botão que ele tapa.
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Nova despesa'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextField, 'O quê?'), 'Gás');
+    await tester.enterText(find.widgetWithText(TextField, 'Valor (€)'), '24,90');
+    await tester.tap(find.text('Guardar'));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(TextField, 'Gás'), findsOneWidget, reason: 'o editor volta com o que se escreveu');
+    expect(find.widgetWithText(TextField, '24,90'), findsOneWidget);
+    expect(find.textContaining('Sem ligação ao servidor'), findsOneWidget);
+    final first = bodyOf(server.requests.last);
+    await tester.tap(find.text('Guardar'));
+    await tester.pumpAndSettle();
+    expect(first['id'], isNotNull);
+    expect(bodyOf(server.requests.last)['id'], first['id']);
+
+    await tester.tap(find.text('Acertar').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Registar'));
+    await tester.pumpAndSettle();
+    expect(lost, isNotNull);
+    expect(bodyOf(server.requests.last)['id'], lost);
+  });
+
+  testWidgets('apagar uma despesa ou um acerto pede confirmação', (tester) async {
+    final server = _Server();
+    await _pump(tester, server);
+
+    await tester.tap(find.text('Supermercado'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Apagar a despesa'));
+    await tester.pumpAndSettle();
+    expect(server.requests, isEmpty);
+    await tester.tap(find.text('Apagar'));
+    await tester.pumpAndSettle();
+    expect(server.requests.single, 'DELETE /api/households/h1/expenses/e1 ');
+
+    await tester.tap(find.byTooltip('Apagar o acerto'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Apagar'));
+    await tester.pumpAndSettle();
+    expect(server.requests.last, 'DELETE /api/households/h1/settlements/s1 ');
+  });
+
+  testWidgets('com a letra a 200 %, o saldo fica por baixo do nome', (tester) async {
+    await _pump(tester, _Server(), textScale: 2);
+    expect(tester.takeException(), isNull);
+    expect(
+      tester.getTopLeft(find.text('recebe 60,00 €')).dy,
+      greaterThanOrEqualTo(tester.getBottomLeft(find.text('Mãe')).dy),
+    );
   });
 }

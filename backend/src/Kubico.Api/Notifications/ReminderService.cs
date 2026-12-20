@@ -489,7 +489,17 @@ public class ReminderService(
         foreach (var d in documents)
         {
             var days = d.ExpiresOn!.Value.DayNumber - on.DayNumber;
-            if (days is 60 or 30)
+            if (d.Kind == DocumentKind.Insurance)
+            {
+                // Para não o renovar é preciso avisar a seguradora com 30 dias: o último aviso tem de chegar antes disso.
+                if (days is 60 or 40)
+                {
+                    var tellBy = d.ExpiresOn.Value.AddDays(-30);
+                    string Renewal(int left) => $"«{d.Name}» renova daqui a {left} dias: para mudar, avisa a seguradora até {tellBy:dd/MM}";
+                    yield return new(d.Id, Renewal(days), Renewal(days - late), d.OwnerUserId, ChangedAt: d.UpdatedAt);
+                }
+            }
+            else if (days is 60 or 30)
             {
                 string Title(int left) => $"«{d.Name}» caduca daqui a {left} dias";
                 yield return new(d.Id, Title(days), Title(days - late), d.OwnerUserId, ChangedAt: d.UpdatedAt);

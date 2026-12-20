@@ -1,9 +1,5 @@
-import 'dart:typed_data';
-
 import 'package:clock/clock.dart';
-import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
-import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 
 import '../api/api_client.dart';
@@ -13,22 +9,17 @@ import '../session/session_controller.dart';
 import '../shopping/shopping_repository.dart';
 import 'dates_pt.dart';
 import 'design/components.dart';
+import 'pick_file.dart';
 import 'theme.dart';
-
-/// Um ficheiro para o assistente: a fotografia de um talão ou um PDF (o calendário da escola).
-typedef AssistantFile = ({Uint8List bytes, String name, String mediaType});
-
-/// Escolhe o ficheiro a enviar (substituível nos testes).
-typedef AssistantFilePicker = Future<AssistantFile?> Function(BuildContext context, {required bool pdf});
 
 /// O assistente (F4-24): escreve-se uma frase ("põe leite e pão e marca o dentista sexta às 18h"), ou junta-se a
 /// fotografia de um talão ou o PDF do calendário da escola, e o Claude propõe ações. Nada acontece sem a pessoa
 /// escolher: cada ação passa pelos pedidos normais da app, com as permissões de quem a faz.
 class AssistantScreen extends StatefulWidget {
-  const AssistantScreen({required this.household, this.pickFile = pickAssistantFile, super.key});
+  const AssistantScreen({required this.household, this.pickFile = pickPhotoOrPdf, super.key});
 
   final HouseholdSummary household;
-  final AssistantFilePicker pickFile;
+  final FilePicker pickFile;
 
   @override
   State<AssistantScreen> createState() => _AssistantScreenState();
@@ -42,11 +33,14 @@ class _AssistantScreenState extends State<AssistantScreen> {
   bool _asking = false;
   bool _running = false;
   String? _error;
-  AssistantFile? _file;
+  PickedFile? _file;
   AssistantProposal? _proposal;
   final _chosen = <int>{};
   final _done = <int>{};
   final _failed = <int, String>{};
+
+  /// O id de cada proposta, escolhido aqui: se a resposta se perder e a pessoa repetir, o servidor não cria outra.
+  List<String> _ids = const [];
 
   String get _householdId => widget.household.id;
 
@@ -96,6 +90,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
       if (!mounted) return;
       setState(() {
         _proposal = proposal;
+        _ids = [for (final _ in proposal.actions) newItemId()];
         _chosen
           ..clear()
           ..addAll(List.generate(proposal.actions.length, (i) => i));
@@ -129,6 +124,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
     for (final i in _chosen.toList()..sort()) {
       if (_done.contains(i)) continue;
       final action = proposal.actions[i];
+      setState(() => _failed.remove(i));
       try {
         switch (action.kind) {
           case AssistantActionKind.addItems:
@@ -150,9 +146,14 @@ class _AssistantScreenState extends State<AssistantScreen> {
                 isAllDay: !timed,
                 location: action.location,
               ),
+              id: _ids[i],
             );
           case AssistantActionKind.createChore:
-            await _api.createChore(_householdId, ChoreDraft(title: action.title!, dueDate: action.date));
+            await _api.createChore(
+              _householdId,
+              ChoreDraft(title: action.title!, dueDate: action.date),
+              id: _ids[i],
+            );
           case AssistantActionKind.createExpense:
             // Paga quem pediu, dividido pelos adultos da casa (as crianças não entram nas despesas).
             adults ??= [
@@ -168,14 +169,16 @@ class _AssistantScreenState extends State<AssistantScreen> {
                 date: action.date ?? DateUtils.dateOnly(clock.now()),
                 splitWith: adults,
               ),
+              newId: _ids[i],
             );
         }
-        if (mounted) setState(() => _done.add(i));
+        if (!mounted) return;
+        setState(() => _done.add(i));
       } catch (e) {
-        if (mounted) setState(() => _failed[i] = errorText(e));
+        if (!mounted) return;
+        setState(() => _failed[i] = errorText(e));
       }
     }
-    if (!mounted) return;
     setState(() => _running = false);
     if (_failed.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Feito.'.tr)));
@@ -270,9 +273,16 @@ class _AssistantScreenState extends State<AssistantScreen> {
               deleteButtonTooltipMessage: 'Tirar o ficheiro'.tr,
             ),
           ),
+        const SizedBox(height: 12),
+        Text(
+          'O que escreves e o ficheiro que juntas vão para o Claude, da Anthropic, tal como estão. '
+                  'Um documento da escola pode ter o nome das crianças: envia só o que for preciso.'
+              .tr,
+          style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+        ),
         const SizedBox(height: 16),
         FilledButton.icon(
-          onPressed: _asking || status.usedToday >= status.dailyLimit ? null : _ask,
+          onPressed: _asking || _running || status.usedToday >= status.dailyLimit ? null : _ask,
           icon: _asking
               ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2))
               : const Icon(Icons.auto_awesome_rounded),
@@ -307,7 +317,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             title: Text('Assistente ligado nesta casa'.tr),
-            subtitle: Text('Os pedidos vão para o Claude, da Anthropic. Nunca levam dados das crianças.'.tr),
+            subtitle: Text('Desligado, ninguém nesta casa o pode usar. As crianças nunca o usam.'.tr),
             value: status.enabled,
             onChanged: _toggleEnabled,
           ),
@@ -375,55 +385,4 @@ class _AssistantScreenState extends State<AssistantScreen> {
       final amount = formatEuros(a.amountCents ?? 0);
       return (Icons.payments_rounded, title, 'Despesa de $amount, dividida pelos adultos'.tr);
   }
-}
-
-/// Pede a fotografia (câmara ou galeria) ou o PDF. Null se a pessoa desistir.
-Future<AssistantFile?> pickAssistantFile(BuildContext context, {required bool pdf}) async {
-  if (pdf) {
-    const group = XTypeGroup(
-      label: 'PDF',
-      extensions: ['pdf'],
-      mimeTypes: ['application/pdf'],
-      uniformTypeIdentifiers: ['com.adobe.pdf'],
-    );
-    final file = await openFile(acceptedTypeGroups: [group]);
-    if (file == null) return null;
-    return (bytes: await file.readAsBytes(), name: file.name, mediaType: 'application/pdf');
-  }
-
-  final picker = ImagePicker();
-  final source = picker.supportsImageSource(ImageSource.camera)
-      ? await showModalBottomSheet<ImageSource>(
-          context: context,
-          showDragHandle: true,
-          builder: (context) => SafeArea(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                ListTile(
-                  leading: const Icon(Icons.photo_camera_rounded),
-                  title: Text('Tirar foto'.tr),
-                  onTap: () => Navigator.pop(context, ImageSource.camera),
-                ),
-                ListTile(
-                  leading: const Icon(Icons.photo_library_rounded),
-                  title: Text('Escolher uma foto'.tr),
-                  onTap: () => Navigator.pop(context, ImageSource.gallery),
-                ),
-              ],
-            ),
-          ),
-        )
-      : ImageSource.gallery;
-  if (source == null) return null;
-  // Reduzida para caber no limite (5 MB) e chegar mais depressa; o talão continua legível.
-  final photo = await picker.pickImage(source: source, maxWidth: 2000, maxHeight: 2000, imageQuality: 85);
-  if (photo == null) return null;
-  final name = photo.name.toLowerCase();
-  final mediaType = name.endsWith('.png')
-      ? 'image/png'
-      : name.endsWith('.webp')
-      ? 'image/webp'
-      : 'image/jpeg';
-  return (bytes: await photo.readAsBytes(), name: photo.name, mediaType: mediaType);
 }

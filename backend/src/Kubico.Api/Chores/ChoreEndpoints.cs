@@ -5,6 +5,7 @@ using Kubico.Api.Activity;
 using Kubico.Api.Common;
 using Kubico.Api.Notifications;
 using Kubico.Api.Realtime;
+using Kubico.Domain.Activity;
 using Kubico.Domain.Chores;
 using Kubico.Domain.Households;
 using Kubico.Domain.Notifications;
@@ -29,7 +30,9 @@ public record SaveChoreRequest(
     IReadOnlyList<string>? Steps = null,
     bool RequiresPhoto = false,
     TimeOnly? RemindAt = null,
-    bool FairRotation = false);
+    bool FairRotation = false,
+    // Só ao criar: repetir o pedido com o mesmo id não duplica (CreateOnce).
+    Guid? Id = null);
 
 /// <summary>
 /// Marcar um passo. <c>DoneByUserId</c>: quem gere as tarefas pode dizer quem o fez (por omissão, o responsável da
@@ -65,7 +68,8 @@ public record ChoreDto(
     TimeOnly? RemindAt = null,
     bool FairRotation = false);
 
-public record ChoreCompletedDto(ChoreDto Chore, int PointsEarned);
+/// <summary><c>ActivityId</c>: o registo do histórico, para a app poder desfazer logo a seguir.</summary>
+public record ChoreCompletedDto(ChoreDto Chore, int PointsEarned, long ActivityId);
 
 /// <summary>Um passo marcado. <c>Completed</c>: era o último e a rotina ficou concluída (com os pontos).</summary>
 public record ChoreStepResultDto(ChoreDto Chore, bool Completed, int PointsEarned);
@@ -148,6 +152,11 @@ public static class ChoreEndpoints
             return error;
         }
 
+        if (await CreateOnce.FindAsync(db.Chores, request.Id, householdId, c => ToDto(c), ct) is { } repeated)
+        {
+            return repeated;
+        }
+
         if (await ValidateMembers(db, householdId, request, ct) is { } invalid)
         {
             return invalid;
@@ -157,6 +166,7 @@ public static class ChoreEndpoints
         var household = await db.Households.AsNoTracking().SingleAsync(h => h.Id == householdId, ct);
         var chore = new Chore
         {
+            Id = request.Id ?? Guid.NewGuid(),
             HouseholdId = householdId,
             Title = request.Title,
             CreatedByUserId = userId,
@@ -166,7 +176,10 @@ public static class ChoreEndpoints
 
         db.Chores.Add(chore);
         activity.Capture(householdId, userId, HouseholdModule.Chores, $"criou a tarefa «{chore.Title}»");
-        await db.SaveChangesAsync(ct);
+        if (await CreateOnce.SaveAsync(db, db.Chores, request.Id, householdId, c => ToDto(c), ct) is { } first)
+        {
+            return first;
+        }
 
         var dto = ToDto(chore);
         await notifier.ChoreUpserted(householdId, dto, ct);
@@ -318,7 +331,7 @@ public static class ChoreEndpoints
             return Results.Problem(title: "Esta foto não serve: envia outra.", statusCode: StatusCodes.Status400BadRequest);
         }
 
-        var completion = await CompleteAsync(db, activity, notifier, notifications, chore, userId, doneBy, now, ct, photoId);
+        var (completion, activityId) = await CompleteAsync(db, activity, notifier, notifications, chore, userId, doneBy, now, ct, photoId);
         if (photoId is not null)
         {
             // Quem gere as tarefas é avisado para ver a foto.
@@ -329,7 +342,7 @@ public static class ChoreEndpoints
                 $"{name} fez: {chore.Title}", "Com foto. Vê no histórico das tarefas.", chore.Id, ct);
         }
 
-        return Results.Ok(new ChoreCompletedDto(ToDto(chore), completion.Points));
+        return Results.Ok(new ChoreCompletedDto(ToDto(chore), completion.Points, activityId));
     }
 
     /// <summary>Marca ou desmarca um passo de uma rotina; o último passo conclui-a.</summary>
@@ -382,7 +395,7 @@ public static class ChoreEndpoints
         // Com foto de prova, o último passo não conclui: falta enviar a foto.
         if (chore.AllStepsDone && !chore.RequiresPhoto)
         {
-            var completion = await CompleteAsync(db, activity, notifier, notifications, chore, userId, doneBy, now, ct);
+            var (completion, _) = await CompleteAsync(db, activity, notifier, notifications, chore, userId, doneBy, now, ct);
             return Results.Ok(new ChoreStepResultDto(ToDto(chore), true, completion.Points));
         }
 
@@ -453,7 +466,7 @@ public static class ChoreEndpoints
     /// Conclui a tarefa em nome de <paramref name="doneBy"/> (a rotação salta quem está fora), grava e avisa a casa e
     /// o próximo responsável. <paramref name="userId"/> é quem a marcou.
     /// </summary>
-    private static async Task<ChoreCompletion> CompleteAsync(
+    private static async Task<(ChoreCompletion Completion, long ActivityId)> CompleteAsync(
         KubicoDbContext db,
         ActivityLog activity,
         HouseholdNotifier notifier,
@@ -490,14 +503,15 @@ public static class ChoreEndpoints
 
         // O Id já vem preenchido; sem Add explícito o EF trataria o registo como existente (UPDATE).
         db.ChoreCompletions.Add(completion);
+        ActivityEntry entry;
         if (doneBy == userId)
         {
-            activity.Capture(chore.HouseholdId, userId, HouseholdModule.Chores, $"fez «{chore.Title}»", access: ModuleAccess.Participate);
+            entry = activity.Capture(chore.HouseholdId, userId, HouseholdModule.Chores, $"fez «{chore.Title}»", access: ModuleAccess.Participate);
         }
         else
         {
             var name = await db.Users.Where(u => u.Id == doneBy).Select(u => u.DisplayName).SingleAsync(ct);
-            activity.Capture(chore.HouseholdId, userId, HouseholdModule.Chores, $"marcou «{chore.Title}» como feita por {name}");
+            entry = activity.Capture(chore.HouseholdId, userId, HouseholdModule.Chores, $"marcou «{chore.Title}» como feita por {name}");
         }
 
         await db.SaveChangesAsync(ct);
@@ -505,7 +519,7 @@ public static class ChoreEndpoints
         await notifier.ChoreUpserted(chore.HouseholdId, ToDto(chore), ct);
         await notifier.PointsChanged(chore.HouseholdId, ct);
         await NotifyAssignee(notifications, chore, previousAssignee, userId, $"É a tua vez: {chore.Title}", ct);
-        return completion;
+        return (completion, entry.Id);
     }
 
     private static async Task<IResult> GetStats(

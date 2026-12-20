@@ -23,7 +23,9 @@ public record SaveExpenseRequest(
     DateOnly Date,
     [property: StringLength(50)] string? Category = null,
     IReadOnlyList<Guid>? SplitWith = null,
-    IReadOnlyList<ShareDto>? Shares = null);
+    IReadOnlyList<ShareDto>? Shares = null,
+    // Só ao criar: repetir o pedido com o mesmo id não duplica (CreateOnce).
+    Guid? Id = null);
 
 public record ExpenseDto(
     Guid Id,
@@ -36,9 +38,10 @@ public record ExpenseDto(
     Guid CreatedByUserId,
     DateTimeOffset UpdatedAt);
 
-public record SaveSettlementRequest(Guid FromUserId, Guid ToUserId, [property: Range(1, 100_000_000)] int AmountCents, DateOnly Date);
+public record SaveSettlementRequest(
+    Guid FromUserId, Guid ToUserId, [property: Range(1, 100_000_000)] int AmountCents, DateOnly Date, Guid? Id = null);
 
-public record SettlementDto(Guid Id, Guid FromUserId, Guid ToUserId, int AmountCents, DateOnly Date);
+public record SettlementDto(Guid Id, Guid FromUserId, Guid ToUserId, int AmountCents, DateOnly Date, Guid CreatedByUserId);
 
 public record BalanceDto(Guid UserId, int NetCents);
 
@@ -133,18 +136,31 @@ public static class ExpenseEndpoints
             return error;
         }
 
+        if (await CreateOnce.FindAsync(db.Expenses, request.Id, householdId, ToDto, ct) is { } repeated)
+        {
+            return repeated;
+        }
+
         if (await SharesAsync(db, householdId, request, new HashSet<Guid>(), ct) is not { } shares)
         {
             return Invalid();
         }
 
         var now = clock.GetUtcNow();
-        var expense = new Expense { HouseholdId = householdId, Description = request.Description.Trim(), CreatedByUserId = userId, CreatedAt = now };
+        var expense = new Expense
+        {
+            Id = request.Id ?? Guid.NewGuid(), HouseholdId = householdId, Description = request.Description.Trim(),
+            CreatedByUserId = userId, CreatedAt = now,
+        };
         Apply(expense, request, shares, now);
         db.Expenses.Add(expense);
         activity.Capture(householdId, userId, HouseholdModule.Expenses,
             $"registou «{expense.Description}» ({Euros(expense.AmountCents)})", undoable: false, access: ModuleAccess.Participate);
-        await db.SaveChangesAsync(ct);
+        if (await CreateOnce.SaveAsync(db, db.Expenses, request.Id, householdId, ToDto, ct) is { } first)
+        {
+            return first;
+        }
+
         await notifier.ExpensesChanged(householdId, ct);
         return Results.Created($"/api/households/{householdId}/expenses/{expense.Id}", ToDto(expense));
     }
@@ -248,6 +264,11 @@ public static class ExpenseEndpoints
             return error;
         }
 
+        if (await CreateOnce.FindAsync(db.Settlements, request.Id, householdId, ToDto, ct) is { } repeated)
+        {
+            return repeated;
+        }
+
         if (request.FromUserId == request.ToUserId || !SupportedDates.IsSupported(request.Date))
         {
             return Invalid();
@@ -266,6 +287,7 @@ public static class ExpenseEndpoints
 
         var settlement = new Settlement
         {
+            Id = request.Id ?? Guid.NewGuid(),
             HouseholdId = householdId,
             FromUserId = request.FromUserId,
             ToUserId = request.ToUserId,
@@ -277,7 +299,11 @@ public static class ExpenseEndpoints
         db.Settlements.Add(settlement);
         activity.Capture(householdId, userId, HouseholdModule.Expenses, $"registou um acerto de {Euros(settlement.AmountCents)}",
             undoable: false, access: ModuleAccess.Participate);
-        await db.SaveChangesAsync(ct);
+        if (await CreateOnce.SaveAsync(db, db.Settlements, request.Id, householdId, ToDto, ct) is { } first)
+        {
+            return first;
+        }
+
         await notifier.ExpensesChanged(householdId, ct);
         return Results.Created($"/api/households/{householdId}/settlements/{settlement.Id}", ToDto(settlement));
     }
@@ -382,5 +408,5 @@ public static class ExpenseEndpoints
         e.Id, e.Description, e.AmountCents, e.PaidByUserId, e.Date, e.Category,
         [.. e.Shares.Select(s => new ShareDto(s.UserId, s.AmountCents))], e.CreatedByUserId, e.UpdatedAt);
 
-    private static SettlementDto ToDto(Settlement s) => new(s.Id, s.FromUserId, s.ToUserId, s.AmountCents, s.Date);
+    private static SettlementDto ToDto(Settlement s) => new(s.Id, s.FromUserId, s.ToUserId, s.AmountCents, s.Date, s.CreatedByUserId);
 }

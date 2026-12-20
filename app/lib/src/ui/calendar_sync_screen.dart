@@ -305,7 +305,7 @@ class _AppleSignInDialogState extends State<AppleSignInDialog> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Text(
-                  'Cria uma palavra-passe para o Kubico em appleid.apple.com → Iniciar sessão e segurança → '
+                  'Cria uma palavra-passe para o Kubico em appleid.apple.com › Iniciar sessão e segurança › '
                           'Palavras-passe específicas da app. A palavra-passe normal do Apple ID não serve.'
                       .tr,
                   style: theme.textTheme.bodyMedium,
