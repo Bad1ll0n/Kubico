@@ -243,8 +243,10 @@ class ApiClient {
     final lists = json['lists'];
     final rewards = json['rewards'];
     final notes = json['notes'];
+    final payments = json['payments'];
     return TodayBundle(
       notes: notes == null ? null : _readable(notes, HouseNote.fromJson),
+      payments: payments == null ? null : _readable(payments, DuePayment.fromJson),
       details: HouseholdDetails.fromJson(json['household']),
       absences: [for (final a in json['absences'] as List) MemberAbsence.fromJson(a as Map<String, dynamic>)],
       chores: chores == null ? null : _readable(chores, Chore.fromJson),
@@ -506,6 +508,90 @@ class ApiClient {
       'id': ?id,
     },
   );
+
+  // Pagamentos que se repetem (fase 5E).
+
+  String _paymentsPath(String householdId) => '/api/households/$householdId/payments';
+
+  String _duePath(String householdId, String paymentId, DateTime due) =>
+      '${_paymentsPath(householdId)}/$paymentId/occurrences/${apiDate(due)}';
+
+  Future<PaymentsOverview> getPayments(String householdId) async =>
+      PaymentsOverview.fromJson(await _send('GET', _paymentsPath(householdId)) as Map<String, dynamic>);
+
+  /// [newId]: o id do pagamento novo, para repetir o pedido não o duplicar.
+  Future<void> savePayment(String householdId, PaymentDraft draft, {String? paymentId, String? newId}) => _send(
+    paymentId == null ? 'POST' : 'PUT',
+    '${_paymentsPath(householdId)}${paymentId == null ? '' : '/$paymentId'}',
+    body: {...draft.toJson(), if (paymentId == null) 'id': ?newId},
+  );
+
+  /// Com pagamentos feitos, termina (fica o histórico); sem nenhum, ou já terminado, apaga-se.
+  Future<void> deletePayment(String householdId, String paymentId) =>
+      _send('DELETE', '${_paymentsPath(householdId)}/$paymentId');
+
+  Future<List<PaymentHistoryEntry>> getPaymentHistory(String householdId, String paymentId) async => [
+    for (final h in await _send('GET', '${_paymentsPath(householdId)}/$paymentId/history') as List)
+      PaymentHistoryEntry.fromJson(h as Map<String, dynamic>),
+  ];
+
+  /// Dá um vencimento como pago. Repetir com o mesmo [requestId] devolve o mesmo, sem pagar duas vezes.
+  Future<PaidReceipt> payPayment(
+    String householdId,
+    String paymentId,
+    DateTime due, {
+    required String requestId,
+    int? amountCents,
+    DateTime? paidOn,
+    String? paidByUserId,
+  }) async => PaidReceipt.fromJson(
+    await _send(
+      'POST',
+      '${_duePath(householdId, paymentId, due)}/pay',
+      body: {
+        'requestId': requestId,
+        'amountCents': amountCents,
+        'paidOn': paidOn == null ? null : apiDate(paidOn),
+        'paidByUserId': paidByUserId,
+      },
+    ) as Map<String, dynamic>,
+  );
+
+  Future<void> undoPayment(String householdId, String paymentId, DateTime due) =>
+      _send('DELETE', '${_duePath(householdId, paymentId, due)}/pay');
+
+  Future<void> unskipPayment(String householdId, String paymentId, DateTime due) =>
+      _send('DELETE', '${_duePath(householdId, paymentId, due)}/skip');
+
+  /// Desta vez não houve nada a pagar.
+  Future<void> skipPayment(String householdId, String paymentId, DateTime due) =>
+      _send('POST', '${_duePath(householdId, paymentId, due)}/skip');
+
+  /// Dá como pago tudo o que já devia ter saído sozinho da conta.
+  Future<void> confirmPayments(String householdId) => _send('POST', '${_paymentsPath(householdId)}/confirm');
+
+  /// A fatura de um vencimento. [reference] null deixa a que lá está; vazia apaga-a.
+  Future<void> savePaymentBill(
+    String householdId,
+    String paymentId,
+    DateTime due, {
+    int? amountCents,
+    String? entity,
+    String? reference,
+  }) => _send(
+    'PUT',
+    _duePath(householdId, paymentId, due),
+    body: {'amountCents': amountCents, 'entity': entity, 'reference': reference},
+  );
+
+  Future<({String entity, String reference})> getPaymentReference(
+    String householdId,
+    String paymentId,
+    DateTime due,
+  ) async {
+    final json = await _send('GET', '${_duePath(householdId, paymentId, due)}/reference') as Map<String, dynamic>;
+    return (entity: json['entity'] as String, reference: json['reference'] as String);
+  }
 
   // Refeições (F4-09).
 

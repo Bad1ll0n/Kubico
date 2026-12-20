@@ -8,7 +8,9 @@ Versão `6fc194d`, 19/12/2026. Junta os relatórios 01 a 07. Os achados marcados
 - **5B feito** (A6 a A13, A26, B7 e B8). A versão do Flutter no CI ficou fixa: a mais recente trouxe avisos novos que o punham vermelho sem o código mudar.
 - **5C feito** (A14 a A18, A20 a A25 e A27, com a peça comum `LiveLoader`). Ao repetir um pedido de criar, o servidor reconhece o id e não duplica; concluir uma tarefa no Hoje ou nas Tarefas passou a ter "Desfazer".
 - 5D feito (navegação nova, "Eu · Casa · Pessoa" e o Hoje de cada um; E1 decidido: sim).
-- 5E a 5H por fazer. O tamanho da app web ficou a cerca de 6 KB do limite do CI: o 5E começa por cortar (letras, bibliotecas) ou por subir o limite com o número medido.
+- 5E feito (pagamentos e subscrições, com avisos, Hoje, calendário e exportação). Enquanto o dono não decidir, vale a proposta do E2 e do E3: nem o administrador vê os pagamentos só de uma pessoa, e os convidados só veem os que dividem ou de que tratam. Os pagamentos ainda não aparecem na grelha da Semana (fica no 5G) e não há pausa: salta-se uma vez ou termina-se.
+- Tamanho da web: `main.dart.wasm` com 1 417 221 bytes comprimidos; o limite do CI subiu de 1 400 000 para 1 450 000 (o do JavaScript não mudou). Não há bibliotecas a mais, e reduzir a Nunito só compensa (62 KB) sem o cirílico, que faz falta nos nomes: ficou como está.
+- 5F a 5H por fazer.
 
 ## Veredicto
 

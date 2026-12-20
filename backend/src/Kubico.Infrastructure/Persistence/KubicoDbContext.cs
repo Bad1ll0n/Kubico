@@ -7,6 +7,7 @@ using Kubico.Domain.Home;
 using Kubico.Domain.Households;
 using Kubico.Domain.Meals;
 using Kubico.Domain.Notifications;
+using Kubico.Domain.Payments;
 using Kubico.Domain.Rewards;
 using Kubico.Domain.Shopping;
 using Kubico.Domain.Support;
@@ -32,6 +33,8 @@ public class KubicoDbContext(DbContextOptions<KubicoDbContext> options) : DbCont
     public DbSet<MealPlanEntry> MealPlan => Set<MealPlanEntry>();
     public DbSet<Expense> Expenses => Set<Expense>();
     public DbSet<Settlement> Settlements => Set<Settlement>();
+    public DbSet<RecurringPayment> RecurringPayments => Set<RecurringPayment>();
+    public DbSet<PaymentOccurrence> PaymentOccurrences => Set<PaymentOccurrence>();
     public DbSet<Appliance> Appliances => Set<Appliance>();
     public DbSet<HomeDocument> HomeDocuments => Set<HomeDocument>();
     public DbSet<HomeFile> HomeFiles => Set<HomeFile>();
@@ -310,6 +313,31 @@ public class KubicoDbContext(DbContextOptions<KubicoDbContext> options) : DbCont
             e.HasIndex(x => new { x.HouseholdId, x.Date });
             e.HasIndex(x => x.FromUserId);
             e.HasOne<Household>().WithMany().HasForeignKey(x => x.HouseholdId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<RecurringPayment>(e =>
+        {
+            e.Property(x => x.Name).HasMaxLength(100);
+            e.Property(x => x.Notes).HasMaxLength(1000);
+            e.Property(x => x.Category).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.Method).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.Unit).HasConversion<string>().HasMaxLength(10);
+            e.Property(x => x.Rule).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.Version).IsConcurrencyToken();
+            e.HasIndex(x => x.HouseholdId);
+            e.HasIndex(x => x.OwnerUserId);
+            e.HasOne<Household>().WithMany().HasForeignKey(x => x.HouseholdId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<PaymentOccurrence>(e =>
+        {
+            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(10);
+            // Um vencimento só se paga uma vez, e uma despesa só vem de um pagamento.
+            e.HasIndex(x => new { x.PaymentId, x.DueDate }).IsUnique();
+            e.HasIndex(x => x.ExpenseId).IsUnique();
+            e.HasIndex(x => x.PaidByUserId);
+            e.HasIndex(x => x.HouseholdId);
+            e.HasOne<RecurringPayment>().WithMany().HasForeignKey(x => x.PaymentId).OnDelete(DeleteBehavior.Cascade);
         });
 
         modelBuilder.Entity<MealPlanEntry>(e =>

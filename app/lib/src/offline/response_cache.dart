@@ -35,6 +35,8 @@ class ResponseCache {
       !path.contains('/lists') &&
       !path.contains('/photos/') &&
       !path.endsWith('/number') &&
+      // A referência Multibanco nunca fica no aparelho.
+      !path.endsWith('/reference') &&
       !path.contains('/products/');
 
   Future<void> restore() async {

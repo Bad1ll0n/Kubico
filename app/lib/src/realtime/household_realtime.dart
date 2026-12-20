@@ -104,6 +104,11 @@ class ExpensesChanged extends HouseholdEvent {
   const ExpensesChanged();
 }
 
+/// Mudou um pagamento que se repete ou um vencimento (fase 5E): quem os mostra volta a pedir.
+class PaymentsChanged extends HouseholdEvent {
+  const PaymentsChanged();
+}
+
 /// Mudou uma receita ou um dia do plano das refeições (F4-09): o ecrã volta a pedir o que mostra.
 class MealsChanged extends HouseholdEvent {
   const MealsChanged();
@@ -236,6 +241,7 @@ class HouseholdRealtime {
     }
 
     connection.on('ExpensesChanged', (args) => _emit(args, (_) => const ExpensesChanged()));
+    connection.on('PaymentsChanged', (args) => _emit(args, (_) => const PaymentsChanged()));
     connection.on('HomeChanged', (args) => _emit(args, (_) => const HomeChanged()));
 
     for (final name in ['RecipeUpserted', 'RecipeDeleted', 'MealPlanChanged']) {

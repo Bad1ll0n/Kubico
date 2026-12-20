@@ -2,9 +2,12 @@ using Kubico.Api.Activity;
 using Kubico.Api.Calendar;
 using Kubico.Api.Calendar.Sync;
 using Kubico.Api.Chores;
+using Kubico.Api.Common;
+using Kubico.Api.Notifications;
 using Kubico.Api.Realtime;
 using Kubico.Domain.Calendar;
 using Kubico.Domain.Households;
+using Kubico.Domain.Notifications;
 using Kubico.Domain.Rewards;
 using Kubico.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -15,6 +18,8 @@ namespace Kubico.Api.Households;
 public class MembershipService(
     KubicoDbContext db,
     HouseholdNotifier notifier,
+    NotificationService notifications,
+    HouseholdAccess access,
     CalendarSyncService calendarSync,
     CalendarSecrets secrets,
     ActivityLog activity,
@@ -68,6 +73,19 @@ public class MembershipService(
         db.Notifications.RemoveRange(await db.Notifications
             .Where(n => n.HouseholdId == householdId && n.UserId != userId && n.EntityId != null && documentIds.Contains(n.EntityId.Value))
             .ToListAsync(ct));
+        // Os pagamentos pessoais saem com ele; nos da casa deixa de os tratar e de os dividir.
+        var payments = await db.RecurringPayments.Where(p => p.HouseholdId == householdId
+            && (p.OwnerUserId == userId || p.OwnerUserId == null)).ToListAsync(ct);
+        db.RecurringPayments.RemoveRange(payments.Where(p => p.OwnerUserId == userId));
+        var left = payments.Where(p => p.OwnerUserId is null && p.ArchivedAt is null && p.ResponsibleUserId == userId).ToList();
+        var shared = payments.Where(p => p.OwnerUserId is null && (p.ResponsibleUserId == userId || p.SplitWith.Contains(userId))).ToList();
+        foreach (var payment in shared)
+        {
+            payment.ResponsibleUserId = payment.ResponsibleUserId == userId ? null : payment.ResponsibleUserId;
+            payment.SplitWith = [.. payment.SplitWith.Where(id => id != userId)];
+            payment.UpdatedAt = now;
+        }
+
         db.Memberships.Remove(membership);
 
         var user = await db.Users.SingleAsync(u => u.Id == userId, ct);
@@ -96,6 +114,21 @@ public class MembershipService(
             {
                 await transaction.CommitAsync(ct);
             }
+        }
+
+        if (shared.Count > 0)
+        {
+            await notifier.PaymentsChanged(householdId, null, ct);
+        }
+
+        if (left.Count > 0)
+        {
+            var children = await db.Memberships.Where(m => m.HouseholdId == householdId && m.Role == HouseholdRole.Child)
+                .Select(m => m.UserId).ToListAsync(ct);
+            var managers = await access.MembersWithAsync(householdId, HouseholdModule.Expenses, ModuleAccess.Manage, ct);
+            await notifications.NotifyAsync(householdId, managers.Except(children), actorId ?? userId, NotificationKind.PaymentReminder,
+                left.Count == 1 ? $"«{left[0].Name}» ficou sem ninguém que o trate" : $"{left.Count} pagamentos ficaram sem ninguém que os trate",
+                null, left[0].Id, ct);
         }
 
         if (documents.Count > 0)

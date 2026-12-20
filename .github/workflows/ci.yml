@@ -92,4 +92,4 @@ jobs:
           wasm=$(gzip -c build/web/main.dart.wasm | wc -c)
           echo "main.dart.js: $js bytes comprimidos; main.dart.wasm: $wasm"
           test "$js" -le 1250000
-          test "$wasm" -le 1400000
+          test "$wasm" -le 1450000

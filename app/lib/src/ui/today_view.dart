@@ -14,6 +14,8 @@ import '../session/session_controller.dart';
 import 'complete_chore.dart';
 import 'dates_pt.dart';
 import 'design/components.dart';
+import 'payment_amounts.dart';
+import 'payments_view.dart' show describeDue, paymentIcon;
 import 'quick_add.dart';
 import 'theme.dart';
 
@@ -40,6 +42,7 @@ class _TodayData {
     required this.lists,
     required this.rewards,
     this.notes,
+    this.payments,
   });
 
   final HouseholdDetails details;
@@ -51,6 +54,9 @@ class _TodayData {
 
   /// Os recados do quadro da casa (F4-12).
   final List<HouseNote>? notes;
+
+  /// Os pagamentos em atraso e os dos próximos 7 dias (fase 5E).
+  final List<DuePayment>? payments;
 }
 
 class _TodayViewState extends State<TodayView> {
@@ -69,6 +75,7 @@ class _TodayViewState extends State<TodayView> {
         lists: bundle.lists,
         rewards: bundle.rewards,
         notes: bundle.notes,
+        payments: bundle.payments,
       );
     },
   );
@@ -104,6 +111,7 @@ class _TodayViewState extends State<TodayView> {
       if (data.rewards != null) ?_myPoints(data, me?.id),
       if (data.calendar != null) _agenda(data, me?.id, today),
       if (data.chores != null) _chores(data, me?.id, today),
+      if (data.payments != null) ?_payments(data, me?.id, today),
       if (data.lists != null) _shopping(data.lists!),
       if (data.rewards != null && _household.accessTo(HouseholdModule.rewards).canManage) ?_waiting(data),
       ?_restOfHouse(data, me?.id, today),
@@ -379,6 +387,52 @@ class _TodayViewState extends State<TodayView> {
             for (final chore in chores) _choreLine(data, chore, me, today),
           ],
         ),
+      ),
+    );
+  }
+
+  /// Os pagamentos que me dizem respeito, em atraso ou nos próximos 7 dias: só aparece se houver algum.
+  Widget? _payments(_TodayData data, String? me, DateTime today) {
+    final due = [
+      for (final p in data.payments!)
+        if (p.concerns(me)) p,
+    ];
+    if (due.isEmpty) return null;
+    final color = context.kubico.area(KubicoArea.money).color;
+    final large = hasLargeText(context);
+    void open() => widget.onOpen(HouseholdModule.expenses);
+    return ValueListenableBuilder(
+      key: const ValueKey('payments'),
+      valueListenable: PaymentAmounts.hidden,
+      builder: (context, _, _) => _Block(
+        header: SectionHeader(
+          'Pagamentos'.tr,
+          icon: Icons.account_balance_wallet_rounded,
+          color: color,
+          count: due.length,
+          action: TextButton(onPressed: open, child: Text('Ver'.tr)),
+        ),
+        children: [
+          for (final p in due.take(3))
+            () {
+              final late = p.state == DueState.overdue;
+              final amount = PaymentAmounts.text(p.amountCents, estimate: p.isEstimate);
+              return _Line(
+                leading: Icon(p.isPersonal ? Icons.lock_rounded : paymentIcon(p.category), color: color),
+                title: p.name,
+                subtitle: [if (!late) describeDue(p, today), if (large && amount.isNotEmpty) amount].join(' · '),
+                warning: late ? describeDue(p, today) : null,
+                trailing: large || amount.isEmpty
+                    ? null
+                    : Text(
+                        amount,
+                        style: Theme.of(context).textTheme.labelLarge?.copyWith(fontFeatures: tabularFigures),
+                      ),
+                onTap: open,
+              );
+            }(),
+          if (due.length > 3) _Empty('E mais ${due.length - 3}.'.tr),
+        ],
       ),
     );
   }

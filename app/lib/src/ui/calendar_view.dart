@@ -12,6 +12,8 @@ import '../realtime/household_realtime.dart';
 import '../session/session_controller.dart';
 import 'calendar_event_editor.dart';
 import 'calendar_people.dart';
+import 'payment_amounts.dart';
+import 'payments_view.dart' show describeDue, paymentIcon;
 import 'calendar_week_grid.dart';
 import 'calendar_feed_dialog.dart' deferred as feed;
 import 'dates_pt.dart';
@@ -237,6 +239,8 @@ class _CalendarViewState extends State<CalendarView> {
       case CalendarEventDeleted(:final eventId) when _calendar?.events.containsKey(eventId) ?? false:
         _reload.request();
       case CalendarEventsDeleted(:final eventIds) when eventIds.any((id) => _calendar?.events.containsKey(id) ?? false):
+        _reload.request();
+      case PaymentsChanged():
         _reload.request();
       // Os nomes e as cores vêm dos membros: só se voltam a pedir quando eles mudam.
       case MembersChanged(:final householdId) when householdId == _householdId:
@@ -588,7 +592,13 @@ class _CalendarViewState extends State<CalendarView> {
 
   /// O intervalo só com os eventos que se veem com a escolha atual.
   CalendarRange _filtered(CalendarRange calendar) {
-    if (_person == null && _hidden.isEmpty) return calendar;
+    if (_person == null && _hidden.isEmpty && calendar.payments.isEmpty) return calendar;
+    // Os pagamentos só meus veem-se no meu calendário, não no da casa; os da casa, no de quem trata deles.
+    bool shows(DuePayment p) => switch (_person) {
+      null => !p.isPersonal || (_details?.members.length ?? 0) < 2,
+      final person when p.isPersonal => person == _me,
+      final person => p.responsibleUserId == person || p.responsibleUserId == null && _chosen.wholeHouse,
+    };
     bool visible(CalendarOccurrence o) => switch (calendar.events[o.eventId]) {
       final event? => _isVisible(event),
       null => false,
@@ -598,6 +608,7 @@ class _CalendarViewState extends State<CalendarView> {
       events: calendar.events,
       occurrences: calendar.occurrences.where(visible).toList(),
       holidays: calendar.holidays,
+      payments: calendar.payments.where(shows).toList(),
     );
   }
 
@@ -706,6 +717,7 @@ class _CalendarViewState extends State<CalendarView> {
     final theme = Theme.of(context);
     final holiday = calendar.holidayOn(day);
     final occurrences = calendar.on(day);
+    final payments = calendar.paymentsOn(day);
     return [
       (_) => Padding(
         padding: const EdgeInsets.fromLTRB(8, 16, 8, 4),
@@ -714,7 +726,7 @@ class _CalendarViewState extends State<CalendarView> {
           style: theme.textTheme.titleSmall?.copyWith(color: holiday == null ? null : context.kubico.info),
         ),
       ),
-      if (occurrences.isEmpty)
+      if (occurrences.isEmpty && (payments.isEmpty || _hiddenOn(day)))
         (_) => Padding(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
           child: _hiddenOn(day)
@@ -737,8 +749,24 @@ class _CalendarViewState extends State<CalendarView> {
               : Text('Sem eventos.'.tr, style: TextStyle(color: theme.colorScheme.onSurfaceVariant)),
         ),
       for (final o in occurrences) (_) => _tile(o, calendar.events[o.eventId]!, day),
+      for (final p in payments) (_) => _paymentTile(p),
     ];
   }
+
+  /// Um pagamento que vence nesse dia (só se vê: trata-se dele no Dinheiro).
+  Widget _paymentTile(DuePayment p) => ListTile(
+    leading: Icon(
+      p.isPersonal ? Icons.lock_rounded : paymentIcon(p.category),
+      color: context.kubico.area(KubicoArea.money).color,
+    ),
+    title: Text(p.name),
+    subtitle: Text(
+      [
+        describeDue(p, _details?.todayAt(clock.now()) ?? DateUtils.dateOnly(clock.now())),
+        if (p.amountCents != null) PaymentAmounts.text(p.amountCents, estimate: p.isEstimate),
+      ].join(' · '),
+    ),
+  );
 
   Widget _tile(CalendarOccurrence occurrence, CalendarEvent event, DateTime day) {
     return _OccurrenceTile(
@@ -797,6 +825,7 @@ class _MonthGrid extends StatelessWidget {
 
   Widget _cell(DateTime day, DateTime today) {
     final occurrences = calendar.on(day);
+    final payments = calendar.paymentsOn(day);
     return _DayCell(
       key: ValueKey(day),
       day: day,
@@ -814,9 +843,11 @@ class _MonthGrid extends StatelessWidget {
           final n => '$n eventos'.tr,
         },
         for (final o in occurrences.take(3)) calendar.events[o.eventId]!.title,
+        for (final p in payments) 'pagamento: ${p.name}'.tr,
         if (occurrences.any((o) => o.conflictUserIds.isNotEmpty)) 'há um conflito'.tr,
       ].join(', '),
       dots: [for (final o in occurrences.take(3)) colorFor(calendar.events[o.eventId]!)],
+      hasPayment: payments.isNotEmpty,
       more: occurrences.length - 3,
       onTap: () => onSelect(day),
     );
@@ -833,6 +864,7 @@ class _DayCell extends StatelessWidget {
     required this.isHoliday,
     required this.label,
     required this.dots,
+    required this.hasPayment,
     required this.more,
     required this.onTap,
   });
@@ -848,6 +880,9 @@ class _DayCell extends StatelessWidget {
 
   /// Cores dos primeiros eventos do dia.
   final List<Color> dots;
+
+  /// Vence um pagamento neste dia.
+  final bool hasPayment;
 
   /// Quantos eventos há além dos pontos (mostra-se "+N").
   final int more;
@@ -901,6 +936,17 @@ class _DayCell extends StatelessWidget {
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
                         for (final color in dots) _Dot(color: color),
+                        // Um losango, e não um ponto: um pagamento não é um evento.
+                        if (hasPayment)
+                          Transform.rotate(
+                            angle: 0.785,
+                            child: Container(
+                              width: 6,
+                              height: 6,
+                              margin: const EdgeInsets.all(1),
+                              color: context.kubico.area(KubicoArea.money).color,
+                            ),
+                          ),
                         if (more > 0)
                           Text(
                             '+$more',

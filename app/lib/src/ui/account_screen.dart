@@ -241,6 +241,8 @@ class _DeleteAccountDialogState extends State<_DeleteAccountDialog> {
                         '• Não se pode desfazer. Se quiseres, descarrega antes os teus dados.'
                     .tr,
               ),
+              const SizedBox(height: 4),
+              Text('• ${'Os teus pagamentos pessoais também são apagados.'.tr}'),
               if (widget.plan.isNotEmpty) ...[
                 const SizedBox(height: 12),
                 for (final h in widget.plan)

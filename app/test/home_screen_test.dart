@@ -15,6 +15,7 @@ import 'package:kubico/src/shopping/shopping_repository.dart';
 import 'package:kubico/src/storage/key_value_store.dart';
 import 'package:kubico/src/ui/chores_view.dart';
 import 'package:kubico/src/ui/expenses_view.dart';
+import 'package:kubico/src/ui/payments_view.dart';
 import 'package:kubico/src/ui/home_screen.dart';
 import 'package:kubico/src/ui/rewards_view.dart';
 import 'package:provider/provider.dart';
@@ -92,7 +93,9 @@ void main() {
     for (final d in tester.widgetList<NavigationDestination>(find.byType(NavigationDestination))) d.label,
   ];
 
-  testWidgets('um adulto: cinco destinos, com as Recompensas nas Tarefas e as Despesas no Dinheiro', (tester) async {
+  testWidgets('um adulto: cinco destinos, com as Recompensas nas Tarefas os Pagamentos e as Despesas no Dinheiro', (
+    tester,
+  ) async {
     final realtime = await _pumpHome(tester, child: false);
     expect(destinations(tester), ['Hoje', 'Calendário', 'Tarefas', 'Compras', 'Dinheiro']);
 
@@ -108,7 +111,15 @@ void main() {
     expect(tester.widgetList<Tab>(find.byType(Tab)).map((t) => t.text), ['Listas', 'Refeições']);
     await tester.tap(find.text('Dinheiro'));
     await tester.pumpAndSettle();
+    expect(tester.widgetList<Tab>(find.byType(Tab)).map((t) => t.text), ['Pagamentos', 'Despesas']);
+    expect(find.byType(PaymentsView), findsOneWidget);
+    await tester.tap(find.text('Despesas'));
+    await tester.pumpAndSettle();
     expect(find.byType(ExpensesView), findsOneWidget);
+    // O aviso de um pagamento volta ao separador dos Pagamentos, mesmo com as Despesas abertas.
+    OpenNotification.open(NotificationTarget.of('PaymentReminder', 'h1'));
+    await tester.pumpAndSettle();
+    expect(find.byType(PaymentsView), findsOneWidget);
 
     // Um aviso de um pedido de recompensa abre logo o separador certo.
     OpenNotification.open(NotificationTarget.of('RewardRequested', 'h1'));

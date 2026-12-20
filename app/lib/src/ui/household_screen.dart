@@ -422,6 +422,10 @@ class _HouseholdScreenState extends State<HouseholdScreen> {
             'Deixas de ver a casa. As tarefas que eram tuas passam a quem vem a seguir na rotação. '
                         'Os teus documentos guardados na Casa e os eventos em que só tu participavas são apagados.'
                     .tr +
+                // Os pagamentos só da pessoa não se veem: diz-se sempre a quem os pode ter.
+                (details.myRole != HouseholdRole.child && details.accessTo(HouseholdModule.expenses).canParticipate
+                    ? ' ${'Os teus pagamentos pessoais nesta casa também são apagados.'.tr}'
+                    : '') +
                 debt,
             'Sair'.tr,
           );

@@ -87,6 +87,46 @@ class _Server {
         'calendar': _read('/api/households/h1/events'),
         'lists': _read('/api/households/h1/lists'),
         'rewards': _read('/api/households/h1/rewards'),
+        'payments': [
+          if (role != 'Child') ...[
+            {
+              'paymentId': 'p1',
+              'name': 'Renda',
+              'category': 'Energy',
+              'dueDate': '2026-11-08',
+              'amountCents': 75000,
+              'isEstimate': false,
+              'state': 'Overdue',
+              'isPersonal': false,
+              'responsibleUserId': 'mae',
+              'canPay': true,
+            },
+            {
+              'paymentId': 'p2',
+              'name': 'Ginásio',
+              'category': 'Energy',
+              'dueDate': '2026-11-12',
+              'amountCents': 2990,
+              'isEstimate': false,
+              'state': 'Upcoming',
+              'isPersonal': true,
+              'responsibleUserId': null,
+              'canPay': true,
+            },
+            {
+              'paymentId': 'p3',
+              'name': 'Seguro do carro',
+              'category': 'Energy',
+              'dueDate': '2026-11-11',
+              'amountCents': 24000,
+              'isEstimate': false,
+              'state': 'Upcoming',
+              'isPersonal': false,
+              'responsibleUserId': 'rui',
+              'canPay': true,
+            },
+          ],
+        ],
         'notes': [
           {
             'id': 'n1',
@@ -336,6 +376,20 @@ void main() {
       await tester.pumpAndSettle();
       expect(server.requests, contains('POST /api/households/h1/activity/7/undo'));
       expect(server.requests.last, 'GET /api/households/h1/today');
+    });
+  });
+
+  testWidgets('o Hoje mostra os pagamentos que são comigo, com o atraso assinalado, e leva ao Dinheiro', (
+    tester,
+  ) async {
+    await withClock(Clock.fixed(morning), () async {
+      final opened = await _pump(tester, _Server(me: 'mae', role: 'Admin'));
+      expect(find.text('Venceu a 08/11'), findsOneWidget);
+      expect(find.text('750,00 €'), findsOneWidget);
+      expect(find.text('Vence a 12/11'), findsOneWidget);
+      expect(find.text('Seguro do carro'), findsNothing, reason: 'trata o Rui');
+      await tester.tap(find.text('Renda'));
+      expect(opened, [HouseholdModule.expenses]);
     });
   });
 

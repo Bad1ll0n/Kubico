@@ -26,6 +26,7 @@ import 'src/storage/key_value_store.dart';
 import 'src/ui/app.dart';
 import 'src/ui/first_steps.dart';
 import 'src/ui/design/reading_mode.dart';
+import 'src/ui/payment_amounts.dart';
 
 Future<void> main() async {
   // O Firebase (quando arrancar) e as preferências precisam dos canais da plataforma já prontos.
@@ -37,6 +38,7 @@ Future<void> main() async {
   await ShoppingOrder.restore(preferences);
   await Tips.restore(preferences);
   await CalendarPeople.restore(preferences);
+  await PaymentAmounts.restore(preferences);
   // A última cópia de cada leitura, para abrir sem rede (F4-14).
   final responses = ResponseCache(store: preferences);
   await responses.restore();

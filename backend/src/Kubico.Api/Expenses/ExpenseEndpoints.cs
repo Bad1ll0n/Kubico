@@ -195,6 +195,11 @@ public static class ExpenseEndpoints
             return Results.Forbid();
         }
 
+        if (await LinkedPaymentAsync(db, expense.Id, ct) is { } linked)
+        {
+            return linked;
+        }
+
         // Quem já estava na despesa pode continuar nela, mesmo que tenha saído da casa.
         var already = expense.Shares.Select(s => s.UserId).Append(expense.PaidByUserId).ToHashSet();
         if (await SharesAsync(db, householdId, request, already, ct) is not { } shares)
@@ -236,6 +241,11 @@ public static class ExpenseEndpoints
         if (level < ModuleAccess.Manage && expense.CreatedByUserId != userId)
         {
             return Results.Forbid();
+        }
+
+        if (await LinkedPaymentAsync(db, expense.Id, ct) is { } linked)
+        {
+            return linked;
         }
 
         db.Expenses.Remove(expense);
@@ -343,6 +353,19 @@ public static class ExpenseEndpoints
         await notifier.ExpensesChanged(householdId, ct);
         return Results.NoContent();
     }
+
+    /// <summary>
+    /// Uma despesa que veio de um pagamento muda-se lá (desfazer e voltar a pagar), senão ficavam a dizer coisas
+    /// diferentes. Depois de o pagamento terminar, já se pode corrigir aqui.
+    /// </summary>
+    private static async Task<IResult?> LinkedPaymentAsync(KubicoDbContext db, Guid expenseId, CancellationToken ct) =>
+        await db.PaymentOccurrences.AnyAsync(
+            o => o.ExpenseId == expenseId && db.RecurringPayments.Any(p => p.Id == o.PaymentId && p.ArchivedAt == null), ct)
+            ? Results.Problem(
+                title: "Esta despesa veio de um pagamento. Para a mudar, desfaz o pagamento e volta a registá-lo.",
+                statusCode: StatusCodes.Status409Conflict,
+                extensions: new Dictionary<string, object?> { ["code"] = Payments.PaymentEndpoints.LinkedPaymentCode })
+            : null;
 
     /// <summary>Destas pessoas, as que não estão na casa.</summary>
     private static async Task<List<Guid>> OutsidersAsync(

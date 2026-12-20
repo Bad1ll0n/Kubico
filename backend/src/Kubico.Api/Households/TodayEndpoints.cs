@@ -21,7 +21,8 @@ public sealed record TodayDto(
     object? Calendar,
     object? Lists,
     object? Rewards,
-    object? Notes = null);
+    object? Notes = null,
+    object? Payments = null);
 
 public static class TodayEndpoints
 {
@@ -54,7 +55,7 @@ public static class TodayEndpoints
         var absences = await AbsenceEndpoints.GetAbsences(householdId, principal, db, access, clock, ct);
         var chores = await ChoreEndpoints.GetChores(householdId, null, principal, db, access, ct);
         var calendar = await CalendarEndpoints.GetCalendar(
-            householdId, today, today.AddDays(1), principal, db, access, http, ct);
+            householdId, today, today.AddDays(1), principal, db, access, clock, http, ct);
         var lists = await ShoppingEndpoints.GetLists(householdId, principal, db, access, ct);
         var rewards = await RewardEndpoints.GetRewards(householdId, principal, db, access, ct);
 
@@ -70,8 +71,15 @@ public static class TodayEndpoints
                 .Select(n => new Home.NoteDto(n.Id, n.Text, n.Until, n.CreatedByUserId, n.CreatedAt))
                 .ToList();
 
+        // Os pagamentos em atraso e os da semana (fase 5E), só os que esta pessoa vê.
+        var (viewer, paymentsError) = await Payments.PaymentEndpoints.RequireAsync(
+            principal.GetUserId(), householdId, ModuleAccess.View, access, ct);
+        var payments = paymentsError is not null
+            ? null
+            : (await Payments.PaymentQueries.UpToAsync(db, householdId, viewer, today, today.AddDays(7), ct)).Take(20).ToList();
+
         return Results.Ok(new TodayDto(
-            details, Value(absences) ?? Array.Empty<object>(), Value(chores), Value(calendar), Value(lists), Value(rewards), notes));
+            details, Value(absences) ?? Array.Empty<object>(), Value(chores), Value(calendar), Value(lists), Value(rewards), notes, payments));
     }
 
     /// <summary>O conteúdo de uma resposta 200; null para as outras (sem acesso à área).</summary>

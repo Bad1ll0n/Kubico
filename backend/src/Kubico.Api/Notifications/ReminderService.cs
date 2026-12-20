@@ -4,6 +4,7 @@ using Kubico.Domain.Chores;
 using Kubico.Domain.Home;
 using Kubico.Domain.Households;
 using Kubico.Domain.Notifications;
+using Kubico.Domain.Payments;
 using Kubico.Domain.Rewards;
 using Kubico.Domain.Shopping;
 using Kubico.Infrastructure.Persistence;
@@ -57,7 +58,7 @@ public class ReminderService(
         Func<DateTimeOffset, CancellationToken, Task<int>>[] kinds =
         [
             EventRemindersAsync, ChoreRemindersAsync, MorningSummariesAsync, WeeklySummariesAsync, AllowanceRemindersAsync,
-            HomeRemindersAsync,
+            HomeRemindersAsync, PaymentRemindersAsync,
         ];
         return EachAsync(kinds, kind => kind(now, ct), ct);
     }
@@ -291,6 +292,18 @@ public class ReminderService(
             }
         }
 
+        var (viewer, paymentsError) = await Payments.PaymentEndpoints.RequireAsync(userId, householdId, ModuleAccess.View, access, ct);
+        if (paymentsError is null)
+        {
+            // Os que esta pessoa trata (ou que não são de ninguém em especial): em atraso e os de hoje.
+            var count = (await Payments.PaymentQueries.UpToAsync(db, householdId, viewer, today, today, ct))
+                .Count(p => p.CanPay && !p.IsAutomatic && (p.IsPersonal || p.ResponsibleUserId is null || p.ResponsibleUserId == userId));
+            if (count > 0)
+            {
+                parts.Add(count == 1 ? "1 pagamento" : $"{count} pagamentos");
+            }
+        }
+
         // Cada parte traduz-se à parte (a frase toda não tem modelo no catálogo).
         return parts.Count == 0 ? null : string.Join(" · ", parts.Select(p => Texts.Translate(p, language)));
     }
@@ -431,6 +444,116 @@ public class ReminderService(
                     r.Reminder.Title, null, now, ct, ReasonKey(r.Reminder.Entity, r.Reminder.Reason));
             }, ct);
         }, ct);
+    }
+
+    /// <summary>
+    /// Os pagamentos, às 9h: uns dias antes e no próprio dia; por pagar, ao 1.º e ao 7.º dia de atraso (o que sai sozinho
+    /// da conta só se avisa antes); e 30 e 7 dias antes de acabar o prazo para decidir se o contrato continua (3 dias
+    /// antes, numa experiência grátis). Um só aviso por pagamento e por dia, sem valores nem referências. Se o servidor
+    /// esteve parado, sai só o mais recente, com as contas feitas a hoje.
+    /// </summary>
+    private async Task<int> PaymentRemindersAsync(DateTimeOffset now, CancellationToken ct)
+    {
+        var payments = await db.RecurringPayments.AsNoTracking().Where(p => p.ArchivedAt == null).ToListAsync(ct);
+        if (payments.Count == 0)
+        {
+            return 0;
+        }
+
+        var households = await HouseholdsAsync(payments.Select(p => p.HouseholdId), ct);
+        // Fora das horas em que há algo a enviar não se lê mais nada.
+        var daysOf = households.Values.ToDictionary(h => h.Id, h => Enumerable.Range(0, _catchUp ? CatchUpDays + 1 : 1)
+            .Select(late => h.Today(now).AddDays(-late))
+            .Select(on => (On: on, DueAt: ZonedTime.ToInstant(on.ToDateTime(HomeRemindersAt), h.TimeZone)))
+            .Where(d => IsDue(d.DueAt, now, now.AddTicks(1)))
+            .ToList());
+        payments = [.. payments.Where(p => daysOf[p.HouseholdId].Count > 0)];
+        var ids = payments.Select(p => p.Id).ToList();
+        var stored = (await db.PaymentOccurrences.AsNoTracking().Where(o => ids.Contains(o.PaymentId)).ToListAsync(ct))
+            .ToLookup(o => o.PaymentId);
+        return await EachAsync(payments, async payment =>
+        {
+            var today = households[payment.HouseholdId].Today(now);
+            var occurrences = stored[payment.Id].ToList();
+            foreach (var (on, dueAt) in daysOf[payment.HouseholdId])
+            {
+                if (!IsOnTime(dueAt, now) && payment.UpdatedAt > dueAt || PaymentReminderOf(payment, occurrences, on, today) is not { } title)
+                {
+                    continue;
+                }
+
+                return await SendAsync(payment.HouseholdId, await PaymentRecipientsAsync(payment, ct), NotificationKind.PaymentReminder,
+                    payment.Id, dueAt, title, null, now, ct);
+            }
+
+            return 0;
+        }, ct);
+    }
+
+    /// <summary>O que há a dizer de um pagamento no dia <paramref name="on"/>, escrito com as contas feitas a <paramref name="today"/>.</summary>
+    private static string? PaymentReminderOf(
+        RecurringPayment p, IReadOnlyCollection<PaymentOccurrence> occurrences, DateOnly on, DateOnly today)
+    {
+        if (p.RemindDaysBefore is { } before)
+        {
+            var days = p.Unresolved(occurrences, on.AddDays(before)).Reverse().ToList();
+            // O mais urgente primeiro: o que está por pagar, o de hoje, o que aí vem.
+            if (!p.IsAutomatic && days.Where(d => on.DayNumber - d.DayNumber is 1 or 7).Select(d => (DateOnly?)d).LastOrDefault() is { } late)
+            {
+                return $"«{p.Name}» está por pagar desde {late:dd/MM}";
+            }
+
+            if (days.Where(d => d == on && !p.IsAutomatic || d == on.AddDays(before)).Select(d => (DateOnly?)d).LastOrDefault() is { } due)
+            {
+                return (due.DayNumber - today.DayNumber, p.IsAutomatic) switch
+                {
+                    (< 0, true) => null,
+                    (0, true) => $"«{p.Name}» sai da conta hoje",
+                    (1, true) => $"«{p.Name}» sai da conta amanhã",
+                    (var n, true) => $"«{p.Name}» sai da conta daqui a {n} dias",
+                    (< 0, _) => $"«{p.Name}» está por pagar desde {due:dd/MM}",
+                    (0, _) => $"«{p.Name}» vence hoje",
+                    (1, _) => $"«{p.Name}» vence amanhã",
+                    (var n, _) => $"«{p.Name}» vence daqui a {n} dias",
+                };
+            }
+        }
+
+        // Decidir se continua: mesmo sem avisos do pagamento, porque uma renovação falhada custa meses.
+        if (p.DecideBy is { } decide && decide >= today)
+        {
+            var left = decide.DayNumber - on.DayNumber;
+            if (p.IsTrial ? left == 3 : left is 30 or 7)
+            {
+                return p.IsTrial
+                    ? $"A experiência de «{p.Name}» acaba: decide até {decide:dd/MM}"
+                    : $"«{p.Name}»: decide até {decide:dd/MM} se queres continuar";
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>O dono, ou quem trata dele; sem ninguém, quem gere as Despesas. Nunca uma criança, nem quem já não o vê.</summary>
+    private async Task<List<Guid>> PaymentRecipientsAsync(RecurringPayment payment, CancellationToken ct)
+    {
+        var children = await db.Memberships.AsNoTracking()
+            .Where(m => m.HouseholdId == payment.HouseholdId && m.Role == HouseholdRole.Child).Select(m => m.UserId).ToListAsync(ct);
+        if ((payment.OwnerUserId ?? payment.ResponsibleUserId) is { } one)
+        {
+            var viewers = await access.MembersWithAsync(payment.HouseholdId, HouseholdModule.Expenses, ModuleAccess.View, ct);
+            if (viewers.Contains(one) && !children.Contains(one))
+            {
+                return [one];
+            }
+
+            if (payment.OwnerUserId is not null)
+            {
+                return [];
+            }
+        }
+
+        return [.. (await access.MembersWithAsync(payment.HouseholdId, HouseholdModule.Expenses, ModuleAccess.Manage, ct)).Except(children)];
     }
 
     /// <summary>

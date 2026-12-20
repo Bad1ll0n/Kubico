@@ -121,6 +121,12 @@ public static class AccountEndpoints
         var expenses = await db.Expenses.AsNoTracking()
             .Where(e => e.PaidByUserId == userId || e.CreatedByUserId == userId || e.Shares.Any(s => s.UserId == userId))
             .ToListAsync(ct);
+        var paid = await db.PaymentOccurrences.AsNoTracking().Where(o => o.PaidByUserId == userId).ToListAsync(ct);
+        var paidIds = paid.Select(o => o.PaymentId).ToList();
+        var payments = await db.RecurringPayments.AsNoTracking()
+            .Where(p => p.OwnerUserId == userId || p.OwnerUserId == null
+                && (p.ResponsibleUserId == userId || p.CreatedByUserId == userId || p.SplitWith.Contains(userId) || paidIds.Contains(p.Id)))
+            .ToListAsync(ct);
         var documents = await db.HomeDocuments.AsNoTracking().Where(d => d.OwnerUserId == userId).ToListAsync(ct);
         var files = await DocumentFilesAsync(db, documents.Select(d => d.Id).ToList(), ct);
 
@@ -181,6 +187,16 @@ public static class AccountEndpoints
                     Casa = Casa(s.HouseholdId), Cents = s.AmountCents, Dia = s.Date,
                     PagoPorMim = s.FromUserId == userId, RecebidoPorMim = s.ToUserId == userId,
                 }),
+            Pagamentos = payments.Select(p => new
+            {
+                Casa = Casa(p.HouseholdId), Pagamento = p.Name, Tipo = p.Category.ToString(), Cents = p.AmountCents, Varia = p.IsVariable,
+                Forma = p.Method.ToString(), Repete = p.Unit.ToString(), DeQuantosEmQuantos = p.Interval, Desde = p.FirstDue,
+                AcabaEm = p.EndDate, FimDoContrato = p.ContractEnd, DiasDeAviso = p.NoticeDays, Notas = p.Notes,
+                SoMeu = p.OwnerUserId == userId, TratoEu = p.OwnerUserId == userId || p.ResponsibleUserId == userId,
+                Divido = p.SplitWith.Contains(userId), TerminadoEm = p.ArchivedAt,
+                PagosPorMim = paid.Where(o => o.PaymentId == p.Id).OrderBy(o => o.DueDate)
+                    .Select(o => new { Vencimento = o.DueDate, Cents = o.AmountCents, PagoEm = o.PaidOn }),
+            }),
             Documentos = documents.Select(d => new
             {
                 Casa = Casa(d.HouseholdId), Documento = d.Name, Tipo = d.Kind.ToString(), Validade = d.ExpiresOn,

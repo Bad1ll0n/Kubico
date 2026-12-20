@@ -77,7 +77,10 @@ public record CalendarDto(
     DateOnly To,
     IReadOnlyList<CalendarEventDto> Events,
     IReadOnlyList<CalendarOccurrenceDto> Occurrences,
-    IReadOnlyList<HolidayDto> Holidays);
+    IReadOnlyList<HolidayDto> Holidays,
+    // Os vencimentos do intervalo (fase 5E); null para quem não vê os pagamentos. Não são eventos: não entram nos
+    // conflitos, no endereço subscrito nem na sincronização.
+    IReadOnlyList<Payments.DuePaymentDto>? Payments = null);
 
 public static class CalendarEndpoints
 {
@@ -108,6 +111,7 @@ public static class CalendarEndpoints
         ClaimsPrincipal principal,
         KubicoDbContext db,
         HouseholdAccess access,
+        TimeProvider clock,
         HttpContext http,
         CancellationToken ct)
     {
@@ -163,12 +167,19 @@ public static class CalendarEndpoints
             .Where(x => x.Item.Start < rangeEnd && x.Item.End > rangeStart)
             .ToList();
 
+        var (viewer, paymentsError) = await Payments.PaymentEndpoints.RequireAsync(
+            principal.GetUserId(), householdId, ModuleAccess.View, access, ct);
+        var payments = paymentsError is not null
+            ? null
+            : await Payments.PaymentQueries.BetweenAsync(db, householdId, viewer, household.Today(clock.GetUtcNow()), first, last, ct);
+
         return Results.Ok(new CalendarDto(
             first,
             last,
             [.. visible.Select(x => x.Item.Event).DistinctBy(e => e.Id).Select(ToDto)],
             [.. visible.Select(x => ToDto(x.Item, conflicts[x.Index]))],
-            [.. PortugueseHolidays.Between(first, last).Select(h => new HolidayDto(h.Date, Texts.Translate(h.Name, Texts.LanguageOf(http))))]));
+            [.. PortugueseHolidays.Between(first, last).Select(h => new HolidayDto(h.Date, Texts.Translate(h.Name, Texts.LanguageOf(http))))],
+            payments));
     }
 
     private static async Task<IResult> CreateEvent(

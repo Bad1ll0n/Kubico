@@ -12,21 +12,25 @@ import 'calendar_event_editor.dart';
 import 'chore_editor.dart';
 import 'deferred.dart';
 import 'expenses_view.dart';
+import 'payments_view.dart';
 import 'theme.dart';
 
 /// O que se pode juntar a partir do Hoje, pelas permissões de cada um.
-enum QuickAdd { event, chore, item, expense, assistant }
+enum QuickAdd { event, chore, item, expense, payment, assistant }
 
 List<QuickAdd> quickAddsFor(HouseholdSummary household) => [
   if (household.accessTo(HouseholdModule.calendar).canManage) QuickAdd.event,
   if (household.accessTo(HouseholdModule.chores).canManage) QuickAdd.chore,
   if (household.accessTo(HouseholdModule.shopping).canParticipate) QuickAdd.item,
   if (household.accessTo(HouseholdModule.expenses).canParticipate) QuickAdd.expense,
+  // Os pagamentos nunca são das crianças, mesmo que a casa lhes abra as Despesas.
+  if (household.role != HouseholdRole.child && household.accessTo(HouseholdModule.expenses).canParticipate)
+    QuickAdd.payment,
   // Nada sobre as crianças vai para o modelo, e elas não o usam.
   if (household.role != HouseholdRole.child) QuickAdd.assistant,
 ];
 
-/// O botão "Juntar" do Hoje: um evento, uma tarefa, um artigo, uma despesa, ou escrever e fotografar (o assistente).
+/// O botão "Juntar" do Hoje: um evento, uma tarefa, um artigo, uma despesa, um pagamento, ou escrever e fotografar (o assistente).
 /// Com uma só hipótese, abre-a logo. [onDone] corre depois de algo ficar guardado.
 Future<void> showQuickAdd(
   BuildContext context, {
@@ -52,6 +56,7 @@ Future<void> showQuickAdd(
                       QuickAdd.chore => (Icons.check_circle_rounded, KubicoArea.chores, 'Tarefa'.tr),
                       QuickAdd.item => (Icons.shopping_cart_rounded, KubicoArea.shopping, 'Artigo para comprar'.tr),
                       QuickAdd.expense => (Icons.receipt_long_rounded, KubicoArea.money, 'Despesa'.tr),
+                      QuickAdd.payment => (Icons.event_repeat_rounded, KubicoArea.money, 'Pagamento que se repete'.tr),
                       QuickAdd.assistant => (Icons.auto_awesome_rounded, KubicoArea.today, 'Escrever ou fotografar'.tr),
                     };
                     return ListTile(
@@ -114,6 +119,10 @@ Future<void> showQuickAdd(
       case QuickAdd.expense:
         if (await showExpenseEditor(context, householdId: household.id, details: details)) {
           done('Despesa guardada.'.tr);
+        }
+      case QuickAdd.payment:
+        if (await openPaymentEditor(context, household: household, details: details)) {
+          done('Pagamento guardado.'.tr);
         }
       case QuickAdd.assistant:
         await pushDeferred<void>(context, assistant.loadLibrary, () => assistant.AssistantScreen(household: household));

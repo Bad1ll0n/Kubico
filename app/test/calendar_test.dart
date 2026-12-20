@@ -132,6 +132,9 @@ Map<String, dynamic> _calendar({required bool withDentist}) => {
 
 /// API falsa com três membros, um treino de futebol com boleias e um conflito, e uns dias de férias.
 class _FakeApi {
+  /// Os pagamentos que vencem no intervalo (fase 5E).
+  List<Map<String, dynamic>> payments = [];
+
   final ranges = <String>[];
   final posts = <Map<String, dynamic>>[];
 
@@ -174,7 +177,7 @@ class _FakeApi {
     }
     if (path == '/api/households/h1/events') {
       ranges.add(request.url.query);
-      return _json(_calendar(withDentist: posts.isNotEmpty));
+      return _json({..._calendar(withDentist: posts.isNotEmpty), 'payments': payments});
     }
     return http.Response('', 404);
   });
@@ -317,6 +320,34 @@ void main() {
 
     expect([11, 12, 13, 14].map((d) => trip.occursOn(DateTime(2026, 11, d))), [false, true, true, false]);
     expect([10, 11, 12].map((d) => party.occursOn(DateTime(2026, 11, d))), [true, true, false]);
+  });
+
+  testWidgets('um pagamento aparece no dia em que vence; o que é só meu não se vê no calendário da casa', (
+    tester,
+  ) async {
+    Map<String, dynamic> due(String name, {bool personal = false, String? responsible}) => {
+      'paymentId': name,
+      'name': name,
+      'dueDate': '2026-11-11',
+      'amountCents': 6100,
+      'state': 'Paid',
+      'isPersonal': personal,
+      'responsibleUserId': responsible,
+    };
+    final api = _FakeApi()..payments = [due('Luz'), due('Ginásio', personal: true), due('Seguro', responsible: 'mom')];
+    await _pump(tester, api, HouseholdRole.adult, me: 'dad');
+    await tester.tap(find.text('11').first);
+    await tester.pumpAndSettle();
+    expect(find.text('Luz'), findsOneWidget);
+    expect(find.text('Pago · 61,00 €'), findsNWidgets(2));
+    expect(find.text('Ginásio'), findsOneWidget);
+    expect(find.text('Seguro'), findsNothing);
+
+    await tester.tap(find.text('Casa'));
+    await tester.pumpAndSettle();
+    expect(find.text('Luz'), findsOneWidget);
+    expect(find.text('Seguro'), findsOneWidget);
+    expect(find.text('Ginásio'), findsNothing);
   });
 
   testWidgets('mostra boleias, conflitos e feriados; crianças só veem', (tester) async {

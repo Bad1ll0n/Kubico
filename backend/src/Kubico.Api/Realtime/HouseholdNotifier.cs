@@ -45,6 +45,12 @@ public static class HouseholdEvents
     /// <summary>Despesas (F4-10): mudou uma despesa ou um acerto; a app volta a pedir o resumo (os saldos mudam).</summary>
     public const string ExpensesChanged = "ExpensesChanged";
 
+    /// <summary>
+    /// Pagamentos (fase 5E): mudou um pagamento ou um vencimento; a app volta a pedir. Só leva o id da casa: os da casa
+    /// vão para quem vê as Despesas, os pessoais só para o canal do dono.
+    /// </summary>
+    public const string PaymentsChanged = "PaymentsChanged";
+
     /// <summary>A área Casa (F4-07, F4-12, F4-13): mudou um equipamento, documento, recado ou contacto.</summary>
     public const string HomeChanged = "HomeChanged";
 
@@ -225,6 +231,10 @@ public class HouseholdNotifier(IHubContext<HouseholdHub> hub, HouseholdGroups gr
 
     public Task ExpensesChanged(Guid householdId, CancellationToken ct) =>
         Area(householdId, HouseholdModule.Expenses).SendAsync(HouseholdEvents.ExpensesChanged, householdId, AfterCommit());
+
+    public Task PaymentsChanged(Guid householdId, Guid? ownerUserId, CancellationToken ct) =>
+        (ownerUserId is { } owner ? User(owner) : Area(householdId, HouseholdModule.Expenses))
+            .SendAsync(HouseholdEvents.PaymentsChanged, householdId, AfterCommit());
 
     public Task HomeChanged(Guid householdId, CancellationToken ct) =>
         Area(householdId, HouseholdModule.Home).SendAsync(HouseholdEvents.HomeChanged, householdId, AfterCommit());

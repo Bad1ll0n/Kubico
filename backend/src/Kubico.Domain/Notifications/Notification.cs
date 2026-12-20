@@ -46,6 +46,9 @@ public enum NotificationKind
 
     /// <summary>A casa: garantia a acabar, manutenção, IUC, inspeção, IRS, documento a caducar, aniversário.</summary>
     HomeReminder = 14,
+
+    /// <summary>Um pagamento vence daqui a dias ou hoje, está por pagar, ou é altura de decidir se continua.</summary>
+    PaymentReminder = 15,
 }
 
 /// <summary>

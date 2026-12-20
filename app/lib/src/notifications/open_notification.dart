@@ -29,6 +29,7 @@ class NotificationTarget {
       'RewardDecided' ||
       'AllowancePaid' ||
       'AllowanceDue' => NotificationTarget(householdId: householdId, module: HouseholdModule.rewards),
+      'PaymentReminder' => NotificationTarget(householdId: householdId, module: HouseholdModule.expenses),
       'ChildPinLocked' => NotificationTarget(householdId: householdId, members: true),
       'HomeReminder' => NotificationTarget(householdId: householdId, module: HouseholdModule.home),
       _ => NotificationTarget(householdId: householdId),

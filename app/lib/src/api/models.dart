@@ -2,6 +2,9 @@
 library;
 
 import '../l10n/strings.dart';
+import 'payment_models.dart';
+
+export 'payment_models.dart';
 
 enum HouseholdRole {
   admin('Admin', 'Administrador'),
@@ -1012,6 +1015,7 @@ class TodayBundle {
     required this.lists,
     required this.rewards,
     this.notes,
+    this.payments,
   });
 
   final HouseholdDetails details;
@@ -1023,6 +1027,9 @@ class TodayBundle {
 
   /// Os recados da casa (null: sem acesso à área Casa).
   final List<HouseNote>? notes;
+
+  /// Os pagamentos em atraso e os dos próximos 7 dias (null para quem não os vê).
+  final List<DuePayment>? payments;
 }
 
 class HouseholdDetails {
@@ -1747,11 +1754,14 @@ class Holiday {
 
 /// O calendário de um intervalo de dias: eventos, as suas ocorrências e os feriados nacionais.
 class CalendarRange {
-  CalendarRange({required this.events, required this.occurrences, required this.holidays});
+  CalendarRange({required this.events, required this.occurrences, required this.holidays, this.payments = const []});
 
   final Map<String, CalendarEvent> events;
   final List<CalendarOccurrence> occurrences;
   final List<Holiday> holidays;
+
+  /// Os pagamentos que vencem no intervalo (vazio para quem não os vê). Não são eventos.
+  final List<DuePayment> payments;
 
   /// As ocorrências de cada dia (chave [dayKey]), pela ordem do servidor, construídas uma vez (P5): antes, cada uma das
   /// 42 células do mês percorria todas as ocorrências (milhares numa casa cheia) a cada desenho.
@@ -1768,6 +1778,11 @@ class CalendarRange {
 
   /// Membros indisponíveis para alguma ocorrência de [eventId].
   Set<String> conflictsFor(String eventId) => _conflicts[eventId] ?? const {};
+
+  List<DuePayment> paymentsOn(DateTime day) => [
+    for (final p in payments)
+      if (dayKey(p.dueDate) == dayKey(day)) p,
+  ];
 
   Holiday? holidayOn(DateTime day) => _holidays[dayKey(day)];
 
@@ -1807,6 +1822,7 @@ class CalendarRange {
       events: {for (final e in events) e.id: e},
       occurrences: [for (final o in occurrences) CalendarOccurrence.fromJson(o as Map<String, dynamic>)],
       holidays: [for (final h in holidays) Holiday.fromJson(h as Map<String, dynamic>)],
+      payments: [for (final p in json['payments'] as List? ?? const []) DuePayment.fromJson(p as Map<String, dynamic>)],
     );
   }
 }
@@ -2150,7 +2166,12 @@ class RewardRedemption {
 /// Euros como se escrevem em Portugal, "6,20 €" (ou "6,20", sem o símbolo); em inglês, "€6.20" (ou "6.20").
 String formatEuros(int cents, {bool symbol = true}) {
   final english = AppLanguage.isEnglish;
-  final text = '${cents ~/ 100}${english ? '.' : ','}${(cents % 100).toString().padLeft(2, '0')}';
+  var units = '${cents ~/ 100}';
+  // "10 498,68 €": os milhares separam-se a partir dos cinco algarismos (só a mostrar, nunca num campo de texto).
+  if (symbol && units.length > 4) {
+    units = units.replaceAllMapped(RegExp(r'\B(?=(\d{3})+$)'), (_) => english ? ',' : '\u00A0');
+  }
+  final text = '$units${english ? '.' : ','}${(cents % 100).toString().padLeft(2, '0')}';
   return !symbol
       ? text
       : english

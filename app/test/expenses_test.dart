@@ -136,6 +136,8 @@ Future<void> _pump(WidgetTester tester, _Server server, {double textScale = 1}) 
 void main() {
   test('os euros leem-se com vírgula ou ponto', () {
     expect(formatEuros(123450), '1234,50 €');
+    expect(formatEuros(1049868), '10\u00A0498,68 €');
+    expect(formatEuros(1049868, symbol: false), '10498,68');
     expect(parseEuros('12,5'), 1250);
     expect(parseEuros('12.50 €'), 1250);
     expect(parseEuros('abc'), isNull);

@@ -23,7 +23,7 @@ import 'devices_screen.dart' deferred as devices;
 import 'help_screen.dart' deferred as help;
 import 'household_screen.dart';
 import 'kitchen_panel.dart' deferred as kitchen;
-import 'expenses_view.dart';
+import 'money_view.dart';
 import 'first_steps.dart';
 import 'home_area_screen.dart' deferred as homearea;
 import 'meals_view.dart';
@@ -62,6 +62,9 @@ class _HomeScreenState extends State<HomeScreen> {
 
   /// A área aberta (null é o Hoje): diz a secção e, dentro dela, o separador.
   HouseholdModule? _module;
+
+  /// Quantas vezes um aviso ou o Hoje pediram os pagamentos (o Dinheiro volta a esse separador).
+  var _paymentsRequests = 0;
   SessionController? _session;
   StreamSubscription<HouseholdEvent>? _membership;
 
@@ -108,6 +111,7 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     setState(() {
       _module = target.module;
+      if (target.module == HouseholdModule.expenses) _paymentsRequests++;
       _selectedList = null;
     });
     if (target.members) {
@@ -301,7 +305,7 @@ class _HomeScreenState extends State<HomeScreen> {
           view: MealsView(key: ValueKey('meals-$id'), household: household),
         ),
       ]),
-      // Aqui entram também os pagamentos que se repetem (fase 5E).
+      // Os pagamentos que se repetem e as despesas são a mesma área: os separadores são do MoneyView.
       section(
         KubicoArea.money,
         'Dinheiro'.tr,
@@ -312,7 +316,7 @@ class _HomeScreenState extends State<HomeScreen> {
             module: HouseholdModule.expenses,
             label: HouseholdModule.expenses.label,
             icon: Icons.receipt_long_rounded,
-            view: ExpensesView(key: ValueKey('expenses-$id'), household: household),
+            view: MoneyView(key: ValueKey('money-$id'), household: household, paymentsRequest: _paymentsRequests),
           ),
         ],
       ),
@@ -491,7 +495,10 @@ class _HomeScreenState extends State<HomeScreen> {
           (tabs: [], area: _, label: _, icon: _, selectedIcon: _) => TodayView(
             key: ValueKey('today-${household.id}'),
             household: household,
-            onOpen: (module) => setState(() => _module = module),
+            onOpen: (module) => setState(() {
+              _module = module;
+              if (module == HouseholdModule.expenses) _paymentsRequests++;
+            }),
           ),
           (tabs: [final only], area: _, label: _, icon: _, selectedIcon: _) => only.view,
           _ => _SectionTabs(
