@@ -130,6 +130,18 @@ class _Server {
             },
           ],
         ],
+        'medications': [
+          {
+            'medicationId': 'm1',
+            'userId': 'rita',
+            'name': 'Xarope',
+            'dose': '5 ml',
+            'date': '2026-11-10',
+            'time': '20:00',
+            'takenAt': null,
+            'takenByUserId': null,
+          },
+        ],
         'checkIns': [
           {'id': 'k1', 'userId': 'rita', 'place': 'School', 'label': null, 'createdAt': '2026-11-10T08:42:00Z'},
         ],
@@ -432,6 +444,20 @@ void main() {
       CheckIn(id: 'k', userId: 'u', place: CheckInPlace.school, label: null, at: DateTime(2026)).arrivedMine,
       'Chegaste à escola',
     );
+  });
+
+  testWidgets('os medicamentos de hoje: o de uma criança aparece ao adulto e marca-se ali mesmo', (tester) async {
+    await withClock(Clock.fixed(morning), () async {
+      final server = _Server(me: 'mae', role: 'Admin');
+      await _pump(tester, server);
+      expect(find.text('Medicamentos de hoje'), findsOneWidget);
+      expect(find.text('Rita: Xarope (5 ml)'), findsOneWidget);
+      expect(find.text('Às 20:00'), findsOneWidget);
+      await tester.ensureVisible(find.byType(Checkbox));
+      await tester.tap(find.byType(Checkbox));
+      await tester.pumpAndSettle();
+      expect(server.requests, contains('PUT /api/households/h1/health/medications/m1/doses/2026-11-10/20:00'));
+    });
   });
 
   testWidgets('um evento só dos outros fica no resto da casa', (tester) async {

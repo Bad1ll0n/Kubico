@@ -257,8 +257,10 @@ class ApiClient {
     final payments = json['payments'];
     final wall = json['wall'];
     final checkIns = json['checkIns'];
+    final medications = json['medications'];
     return TodayBundle(
       checkIns: checkIns == null ? null : _readable(checkIns, CheckIn.fromJson),
+      medications: medications == null ? null : _readable(medications, DoseInfo.fromJson),
       wall: wall == null ? null : WallPage.fromJson(wall as Map<String, dynamic>),
       notes: notes == null ? null : _readable(notes, HouseNote.fromJson),
       payments: payments == null ? null : _readable(payments, DuePayment.fromJson),
@@ -770,6 +772,55 @@ class ApiClient {
       activityId: json['activityId'] as int?,
     );
   }
+
+  String _health(String householdId) => '/api/households/$householdId/health';
+
+  /// A saúde de quem a pessoa vê: a sua e, para os adultos, a das crianças e a de quem a partilhou.
+  Future<List<PersonHealth>> getHealth(String householdId) async => [
+    for (final p in await _send('GET', '${_health(householdId)}/') as List)
+      PersonHealth.fromJson(p as Map<String, dynamic>),
+  ];
+
+  Future<void> saveHealthCard(String householdId, String userId, HealthCard card, {bool sharedWithAdults = false}) =>
+      _send(
+        'PUT',
+        '${_health(householdId)}/$userId/card',
+        body: {'card': card.toJson(), 'sharedWithAdults': sharedWithAdults},
+      );
+
+  /// Cria (com [id]) ou muda um medicamento de [userId].
+  Future<void> saveMedication(
+    String householdId,
+    String userId, {
+    required String id,
+    required bool isNew,
+    required String name,
+    String? dose,
+    required List<String> times,
+    DateTime? startDate,
+    DateTime? endDate,
+    String? notes,
+  }) {
+    final body = {
+      'id': id,
+      'name': name,
+      'dose': dose,
+      'times': times,
+      'startDate': startDate == null ? null : apiDate(startDate),
+      'endDate': endDate == null ? null : apiDate(endDate),
+      'notes': notes,
+    };
+    return isNew
+        ? _send('POST', '${_health(householdId)}/$userId/medications', body: body)
+        : _send('PUT', '${_health(householdId)}/medications/$id', body: body);
+  }
+
+  Future<void> deleteMedication(String householdId, String id) =>
+      _send('DELETE', '${_health(householdId)}/medications/$id');
+
+  /// "Já tomou": marca ou desmarca uma toma.
+  Future<void> markDose(String householdId, DoseInfo dose, {required bool taken}) =>
+      _send(taken ? 'PUT' : 'DELETE', '${_health(householdId)}/medications/${dose.path}');
 
   /// "Cheguei bem": avisa a casa (com o [id] escolhido na app, repetir não avisa duas vezes).
   Future<void> checkIn(String householdId, {required String id, required CheckInPlace place, String? label}) =>

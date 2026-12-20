@@ -3,8 +3,10 @@ library;
 
 import 'emojis.dart';
 import '../l10n/strings.dart';
+import 'health_models.dart';
 import 'payment_models.dart';
 
+export 'health_models.dart';
 export 'payment_models.dart';
 
 enum HouseholdRole {
@@ -1131,6 +1133,7 @@ class TodayBundle {
     this.payments,
     this.wall,
     this.checkIns,
+    this.medications,
   });
 
   final HouseholdDetails details;
@@ -1151,6 +1154,9 @@ class TodayBundle {
 
   /// Quem avisou hoje que chegou (a última chegada de cada um; null num servidor antigo).
   final List<CheckIn>? checkIns;
+
+  /// As tomas de hoje que são comigo (as minhas e, para os adultos, as das crianças).
+  final List<DoseInfo>? medications;
 }
 
 class HouseholdDetails {

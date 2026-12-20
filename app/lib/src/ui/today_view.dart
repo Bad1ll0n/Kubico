@@ -20,6 +20,7 @@ import 'chores_view.dart' show describeChoreDue;
 import 'payments_view.dart' show describeDue, paymentIcon;
 import 'deferred.dart';
 import 'quick_add.dart';
+import 'health_screen.dart' deferred as health;
 import 'wall_screen.dart' deferred as wall;
 import '../shopping/shopping_repository.dart' show newItemId;
 import 'theme.dart';
@@ -50,6 +51,7 @@ class _TodayData {
     this.payments,
     this.wall,
     this.checkIns,
+    this.medications,
   });
 
   final HouseholdDetails details;
@@ -70,6 +72,9 @@ class _TodayData {
 
   /// Quem avisou hoje que chegou.
   final List<CheckIn>? checkIns;
+
+  /// As tomas de hoje que são comigo.
+  final List<DoseInfo>? medications;
 }
 
 class _TodayViewState extends State<TodayView> {
@@ -91,6 +96,7 @@ class _TodayViewState extends State<TodayView> {
         payments: bundle.payments,
         wall: bundle.wall,
         checkIns: bundle.checkIns,
+        medications: bundle.medications,
       );
     },
   );
@@ -123,6 +129,7 @@ class _TodayViewState extends State<TodayView> {
       _Greeting(name: data.details.member(me?.id)?.displayName ?? me?.displayName ?? '', today: today),
       _WhoIsHome(details: data.details, absences: data.absences, today: today),
       if (data.notes case final notes? when notes.isNotEmpty) _notes(notes),
+      if (data.medications case final doses? when doses.isNotEmpty) _medications(data, doses, me?.id),
       if (data.checkIns case final checkIns?) _checkIns(data, checkIns, me?.id),
       if (data.wall case final wall?) _wall(data, wall),
       if (data.rewards != null) ?_myPoints(data, me?.id),
@@ -532,6 +539,58 @@ class _TodayViewState extends State<TodayView> {
       ],
     );
   }
+
+  /// Os medicamentos de hoje (os meus e, para os adultos, os das crianças), com "Tomei".
+  Widget _medications(_TodayData data, List<DoseInfo> doses, String? me) {
+    final colors = context.kubico.area(KubicoArea.today);
+    final missing = doses.where((d) => !d.taken).length;
+    return _Block(
+      key: const ValueKey('medications'),
+      header: SectionHeader(
+        'Medicamentos de hoje'.tr,
+        icon: Icons.medication_rounded,
+        color: colors.color,
+        count: missing == 0 ? null : missing,
+        action: TextButton(onPressed: _openHealth, child: Text('Ver'.tr)),
+      ),
+      children: [
+        for (final d in doses)
+          _Line(
+            leading: d.userId == me
+                ? null
+                : switch (data.details.member(d.userId)) {
+                    final m? => MemberAvatar(
+                      name: m.displayName,
+                      color: m.color,
+                      emoji: m.avatar,
+                      photo: m.photo,
+                      size: 32,
+                    ),
+                    null => null,
+                  },
+            title: d.userId == me ? d.label : '${data.details.member(d.userId)?.displayName ?? ''}: ${d.label}',
+            subtitle: d.taken ? 'Tomado às ${formatTime(d.takenAt!.toLocal())}'.tr : 'Às ${d.time}'.tr,
+            trailing: Checkbox(
+              value: d.taken,
+              semanticLabel: 'Já tomou ${d.label} das ${d.time}'.tr,
+              onChanged: (taken) => _markDose(d, taken ?? false),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Future<void> _markDose(DoseInfo dose, bool taken) async {
+    try {
+      await context.read<ApiClient>().markDose(_household.id, dose, taken: taken);
+      await _loader.load();
+    } catch (e) {
+      if (mounted) showError(context, e);
+    }
+  }
+
+  void _openHealth() =>
+      pushDeferred<void>(context, health.loadLibrary, () => health.HealthScreen(household: _household));
 
   Future<void> _checkIn() async {
     final chosen = await showModalBottomSheet<(CheckInPlace, String?)>(

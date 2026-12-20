@@ -2,6 +2,7 @@ using Kubico.Api.Calendar;
 using Kubico.Api.Common;
 using Kubico.Domain.Calendar;
 using Kubico.Domain.Chores;
+using Kubico.Domain.Health;
 using Kubico.Domain.Home;
 using Kubico.Domain.Households;
 using Kubico.Domain.Notifications;
@@ -62,7 +63,7 @@ public class ReminderService(
         Func<DateTimeOffset, CancellationToken, Task<int>>[] kinds =
         [
             EventRemindersAsync, ChoreRemindersAsync, MorningSummariesAsync, WeeklySummariesAsync, AllowanceRemindersAsync,
-            HomeRemindersAsync, PaymentRemindersAsync,
+            HomeRemindersAsync, PaymentRemindersAsync, MedicationRemindersAsync,
         ];
         return EachAsync(kinds, kind => kind(now, ct), ct);
     }
@@ -230,6 +231,68 @@ public class ReminderService(
             return await SendAsync(
                 chore.HouseholdId, recipients, NotificationKind.ChoreReminder, chore.Id, dueAt,
                 $"Lembrete: {chore.Title}", null, now, ct);
+        }, ct);
+    }
+
+    /// <summary>
+    /// Os medicamentos, a cada hora marcada (no fuso da casa), se a toma ainda não está feita: para quem o toma e, se é
+    /// uma criança, também para os adultos da casa. No telemóvel não aparece o nome do medicamento. Uma toma atrasada
+    /// recupera-se até 2 horas depois.
+    /// </summary>
+    private async Task<int> MedicationRemindersAsync(DateTimeOffset now, CancellationToken ct)
+    {
+        var medications = await db.Medications.AsNoTracking().ToListAsync(ct);
+        if (medications.Count == 0)
+        {
+            return 0;
+        }
+
+        var households = await HouseholdsAsync(medications.Select(m => m.HouseholdId), ct);
+        return await EachAsync(medications, async medication =>
+        {
+            var household = households[medication.HouseholdId];
+            var today = household.Today(now);
+            if (!medication.IsActiveOn(today))
+            {
+                return 0;
+            }
+
+            var sent = 0;
+            foreach (var time in medication.TimesOfDay)
+            {
+                var dueAt = ZonedTime.ToInstant(today.ToDateTime(time), household.TimeZone);
+                if (!IsDue(dueAt, now, dueAt + TimeSpan.FromHours(2), medication.UpdatedAt)
+                    || await db.MedicationDoses.AnyAsync(d => d.MedicationId == medication.Id && d.Date == today && d.Time == time, ct))
+                {
+                    continue;
+                }
+
+                var members = await db.Memberships.AsNoTracking()
+                    .Where(m => m.HouseholdId == medication.HouseholdId)
+                    .Select(m => new { m.UserId, m.Role, m.User.DisplayName })
+                    .ToListAsync(ct);
+                var person = members.SingleOrDefault(m => m.UserId == medication.UserId);
+                if (person is null)
+                {
+                    continue;
+                }
+
+                var what = medication.Dose is null ? medication.Name : $"{medication.Name} ({medication.Dose})";
+                sent += await SendAsync(
+                    medication.HouseholdId, [person.UserId], NotificationKind.MedicationReminder, medication.Id, dueAt,
+                    $"Hora do medicamento: {what}", "Toca para marcar que já tomou.", now, ct,
+                    pushTitle: "Está na hora de um medicamento");
+                if (person.Role is HouseholdRole.Child)
+                {
+                    var adults = members.Where(m => m.Role.CanManageContent()).Select(m => m.UserId).ToList();
+                    sent += await SendAsync(
+                        medication.HouseholdId, adults, NotificationKind.MedicationReminder, medication.Id, dueAt,
+                        $"Hora do medicamento de {person.DisplayName}: {what}", "Toca para marcar que já tomou.", now, ct,
+                        pushTitle: "Está na hora de um medicamento");
+                }
+            }
+
+            return sent;
         }, ct);
     }
 

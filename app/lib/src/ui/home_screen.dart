@@ -21,6 +21,7 @@ import 'design/components.dart';
 import 'chores_view.dart';
 import 'deferred.dart';
 import 'devices_screen.dart' deferred as devices;
+import 'health_screen.dart' deferred as health;
 import 'help_screen.dart' deferred as help;
 import 'household_screen.dart' deferred as members;
 import 'kitchen_panel.dart' deferred as kitchen;
@@ -373,6 +374,11 @@ class _HomeScreenState extends State<HomeScreen> {
           'Recados, equipamentos e documentos'.tr,
           () => pushDeferred<void>(context, homearea.loadLibrary, () => homearea.HomeAreaScreen(household: household)),
         ),
+      _menuItem(
+        Icons.medical_information_rounded,
+        'Saúde e emergência'.tr,
+        () => pushDeferred<void>(context, health.loadLibrary, () => health.HealthScreen(household: household)),
+      ),
       _menuItem(
         Icons.group_rounded,
         'Membros e convites'.tr,

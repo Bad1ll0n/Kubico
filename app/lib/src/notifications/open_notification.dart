@@ -34,7 +34,10 @@ class NotificationTarget {
       'HomeReminder' => NotificationTarget(householdId: householdId, module: HouseholdModule.home),
       // Um aviso no mural: abre o Hoje, onde o aviso fixado está no topo.
       // "Cheguei bem" e os pedidos para avisar: também no Hoje.
-      'WallAnnouncement' || 'CheckIn' || 'CheckInRequested' => NotificationTarget(householdId: householdId),
+      'WallAnnouncement' ||
+      'CheckIn' ||
+      'CheckInRequested' ||
+      'MedicationReminder' => NotificationTarget(householdId: householdId),
       _ => NotificationTarget(householdId: householdId),
     };
   }

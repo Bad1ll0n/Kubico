@@ -60,6 +60,9 @@ public class KubicoDbContext(DbContextOptions<KubicoDbContext> options) : DbCont
     public DbSet<SentReminder> SentReminders => Set<SentReminder>();
     public DbSet<UserPhoto> UserPhotos => Set<UserPhoto>();
     public DbSet<CheckIn> CheckIns => Set<CheckIn>();
+    public DbSet<Kubico.Domain.Health.HealthProfile> HealthProfiles => Set<Kubico.Domain.Health.HealthProfile>();
+    public DbSet<Kubico.Domain.Health.Medication> Medications => Set<Kubico.Domain.Health.Medication>();
+    public DbSet<Kubico.Domain.Health.MedicationDose> MedicationDoses => Set<Kubico.Domain.Health.MedicationDose>();
     public DbSet<Kubico.Domain.Wall.WallPost> WallPosts => Set<Kubico.Domain.Wall.WallPost>();
     public DbSet<Kubico.Domain.Wall.WallPhoto> WallPhotos => Set<Kubico.Domain.Wall.WallPhoto>();
     public DbSet<Kubico.Domain.Wall.WallReaction> WallReactions => Set<Kubico.Domain.Wall.WallReaction>();
@@ -527,6 +530,31 @@ public class KubicoDbContext(DbContextOptions<KubicoDbContext> options) : DbCont
         {
             e.HasKey(b => new { b.Scope, b.Day });
             e.Property(b => b.Scope).HasMaxLength(50);
+        });
+
+        modelBuilder.Entity<Kubico.Domain.Health.HealthProfile>(e =>
+        {
+            e.HasKey(x => new { x.HouseholdId, x.UserId });
+            e.HasOne<Household>().WithMany().HasForeignKey(x => x.HouseholdId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<User>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<Kubico.Domain.Health.Medication>(e =>
+        {
+            e.Property(x => x.Name).HasMaxLength(Kubico.Domain.Health.Medication.MaxName);
+            e.Property(x => x.Dose).HasMaxLength(Kubico.Domain.Health.Medication.MaxDose);
+            e.Property(x => x.Notes).HasMaxLength(Kubico.Domain.Health.Medication.MaxNotes);
+            e.Property(x => x.Times).HasMaxLength(60);
+            e.Ignore(x => x.TimesOfDay);
+            e.HasIndex(x => new { x.HouseholdId, x.UserId });
+            e.HasOne<Household>().WithMany().HasForeignKey(x => x.HouseholdId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<User>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<Kubico.Domain.Health.MedicationDose>(e =>
+        {
+            e.HasKey(x => new { x.MedicationId, x.Date, x.Time });
+            e.HasOne<Kubico.Domain.Health.Medication>().WithMany().HasForeignKey(x => x.MedicationId).OnDelete(DeleteBehavior.Cascade);
         });
 
         modelBuilder.Entity<CheckIn>(e =>

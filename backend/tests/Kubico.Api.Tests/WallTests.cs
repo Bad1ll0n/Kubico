@@ -55,7 +55,8 @@ public class WallTests(KubicoApiFactory factory) : IClassFixture<KubicoApiFactor
         (await dad.PutAsJsonAsync($"{url}/{announcement.Id}/pin", new PinRequest(false))).EnsureSuccessStatusCode();
         var after = await PageAsync(dad, url);
         Assert.Empty(after.Pinned);
-        Assert.Equal([announcement.Id, hello.Id], after.Posts.Select(p => p.Id));
+        // No relógio fixo dos testes as duas têm a mesma hora: a ordem entre elas é a do id.
+        Assert.Equal(new HashSet<Guid> { announcement.Id, hello.Id }, after.Posts.Select(p => p.Id).ToHashSet());
     }
 
     [Fact]

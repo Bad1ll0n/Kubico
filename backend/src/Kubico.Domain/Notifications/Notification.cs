@@ -58,6 +58,9 @@ public enum NotificationKind
 
     /// <summary>Pediram-te para avisares quando chegares.</summary>
     CheckInRequested = 18,
+
+    /// <summary>Está na hora de um medicamento (de quem o toma, ou de uma criança da casa).</summary>
+    MedicationReminder = 19,
 }
 
 /// <summary>
