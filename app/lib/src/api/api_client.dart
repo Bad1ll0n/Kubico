@@ -9,7 +9,8 @@ import '../offline/response_cache.dart';
 import 'models.dart';
 
 /// Um ficheiro a enviar num pedido multipart.
-typedef _Upload = ({String field, List<int> bytes, String filename});
+/// Um ficheiro a enviar (ou nenhum, só os campos) num pedido multipart, com os campos de texto que o acompanham.
+typedef _Upload = ({String field, List<int>? bytes, String filename, Map<String, String> fields});
 
 /// A palavra-passe está certa mas a conta tem verificação em dois passos: falta o código, que se envia com
 /// [challengeToken] (vale 5 minutos) em [ApiClient.loginWithCode].
@@ -254,7 +255,9 @@ class ApiClient {
     final rewards = json['rewards'];
     final notes = json['notes'];
     final payments = json['payments'];
+    final wall = json['wall'];
     return TodayBundle(
+      wall: wall == null ? null : WallPage.fromJson(wall as Map<String, dynamic>),
       notes: notes == null ? null : _readable(notes, HouseNote.fromJson),
       payments: payments == null ? null : _readable(payments, DuePayment.fromJson),
       details: HouseholdDetails.fromJson(json['household']),
@@ -331,7 +334,7 @@ class ApiClient {
 
   /// A fotografia de perfil (sem metadados no servidor); devolve a conta com a versão nova.
   Future<User> uploadProfilePhoto(Uint8List bytes, String name) async => User.fromJson(
-    await _send('PUT', '/api/account/photo', upload: (field: 'photo', bytes: bytes, filename: name))
+    await _send('PUT', '/api/account/photo', upload: (field: 'photo', bytes: bytes, filename: name, fields: const {}))
         as Map<String, dynamic>,
   );
 
@@ -424,7 +427,7 @@ class ApiClient {
   Future<void> uploadHomeFile(String householdId, String ownerId, Uint8List bytes, String name) => _send(
     'POST',
     '${_home(householdId)}/files?ownerId=$ownerId',
-    upload: (field: 'file', bytes: bytes, filename: name),
+    upload: (field: 'file', bytes: bytes, filename: name, fields: const {}),
   );
 
   Future<void> deleteHomeFile(String householdId, String fileId) =>
@@ -766,12 +769,51 @@ class ApiClient {
     );
   }
 
+  /// Uma página do mural; com [before], as mensagens anteriores a esse instante.
+  Future<WallPage> getWall(String householdId, {DateTime? before}) async {
+    final query = before == null ? '' : '?before=${Uri.encodeQueryComponent(before.toUtc().toIso8601String())}';
+    return WallPage.fromJson(await _send('GET', '/api/households/$householdId/wall/$query') as Map<String, dynamic>);
+  }
+
+  /// Põe uma mensagem no mural (com o [id] escolhido na app: repetir não a duplica).
+  Future<WallPost> postToWall(
+    String householdId, {
+    required String id,
+    String? text,
+    bool pinned = false,
+    ({Uint8List bytes, String name})? photo,
+  }) async => WallPost.fromJson(
+    await _send(
+      'POST',
+      '/api/households/$householdId/wall',
+      upload: (
+        field: 'photo',
+        bytes: photo?.bytes,
+        filename: photo?.name ?? 'foto.jpg',
+        fields: {'id': id, 'text': ?text, if (pinned) 'pinned': 'true'},
+      ),
+    ) as Map<String, dynamic>,
+  );
+
+  Future<void> pinWallPost(String householdId, String postId, {required bool pinned}) =>
+      _send('PUT', '/api/households/$householdId/wall/$postId/pin', body: {'pinned': pinned});
+
+  /// A minha reação a uma mensagem; null tira-a.
+  Future<void> reactToWallPost(String householdId, String postId, String? emoji) =>
+      _send('PUT', '/api/households/$householdId/wall/$postId/reaction', body: {'emoji': emoji});
+
+  Future<void> deleteWallPost(String householdId, String postId) =>
+      _send('DELETE', '/api/households/$householdId/wall/$postId');
+
+  Future<Uint8List> getWallPhoto(String householdId, String postId) async =>
+      (await _execute('GET', '/api/households/$householdId/wall/$postId/photo')).bodyBytes;
+
   /// Envia a foto de prova de uma tarefa e devolve o id com que se conclui.
   Future<String> uploadChorePhoto(String householdId, Uint8List bytes, String name) async {
     final json = await _send(
       'POST',
       '/api/households/$householdId/chores/photos',
-      upload: (field: 'photo', bytes: bytes, filename: name),
+      upload: (field: 'photo', bytes: bytes, filename: name, fields: const {}),
     ) as Map<String, dynamic>;
     return json['id'] as String;
   }
@@ -1109,8 +1151,11 @@ class ApiClient {
     final uri = Uri.parse('$baseUrl$path');
     final http.BaseRequest request;
     if (upload != null) {
-      request = http.MultipartRequest(method, uri)
-        ..files.add(http.MultipartFile.fromBytes(upload.field, upload.bytes, filename: upload.filename));
+      final multipart = http.MultipartRequest(method, uri)..fields.addAll(upload.fields);
+      if (upload.bytes case final bytes?) {
+        multipart.files.add(http.MultipartFile.fromBytes(upload.field, bytes, filename: upload.filename));
+      }
+      request = multipart;
     } else {
       final plain = http.Request(method, uri);
       if (body != null) {

@@ -103,8 +103,12 @@ void main() {
     ];
     final missing = <String>{};
     for (final file in Directory('lib').listSync(recursive: true).whereType<File>()) {
-      // Os emojis dos avatares vêm mesmo da fonte de emojis do aparelho.
-      if (!file.path.endsWith('.dart') || file.path.endsWith('account_screen.dart')) continue;
+      // Os emojis dos avatares e das reações vêm mesmo da fonte de emojis do aparelho.
+      if (!file.path.endsWith('.dart') ||
+          file.path.endsWith('account_screen.dart') ||
+          file.path.endsWith('emojis.dart')) {
+        continue;
+      }
       for (final line in file.readAsLinesSync()) {
         final code = line.replaceFirst(RegExp(r'(^|\s)//.*'), '');
         for (final rune in code.runes.where((r) => r > 126)) {

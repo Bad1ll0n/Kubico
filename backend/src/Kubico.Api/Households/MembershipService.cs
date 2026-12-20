@@ -69,6 +69,12 @@ public class MembershipService(
             await db.Notifications.Where(n => n.HouseholdId == householdId && n.UserId == userId).ToListAsync(ct));
         db.EventReminders.RemoveRange(
             await db.EventReminders.Where(r => r.HouseholdId == householdId && r.UserId == userId).ToListAsync(ct));
+        // O que pôs no mural desta casa sai com ela (as fotografias e as reações dos outros vão em cascata).
+        db.WallPosts.RemoveRange(
+            await db.WallPosts.Where(p => p.HouseholdId == householdId && p.AuthorUserId == userId).ToListAsync(ct));
+        db.WallReactions.RemoveRange(await db.WallReactions
+            .Where(r => r.UserId == userId && db.WallPosts.Any(p => p.Id == r.PostId && p.HouseholdId == householdId))
+            .ToListAsync(ct));
         db.MemberAbsences.RemoveRange(
             await db.MemberAbsences.Where(a => a.HouseholdId == householdId && a.UserId == userId).ToListAsync(ct));
         db.Allowances.RemoveRange(

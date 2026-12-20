@@ -1,6 +1,7 @@
 /// Modelos que espelham os DTOs da API (backend/src/Kubico.Api).
 library;
 
+import 'emojis.dart';
 import '../l10n/strings.dart';
 import 'payment_models.dart';
 
@@ -1001,6 +1002,70 @@ class HomeOverview {
   );
 }
 
+/// Uma reação a uma mensagem do mural (uma por pessoa).
+class WallReaction {
+  const WallReaction({required this.userId, required this.emoji});
+
+  /// As reações que se podem escolher (as mesmas do servidor, `WallReaction.Allowed`).
+  static const allowed = wallReactionEmojis;
+
+  final String userId;
+  final String emoji;
+
+  factory WallReaction.fromJson(Map<String, dynamic> json) =>
+      WallReaction(userId: json['userId'] as String, emoji: json['emoji'] as String);
+}
+
+/// Uma mensagem no mural da família: texto, uma fotografia, ou os dois; fixada no topo quando é um aviso.
+class WallPost {
+  const WallPost({
+    required this.id,
+    required this.authorUserId,
+    required this.text,
+    required this.hasPhoto,
+    required this.isPinned,
+    required this.createdAt,
+    required this.reactions,
+  });
+
+  final String id;
+  final String authorUserId;
+  final String? text;
+  final bool hasPhoto;
+  final bool isPinned;
+  final DateTime createdAt;
+  final List<WallReaction> reactions;
+
+  String? reactionOf(String? userId) => reactions.where((r) => r.userId == userId).firstOrNull?.emoji;
+
+  factory WallPost.fromJson(Map<String, dynamic> json) => WallPost(
+    id: json['id'] as String,
+    authorUserId: json['authorUserId'] as String,
+    text: json['text'] as String?,
+    hasPhoto: json['hasPhoto'] as bool? ?? false,
+    isPinned: json['isPinned'] as bool? ?? false,
+    createdAt: DateTime.parse(json['createdAt'] as String),
+    reactions: [
+      for (final r in json['reactions'] as List? ?? const []) WallReaction.fromJson(r as Map<String, dynamic>),
+    ],
+  );
+}
+
+/// Uma página do mural: os avisos fixados (só na primeira) e as mensagens, das mais recentes para trás.
+class WallPage {
+  const WallPage({required this.pinned, required this.posts, required this.hasMore});
+
+  final List<WallPost> pinned;
+  final List<WallPost> posts;
+  final bool hasMore;
+
+  factory WallPage.fromJson(Map<String, dynamic> json) => WallPage(
+    pinned: [for (final p in json['pinned'] as List? ?? const []) WallPost.fromJson(p as Map<String, dynamic>)],
+    posts: [for (final p in json['posts'] as List? ?? const []) WallPost.fromJson(p as Map<String, dynamic>)],
+    hasMore: json['hasMore'] as bool? ?? false,
+  );
+}
+
 class TodayBundle {
   const TodayBundle({
     required this.details,
@@ -1011,6 +1076,7 @@ class TodayBundle {
     required this.rewards,
     this.notes,
     this.payments,
+    this.wall,
   });
 
   final HouseholdDetails details;
@@ -1025,6 +1091,9 @@ class TodayBundle {
 
   /// Os pagamentos em atraso e os dos próximos 7 dias (null para quem não os vê).
   final List<DuePayment>? payments;
+
+  /// O mural: os avisos fixados e as duas mensagens mais recentes (null num servidor antigo).
+  final WallPage? wall;
 }
 
 class HouseholdDetails {

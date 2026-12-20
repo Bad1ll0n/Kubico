@@ -18,7 +18,9 @@ import 'design/components.dart';
 import 'payment_amounts.dart';
 import 'chores_view.dart' show describeChoreDue;
 import 'payments_view.dart' show describeDue, paymentIcon;
+import 'deferred.dart';
 import 'quick_add.dart';
+import 'wall_screen.dart' deferred as wall;
 import 'theme.dart';
 
 /// O meu dia, num só ecrã (é o ecrã inicial): quem está em casa, os meus pontos, a minha agenda e as minhas tarefas
@@ -45,6 +47,7 @@ class _TodayData {
     required this.rewards,
     this.notes,
     this.payments,
+    this.wall,
   });
 
   final HouseholdDetails details;
@@ -59,6 +62,9 @@ class _TodayData {
 
   /// Os pagamentos em atraso e os dos próximos 7 dias (fase 5E).
   final List<DuePayment>? payments;
+
+  /// O mural: os avisos fixados e as mensagens mais recentes.
+  final WallPage? wall;
 }
 
 class _TodayViewState extends State<TodayView> {
@@ -78,6 +84,7 @@ class _TodayViewState extends State<TodayView> {
         rewards: bundle.rewards,
         notes: bundle.notes,
         payments: bundle.payments,
+        wall: bundle.wall,
       );
     },
   );
@@ -110,6 +117,7 @@ class _TodayViewState extends State<TodayView> {
       _Greeting(name: data.details.member(me?.id)?.displayName ?? me?.displayName ?? '', today: today),
       _WhoIsHome(details: data.details, absences: data.absences, today: today),
       if (data.notes case final notes? when notes.isNotEmpty) _notes(notes),
+      if (data.wall case final wall?) _wall(data, wall),
       if (data.rewards != null) ?_myPoints(data, me?.id),
       if (data.calendar != null) _agenda(data, me?.id, today),
       if (data.chores != null) _chores(data, me?.id, today),
@@ -470,6 +478,58 @@ class _TodayViewState extends State<TodayView> {
               ),
             ),
             onTap: () => widget.onOpen(HouseholdModule.shopping),
+          ),
+      ],
+    );
+  }
+
+  void _openWall() => pushDeferred<void>(context, wall.loadLibrary, () => wall.WallScreen(household: _household));
+
+  /// O mural da família: os avisos fixados primeiro, depois as mensagens mais recentes.
+  Widget _wall(_TodayData data, WallPage page) {
+    final colors = context.kubico.area(KubicoArea.today);
+    final posts = [...page.pinned.take(2), ...page.posts.take(2)];
+    String preview(WallPost p) => switch (p.text) {
+      final text? when text.length > 120 => '${text.substring(0, 120)}…',
+      final text? => text,
+      null => 'Uma fotografia'.tr,
+    };
+    return _Block(
+      key: const ValueKey('wall'),
+      header: SectionHeader(
+        'Mural'.tr,
+        icon: Icons.forum_rounded,
+        color: colors.color,
+        action: TextButton(onPressed: _openWall, child: Text('Ver'.tr)),
+      ),
+      children: [
+        if (posts.isEmpty)
+          _Line(
+            leading: Icon(Icons.edit_note_rounded, color: colors.color),
+            title: 'Escreve a primeira mensagem para a família.'.tr,
+            onTap: _openWall,
+          ),
+        for (final p in posts)
+          _Line(
+            leading: p.isPinned
+                ? Icon(Icons.push_pin_rounded, color: colors.color)
+                : switch (data.details.member(p.authorUserId)) {
+                    final m? => MemberAvatar(
+                      name: m.displayName,
+                      color: m.color,
+                      emoji: m.avatar,
+                      photo: m.photo,
+                      size: 32,
+                    ),
+                    null => const Icon(Icons.person_rounded),
+                  },
+            title: preview(p),
+            subtitle: [
+              if (p.isPinned) 'Aviso'.tr,
+              data.details.member(p.authorUserId)?.displayName ?? 'Antigo membro'.tr,
+              if (p.reactions.isNotEmpty) p.reactions.map((r) => r.emoji).toSet().join(' '),
+            ].join(' · '),
+            onTap: _openWall,
           ),
       ],
     );

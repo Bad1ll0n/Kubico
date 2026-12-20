@@ -49,6 +49,9 @@ public enum NotificationKind
 
     /// <summary>Um pagamento vence daqui a dias ou hoje, está por pagar, ou é altura de decidir se continua.</summary>
     PaymentReminder = 15,
+
+    /// <summary>Um aviso foi fixado no mural da casa.</summary>
+    WallAnnouncement = 16,
 }
 
 /// <summary>

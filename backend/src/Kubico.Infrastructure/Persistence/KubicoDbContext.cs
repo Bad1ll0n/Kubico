@@ -59,6 +59,9 @@ public class KubicoDbContext(DbContextOptions<KubicoDbContext> options) : DbCont
     public DbSet<NotificationPreferences> NotificationPreferences => Set<NotificationPreferences>();
     public DbSet<SentReminder> SentReminders => Set<SentReminder>();
     public DbSet<UserPhoto> UserPhotos => Set<UserPhoto>();
+    public DbSet<Kubico.Domain.Wall.WallPost> WallPosts => Set<Kubico.Domain.Wall.WallPost>();
+    public DbSet<Kubico.Domain.Wall.WallPhoto> WallPhotos => Set<Kubico.Domain.Wall.WallPhoto>();
+    public DbSet<Kubico.Domain.Wall.WallReaction> WallReactions => Set<Kubico.Domain.Wall.WallReaction>();
     public DbSet<Kubico.Domain.Assistant.AssistantUsage> AssistantUsages => Set<Kubico.Domain.Assistant.AssistantUsage>();
     public DbSet<Kubico.Domain.Assistant.AssistantBudget> AssistantBudgets => Set<Kubico.Domain.Assistant.AssistantBudget>();
     public DbSet<PushDevice> PushDevices => Set<PushDevice>();
@@ -523,6 +526,32 @@ public class KubicoDbContext(DbContextOptions<KubicoDbContext> options) : DbCont
         {
             e.HasKey(b => new { b.Scope, b.Day });
             e.Property(b => b.Scope).HasMaxLength(50);
+        });
+
+        modelBuilder.Entity<Kubico.Domain.Wall.WallPost>(e =>
+        {
+            e.Property(x => x.Text).HasMaxLength(Kubico.Domain.Wall.WallPost.MaxText);
+            e.HasIndex(x => new { x.HouseholdId, x.CreatedAt });
+            e.HasIndex(x => x.AuthorUserId);
+            e.HasOne<Household>().WithMany().HasForeignKey(x => x.HouseholdId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<User>().WithMany().HasForeignKey(x => x.AuthorUserId).OnDelete(DeleteBehavior.Cascade);
+            e.HasMany(x => x.Reactions).WithOne().HasForeignKey(r => r.PostId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<Kubico.Domain.Wall.WallPhoto>(e =>
+        {
+            e.HasKey(x => x.PostId);
+            e.Property(x => x.ContentType).HasMaxLength(20);
+            e.HasOne<Kubico.Domain.Wall.WallPost>().WithOne().HasForeignKey<Kubico.Domain.Wall.WallPhoto>(x => x.PostId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<Kubico.Domain.Wall.WallReaction>(e =>
+        {
+            e.HasKey(x => new { x.PostId, x.UserId });
+            e.Property(x => x.Emoji).HasMaxLength(16);
+            e.HasIndex(x => x.UserId);
+            e.HasOne<User>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
         });
 
         modelBuilder.Entity<UserPhoto>(e =>

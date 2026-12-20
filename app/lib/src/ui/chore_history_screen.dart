@@ -15,7 +15,7 @@ import 'theme.dart';
 typedef PickedPhoto = ({Uint8List bytes, String name});
 
 /// Pede uma foto do trabalho feito: com a câmara, se houver, ou da galeria. Null se a pessoa desistir.
-Future<PickedPhoto?> pickChorePhoto(BuildContext context) async {
+Future<PickedPhoto?> pickChorePhoto(BuildContext context, {String? prompt}) async {
   final picker = ImagePicker();
   final camera = picker.supportsImageSource(ImageSource.camera);
   final source = await showModalBottomSheet<ImageSource>(
@@ -27,7 +27,7 @@ Future<PickedPhoto?> pickChorePhoto(BuildContext context) async {
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
-            child: Text('Esta tarefa pede uma foto do trabalho feito.'.tr),
+            child: Text(prompt ?? 'Esta tarefa pede uma foto do trabalho feito.'.tr),
           ),
           if (camera)
             ListTile(

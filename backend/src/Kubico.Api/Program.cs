@@ -1,5 +1,6 @@
 using System.Text;
 
+using Kubico.Api.Wall;
 using Kubico.Api.Activity;
 using Kubico.Api.Assistant;
 using Kubico.Api.Auth;
@@ -317,6 +318,7 @@ api.MapPaymentEndpoints();
 api.MapHomeEndpoints();
 api.MapAssistantEndpoints();
 api.MapProfilePhotoEndpoints();
+api.MapWallEndpoints();
 api.MapSmartHomeEndpoints();
 api.MapProductEndpoints();
 api.MapChoreEndpoints();

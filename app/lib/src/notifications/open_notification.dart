@@ -32,6 +32,8 @@ class NotificationTarget {
       'PaymentReminder' => NotificationTarget(householdId: householdId, module: HouseholdModule.expenses),
       'ChildPinLocked' => NotificationTarget(householdId: householdId, members: true),
       'HomeReminder' => NotificationTarget(householdId: householdId, module: HouseholdModule.home),
+      // Um aviso no mural: abre o Hoje, onde o aviso fixado está no topo.
+      'WallAnnouncement' => NotificationTarget(householdId: householdId),
       _ => NotificationTarget(householdId: householdId),
     };
   }

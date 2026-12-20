@@ -131,6 +131,12 @@ public static class AccountEndpoints
             .ToListAsync(ct);
         var documents = await db.HomeDocuments.AsNoTracking().Where(d => d.OwnerUserId == userId).ToListAsync(ct);
         var files = await DocumentFilesAsync(db, documents.Select(d => d.Id).ToList(), ct);
+        // As fotografias que pôs no mural, como os ficheiros do cofre (tipo e conteúdo em base64).
+        var wallPhotos = (await db.WallPhotos.AsNoTracking()
+                .Where(f => db.WallPosts.Any(p => p.Id == f.PostId && p.AuthorUserId == userId))
+                .Select(f => new { f.PostId, f.ContentType, f.Data })
+                .ToListAsync(ct))
+            .ToDictionary(f => f.PostId, f => (object)new { Tipo = f.ContentType, Conteudo = Convert.ToBase64String(f.Data) });
 
         var export = new
         {
@@ -215,6 +221,16 @@ public static class AccountEndpoints
                     Casa = Casa(r.HouseholdId), Entidade = r.EntityName ?? r.EntityId, Estado = r.ToState, Tarefa = r.ChoreTitle,
                     Pontos = r.Points, CriadaPorMim = r.CreatedByUserId == userId, CriadaEm = r.CreatedAt,
                 }),
+            Mural = (await db.WallPosts.AsNoTracking().Where(p => p.AuthorUserId == userId).ToListAsync(ct))
+                .Select(p => new
+                {
+                    Casa = Casa(p.HouseholdId), Mensagem = p.Text, Fixada = p.IsPinned, CriadaEm = p.CreatedAt,
+                    Fotografia = p.HasPhoto ? wallPhotos.GetValueOrDefault(p.Id) : null,
+                }),
+            ReacoesNoMural = (await db.WallReactions.AsNoTracking().Where(r => r.UserId == userId)
+                .Join(db.WallPosts, r => r.PostId, p => p.Id, (r, p) => new { p.HouseholdId, r.Emoji, r.CreatedAt })
+                .ToListAsync(ct))
+                .Select(r => new { Casa = Casa(r.HouseholdId), Reacao = r.Emoji, Em = r.CreatedAt }),
             Recados = (await db.HouseNotes.AsNoTracking().Where(n => n.CreatedByUserId == userId).ToListAsync(ct))
                 .Select(n => new { Casa = Casa(n.HouseholdId), Recado = n.Text, CriadoEm = n.CreatedAt }),
             ReceitasCriadas = (await db.Recipes.AsNoTracking()
