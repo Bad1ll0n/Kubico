@@ -80,7 +80,7 @@ abstract final class KubicoPalette {
 }
 
 /// As áreas da app, cada uma com a sua cor (para crianças e avós, a cor diz "onde estou").
-enum KubicoArea { today, shopping, chores, calendar, rewards }
+enum KubicoArea { today, shopping, chores, calendar, rewards, money }
 
 /// A cor de uma área: o ícone ou indicador, o contentor e o texto sobre o contentor.
 @immutable
@@ -231,6 +231,7 @@ class KubicoColors extends ThemeExtension<KubicoColors> {
       KubicoArea.chores: AreaColors(Color(0xFF2E6B4A), Color(0xFFD2EBDC), Color(0xFF0B2E1B)),
       KubicoArea.calendar: AreaColors(Color(0xFF66558F), Color(0xFFE6DEF7), Color(0xFF251A47)),
       KubicoArea.rewards: AreaColors(Color(0xFF7A5600), Color(0xFFFBE3A6), Color(0xFF2E2000)),
+      KubicoArea.money: AreaColors(Color(0xFF2C5F8A), Color(0xFFD3E4F5), Color(0xFF0A2A47)),
     },
   );
 
@@ -250,6 +251,7 @@ class KubicoColors extends ThemeExtension<KubicoColors> {
       KubicoArea.chores: AreaColors(Color(0xFF9AD3B2), Color(0xFF1E4D35), Color(0xFFD2EBDC)),
       KubicoArea.calendar: AreaColors(Color(0xFFCBBEF2), Color(0xFF4A3D72), Color(0xFFE6DEF7)),
       KubicoArea.rewards: AreaColors(Color(0xFFE9C46A), Color(0xFF574000), Color(0xFFFBE3A6)),
+      KubicoArea.money: AreaColors(Color(0xFF9CC5EE), Color(0xFF1F4466), Color(0xFFD3E4F5)),
     },
   );
 

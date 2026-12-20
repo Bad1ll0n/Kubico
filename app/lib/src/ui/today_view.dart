@@ -14,10 +14,12 @@ import '../session/session_controller.dart';
 import 'complete_chore.dart';
 import 'dates_pt.dart';
 import 'design/components.dart';
+import 'quick_add.dart';
 import 'theme.dart';
 
-/// O que a casa tem hoje, num só ecrã (é o ecrã inicial): quem está em casa, os meus pontos, a agenda do dia, as
-/// tarefas de hoje e em atraso, as compras por fazer e o que está à espera de aprovação. Cada bloco só aparece a
+/// O meu dia, num só ecrã (é o ecrã inicial): quem está em casa, os meus pontos, a minha agenda e as minhas tarefas
+/// (com as que são de qualquer pessoa), as compras por fazer e o que está à espera de aprovação. O que é dos outros
+/// fica em "O resto da casa", recolhido. O botão "Juntar" cria um evento, uma tarefa, um artigo ou uma despesa. Cada bloco só aparece a
 /// quem tem acesso a essa área. Os blocos levam à área ([onOpen]) para fazer o resto.
 class TodayView extends StatefulWidget {
   const TodayView({required this.household, required this.onOpen, super.key});
@@ -100,13 +102,14 @@ class _TodayViewState extends State<TodayView> {
       _WhoIsHome(details: data.details, absences: data.absences, today: today),
       if (data.notes case final notes? when notes.isNotEmpty) _notes(notes),
       if (data.rewards != null) ?_myPoints(data, me?.id),
-      if (data.calendar != null) _agenda(data, today),
+      if (data.calendar != null) _agenda(data, me?.id, today),
       if (data.chores != null) _chores(data, me?.id, today),
       if (data.lists != null) _shopping(data.lists!),
       if (data.rewards != null && _household.accessTo(HouseholdModule.rewards).canManage) ?_waiting(data),
+      ?_restOfHouse(data, me?.id, today),
     ];
 
-    return RefreshIndicator(
+    final list = RefreshIndicator(
       onRefresh: _loader.load,
       child: LayoutBuilder(
         builder: (context, constraints) {
@@ -120,7 +123,7 @@ class _TodayViewState extends State<TodayView> {
           final left = rest.where((b) => b.key == const ValueKey('agenda') || b.key == const ValueKey('chores'));
           final right = rest.where((b) => !left.contains(b));
           return ListView(
-            padding: padding.copyWith(bottom: 48),
+            padding: padding.copyWith(bottom: 96),
             children: [
               Center(
                 child: ConstrainedBox(
@@ -147,6 +150,78 @@ class _TodayViewState extends State<TodayView> {
         },
       ),
     );
+    return Scaffold(
+      floatingActionButton: quickAddsFor(_household).isEmpty
+          ? null
+          : FloatingActionButton.extended(
+              onPressed: () => showQuickAdd(
+                context,
+                household: _household,
+                details: data.details,
+                onDone: () {
+                  if (mounted) _loader.load();
+                },
+              ),
+              icon: const Icon(Icons.add_rounded),
+              label: Text('Juntar'.tr),
+            ),
+      body: list,
+    );
+  }
+
+  /// Os eventos de hoje que me dizem respeito (participo, levo, vou buscar, ou são da casa toda) ou, com
+  /// [mine] a false, os dos outros.
+  List<(CalendarOccurrence, CalendarEvent)> _events(_TodayData data, String? me, DateTime today, {required bool mine}) {
+    final calendar = data.calendar;
+    if (calendar == null) return const [];
+    return [
+      for (final o in calendar.on(today))
+        if (calendar.events[o.eventId] case final event? when (event.isForWholeHouse || event.concerns(me)) == mine)
+          (o, event),
+    ]..sort((a, b) {
+      if (a.$1.isAllDay != b.$1.isAllDay) return a.$1.isAllDay ? -1 : 1;
+      return (a.$1.startsAt ?? a.$1.startDate!).compareTo(b.$1.startsAt ?? b.$1.startDate!);
+    });
+  }
+
+  /// As boleias que me tocam: as que dou e, para quem participa, quem me leva e quem me vem buscar.
+  String? _ride(_TodayData data, CalendarEvent event, String? me) {
+    String first(String? id) => data.details.member(id)?.displayName.trim().split(' ').first ?? '';
+    final going = event.participantUserIds.contains(me);
+    final parts = [
+      if (event.dropOffUserId == me && me != null)
+        'vais levar'.tr
+      else if (going && first(event.dropOffUserId) != '')
+        '${first(event.dropOffUserId)} leva-te'.tr,
+      if (event.pickUpUserId == me && me != null)
+        'vais buscar'.tr
+      else if (going && first(event.pickUpUserId) != '')
+        '${first(event.pickUpUserId)} vai buscar-te'.tr,
+    ];
+    return parts.isEmpty ? null : parts.join(' · ');
+  }
+
+  Widget _eventLine(_TodayData data, CalendarOccurrence o, CalendarEvent event, String? me) {
+    final large = hasLargeText(context);
+    return _Line(
+      // Com letra grande, a hora vai por baixo do título em vez de lhe tirar a largura.
+      leading: large
+          ? null
+          : SizedBox(
+              width: 52,
+              child: Text(
+                _timeOf(o),
+                style: Theme.of(context).textTheme.labelLarge?.copyWith(fontFeatures: tabularFigures),
+              ),
+            ),
+      accent: event.participantUserIds.isEmpty
+          ? context.kubico.area(KubicoArea.calendar).color
+          : memberColor(context, data.details.member(event.participantUserIds.first)?.color ?? ''),
+      title: event.title,
+      subtitle: [if (large) _timeOf(o), ?event.location, ?_ride(data, event, me)].join(' · '),
+      trailing: _Avatars([for (final id in event.participantUserIds) ?data.details.member(id)]),
+      warning: o.conflictUserIds.isNotEmpty ? 'Há um conflito neste evento.'.tr : null,
+    );
   }
 
   Widget? _myPoints(_TodayData data, String? me) {
@@ -160,22 +235,16 @@ class _TodayViewState extends State<TodayView> {
     return _PointsCard(points: mine.available, next: next, onTap: () => widget.onOpen(HouseholdModule.rewards));
   }
 
-  Widget _agenda(_TodayData data, DateTime today) {
-    final calendar = data.calendar!;
-    final occurrences = [...calendar.on(today)]
-      ..sort((a, b) {
-        if (a.isAllDay != b.isAllDay) return a.isAllDay ? -1 : 1;
-        return (a.startsAt ?? a.startDate!).compareTo(b.startsAt ?? b.startDate!);
-      });
-    final holiday = calendar.holidayOn(today);
-    final colors = context.kubico.area(KubicoArea.calendar);
+  Widget _agenda(_TodayData data, String? me, DateTime today) {
+    final events = _events(data, me, today, mine: true);
+    final holiday = data.calendar!.holidayOn(today);
     return _Block(
       key: const ValueKey('agenda'),
       header: SectionHeader(
-        'Agenda de hoje'.tr,
+        'A minha agenda'.tr,
         icon: Icons.calendar_month_rounded,
-        color: colors.color,
-        count: occurrences.length,
+        color: context.kubico.area(KubicoArea.calendar).color,
+        count: events.length,
         action: TextButton(onPressed: () => widget.onOpen(HouseholdModule.calendar), child: Text('Ver'.tr)),
       ),
       children: [
@@ -185,29 +254,9 @@ class _TodayViewState extends State<TodayView> {
             title: holiday.name,
             subtitle: 'Feriado'.tr,
           ),
-        if (occurrences.isEmpty && holiday == null) _Empty('Nada marcado para hoje.'.tr),
-        for (final o in occurrences.take(5))
-          if (calendar.events[o.eventId] case final event?)
-            _Line(
-              // Com letra grande, a hora vai por baixo do título em vez de lhe tirar a largura.
-              leading: hasLargeText(context)
-                  ? null
-                  : SizedBox(
-                      width: 52,
-                      child: Text(
-                        _timeOf(o),
-                        style: Theme.of(context).textTheme.labelLarge?.copyWith(fontFeatures: tabularFigures),
-                      ),
-                    ),
-              accent: event.participantUserIds.isEmpty
-                  ? colors.color
-                  : memberColor(context, data.details.member(event.participantUserIds.first)?.color ?? ''),
-              title: event.title,
-              subtitle: hasLargeText(context) ? [_timeOf(o), ?event.location].join(' · ') : event.location,
-              trailing: _Avatars([for (final id in event.participantUserIds) ?data.details.member(id)]),
-              warning: o.conflictUserIds.isNotEmpty ? 'Há um conflito neste evento.'.tr : null,
-            ),
-        if (occurrences.length > 5) _Empty('E mais ${occurrences.length - 5}.'.tr),
+        if (events.isEmpty && holiday == null) _Empty('Nada marcado para ti hoje.'.tr),
+        for (final (o, event) in events.take(5)) _eventLine(data, o, event, me),
+        if (events.length > 5) _Empty('E mais ${events.length - 5}.'.tr),
       ],
     );
   }
@@ -242,61 +291,95 @@ class _TodayViewState extends State<TodayView> {
     );
   }
 
-  Widget _chores(_TodayData data, String? me, DateTime today) {
+  /// As tarefas de hoje e em atraso: as minhas e as de qualquer pessoa ou, com [mine] a false, as dos outros.
+  List<Chore> _due(_TodayData data, String? me, DateTime today, {required bool mine}) {
     final queued = maybeChoreQueue(context)?.pendingIn(_household.id) ?? const <String>{};
-    final child = _household.role == HouseholdRole.child;
-    final due =
-        [
-          for (final c in data.chores!)
-            if (!c.isDone &&
-                !queued.contains(c.id) &&
-                c.dueDate != null &&
-                !c.dueDate!.isAfter(today) &&
-                c.isAvailableOn(today))
-              // As crianças veem as suas e as de qualquer pessoa; os adultos veem as da casa toda.
-              if (!child || c.assigneeUserId == null || c.assigneeUserId == me) c,
-        ]..sort((a, b) {
-          final mineA = a.assigneeUserId == me ? 0 : 1;
-          final mineB = b.assigneeUserId == me ? 0 : 1;
-          return mineA != mineB ? mineA - mineB : a.dueDate!.compareTo(b.dueDate!);
-        });
-    final overdue = due.where((c) => c.dueDate!.isBefore(today)).length;
-    final colors = context.kubico.area(KubicoArea.chores);
+    return [
+      for (final c in data.chores ?? const <Chore>[])
+        if (!c.isDone &&
+            !queued.contains(c.id) &&
+            c.dueDate != null &&
+            !c.dueDate!.isAfter(today) &&
+            c.isAvailableOn(today) &&
+            (c.assigneeUserId == null || c.assigneeUserId == me) == mine)
+          c,
+    ]..sort((a, b) {
+      final mineA = a.assigneeUserId == me ? 0 : 1;
+      final mineB = b.assigneeUserId == me ? 0 : 1;
+      return mineA != mineB ? mineA - mineB : a.dueDate!.compareTo(b.dueDate!);
+    });
+  }
+
+  Widget _choreLine(_TodayData data, Chore chore, String? me, DateTime today) => _Line(
+    leading: _choreLeading(data, chore, me, today, context.kubico.area(KubicoArea.chores).color),
+    title: chore.title,
+    subtitle: chore.isRoutine ? '${chore.doneSteps.length} de ${chore.steps.length} passos'.tr : null,
+    warning: chore.dueDate!.isBefore(today) ? 'Em atraso'.tr : null,
+    trailing: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (chore.points > 0) PointsBadge(chore.points),
+        if (data.details.member(chore.assigneeUserId) case final m?) ...[
+          const SizedBox(width: KubicoSpace.s8),
+          MemberAvatar(name: m.displayName, color: m.color, emoji: m.avatar, photo: m.photo, size: 28),
+        ],
+      ],
+    ),
+    onTap: () => widget.onOpen(HouseholdModule.chores),
+  );
+
+  Widget _chores(_TodayData data, String? me, DateTime today) {
+    final due = _due(data, me, today, mine: true);
     return _Block(
       key: const ValueKey('chores'),
       header: SectionHeader(
-        child ? 'As minhas tarefas'.tr : 'Tarefas de hoje'.tr,
+        'As minhas tarefas'.tr,
         icon: Icons.check_circle_rounded,
-        color: colors.color,
+        color: context.kubico.area(KubicoArea.chores).color,
         count: due.length,
         action: TextButton(onPressed: () => widget.onOpen(HouseholdModule.chores), child: Text('Ver'.tr)),
       ),
       children: [
-        if (overdue > 0)
-          _Line(
-            leading: Icon(Icons.schedule_rounded, color: context.kubico.warning),
-            title: overdue == 1 ? '1 tarefa em atraso'.tr : '$overdue tarefas em atraso'.tr,
-          ),
         if (due.isEmpty) _Empty('Tudo feito por hoje!'.tr),
-        for (final chore in due.take(6))
-          _Line(
-            leading: _choreLeading(data, chore, me, today, colors.color),
-            title: chore.title,
-            subtitle: chore.isRoutine ? '${chore.doneSteps.length} de ${chore.steps.length} passos'.tr : null,
-            trailing: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (chore.points > 0) PointsBadge(chore.points),
-                if (data.details.member(chore.assigneeUserId) case final m?) ...[
-                  const SizedBox(width: KubicoSpace.s8),
-                  MemberAvatar(name: m.displayName, color: m.color, emoji: m.avatar, photo: m.photo, size: 28),
-                ],
-              ],
-            ),
-            onTap: () => widget.onOpen(HouseholdModule.chores),
-          ),
+        for (final chore in due.take(6)) _choreLine(data, chore, me, today),
         if (due.length > 6) _Empty('E mais ${due.length - 6}.'.tr),
       ],
+    );
+  }
+
+  /// O que é dos outros, recolhido: o título diz quanto há (e se alguma coisa está em atraso). As crianças veem os
+  /// eventos da casa, mas não as tarefas dos irmãos.
+  Widget? _restOfHouse(_TodayData data, String? me, DateTime today) {
+    final events = _events(data, me, today, mine: false);
+    final chores = _household.role == HouseholdRole.child ? const <Chore>[] : _due(data, me, today, mine: false);
+    if (events.isEmpty && chores.isEmpty) return null;
+    final overdue = chores.where((c) => c.dueDate!.isBefore(today)).length;
+    final theme = Theme.of(context);
+    return Padding(
+      key: const ValueKey('rest'),
+      padding: const EdgeInsets.only(top: KubicoSpace.s12),
+      child: Card(
+        margin: EdgeInsets.zero,
+        clipBehavior: Clip.antiAlias,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(KubicoRadius.lg)),
+        child: ExpansionTile(
+          shape: const Border(),
+          leading: Icon(Icons.groups_rounded, color: theme.colorScheme.onSurfaceVariant),
+          title: Text('O resto da casa'.tr, style: theme.textTheme.titleMedium),
+          subtitle: Text(
+            [
+              if (events.isNotEmpty) events.length == 1 ? '1 evento'.tr : '${events.length} eventos'.tr,
+              if (chores.isNotEmpty) chores.length == 1 ? '1 tarefa'.tr : '${chores.length} tarefas'.tr,
+              if (overdue > 0) '$overdue em atraso'.tr,
+            ].join(' · '),
+          ),
+          childrenPadding: const EdgeInsets.fromLTRB(KubicoSpace.s16, 0, KubicoSpace.s8, KubicoSpace.s8),
+          children: [
+            for (final (o, event) in events) _eventLine(data, o, event, me),
+            for (final chore in chores) _choreLine(data, chore, me, today),
+          ],
+        ),
+      ),
     );
   }
 

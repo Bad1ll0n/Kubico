@@ -7,7 +7,8 @@ Versão `6fc194d`, 19/12/2026. Junta os relatórios 01 a 07. Os achados marcados
 - **5A feito** (A1 a A5), mais o B9 do relatório 02: dois avisos da Casa no mesmo dia já não se engolem.
 - **5B feito** (A6 a A13, A26, B7 e B8). A versão do Flutter no CI ficou fixa: a mais recente trouxe avisos novos que o punham vermelho sem o código mudar.
 - **5C feito** (A14 a A18, A20 a A25 e A27, com a peça comum `LiveLoader`). Ao repetir um pedido de criar, o servidor reconhece o id e não duplica; concluir uma tarefa no Hoje ou nas Tarefas passou a ter "Desfazer".
-- 5D a 5H por fazer.
+- 5D feito (navegação nova, "Eu · Casa · Pessoa" e o Hoje de cada um; E1 decidido: sim).
+- 5E a 5H por fazer. O tamanho da app web ficou a cerca de 6 KB do limite do CI: o 5E começa por cortar (letras, bibliotecas) ou por subir o limite com o número medido.
 
 ## Veredicto
 
@@ -143,7 +144,7 @@ Hoje · Calendário · Tarefas (com Recompensas) · Compras (com Refeições) ·
 
 | # | Pergunta | Proposta |
 |---|---|---|
-| E1 | Recompensas passam para dentro das Tarefas, nos adultos, para dar lugar a "Dinheiro"? | Sim |
+| E1 | Recompensas passam para dentro das Tarefas, nos adultos, para dar lugar a "Dinheiro"? | **Decidido: sim** (feito no 5D) |
 | E2 | O administrador vê os eventos e pagamentos privados dos outros adultos? | Não. E quem gere vê sempre os das crianças, e a app diz-lho. |
 | E3 | Os convidados veem os pagamentos da casa? | Não; só o que dividem. |
 | E4 | Os documentos do cofre passam a ser só do dono, com partilha por escolha? | Sim |

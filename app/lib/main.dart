@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import 'src/ui/calendar_people.dart';
 import 'src/ui/design/components.dart' show AvatarPhotos;
 import 'src/api/api_client.dart';
 import 'src/config.dart';
@@ -35,6 +36,7 @@ Future<void> main() async {
   await ChildDevice.restore(preferences);
   await ShoppingOrder.restore(preferences);
   await Tips.restore(preferences);
+  await CalendarPeople.restore(preferences);
   // A última cópia de cada leitura, para abrir sem rede (F4-14).
   final responses = ResponseCache(store: preferences);
   await responses.restore();

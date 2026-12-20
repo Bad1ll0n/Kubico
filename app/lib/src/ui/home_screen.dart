@@ -16,6 +16,7 @@ import '../shopping/shopping_repository.dart';
 import 'account_screen.dart' deferred as account;
 import 'activity_screen.dart' deferred as activity;
 import 'calendar_view.dart';
+import 'design/components.dart';
 import 'chores_view.dart';
 import 'deferred.dart';
 import 'devices_screen.dart' deferred as devices;
@@ -24,7 +25,6 @@ import 'household_screen.dart';
 import 'kitchen_panel.dart' deferred as kitchen;
 import 'expenses_view.dart';
 import 'first_steps.dart';
-import 'assistant_screen.dart' deferred as assistant;
 import 'home_area_screen.dart' deferred as homearea;
 import 'meals_view.dart';
 import 'notifications_screen.dart';
@@ -35,8 +35,15 @@ import 'shopping_lists_view.dart';
 import 'theme.dart';
 import 'today_view.dart';
 
-/// Ecrã principal de uma casa: abre no Hoje (o resumo do dia) e tem as secções Compras, Tarefas, Calendário e
-/// Recompensas.
+/// Uma área dentro de uma secção (com mais de uma, são separadores).
+typedef _Tab = ({HouseholdModule module, String label, IconData icon, Widget view});
+
+/// Um destino da navegação. Sem [tabs], é o Hoje.
+typedef _Section = ({KubicoArea area, String label, IconData icon, IconData selectedIcon, List<_Tab> tabs});
+
+/// Ecrã principal de uma casa: abre no Hoje (o meu dia) e tem o Calendário, as Tarefas (com as Recompensas), as
+/// Compras (com as Refeições) e o Dinheiro. As crianças têm as Recompensas na barra e não têm o Dinheiro. O que é
+/// da casa (recados, membros, histórico) está no ícone da casa; o que é da pessoa, no avatar dela.
 /// Em ecrãs largos (PC, tablet) usa uma barra lateral e mostra listas e artigos lado a lado;
 /// no telemóvel usa a barra inferior e abre cada lista num ecrã próprio.
 class HomeScreen extends StatefulWidget {
@@ -49,39 +56,12 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  // module null é o Hoje.
-  static const _sections = <({HouseholdModule? module, IconData icon, IconData selectedIcon, KubicoArea area})>[
-    (module: null, icon: Icons.home_outlined, selectedIcon: Icons.home_rounded, area: KubicoArea.today),
-    (
-      module: HouseholdModule.shopping,
-      icon: Icons.shopping_cart_outlined,
-      selectedIcon: Icons.shopping_cart_rounded,
-      area: KubicoArea.shopping,
-    ),
-    (
-      module: HouseholdModule.chores,
-      icon: Icons.check_circle_outline_rounded,
-      selectedIcon: Icons.check_circle_rounded,
-      area: KubicoArea.chores,
-    ),
-    (
-      module: HouseholdModule.calendar,
-      icon: Icons.calendar_month_outlined,
-      selectedIcon: Icons.calendar_month_rounded,
-      area: KubicoArea.calendar,
-    ),
-    (
-      module: HouseholdModule.rewards,
-      icon: Icons.star_outline_rounded,
-      selectedIcon: Icons.star_rounded,
-      area: KubicoArea.rewards,
-    ),
-  ];
-
   String? _connectedHouseholdId;
   var _pushRegistered = false;
   ShoppingList? _selectedList;
-  HouseholdModule? _section;
+
+  /// A área aberta (null é o Hoje): diz a secção e, dentro dela, o separador.
+  HouseholdModule? _module;
   SessionController? _session;
   StreamSubscription<HouseholdEvent>? _membership;
 
@@ -122,12 +102,12 @@ class _HomeScreenState extends State<HomeScreen> {
     // Os avisos da Casa abrem o ecrã "A casa" por cima do Hoje.
     if (target.module == HouseholdModule.home) {
       final household = session.households.firstWhere((h) => h.id == target.householdId);
-      setState(() => _section = null);
+      setState(() => _module = null);
       await pushDeferred<void>(context, homearea.loadLibrary, () => homearea.HomeAreaScreen(household: household));
       return;
     }
     setState(() {
-      _section = target.module;
+      _module = target.module;
       _selectedList = null;
     });
     if (target.members) {
@@ -267,6 +247,185 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  /// Os destinos desta casa: só as áreas a que o meu papel dá acesso (e o Hoje, se houver alguma).
+  List<_Section> _sectionsOf(HouseholdSummary household, Widget shoppingLists) {
+    bool sees(HouseholdModule module) => household.accessTo(module).canView;
+    final id = household.id;
+    final calendar = (
+      module: HouseholdModule.calendar,
+      label: HouseholdModule.calendar.label,
+      icon: Icons.calendar_month_rounded,
+      view: CalendarView(key: ValueKey('calendar-$id'), household: household),
+    );
+    final chores = (
+      module: HouseholdModule.chores,
+      label: HouseholdModule.chores.label,
+      icon: Icons.checklist_rounded,
+      view: ChoresView(key: ValueKey('chores-$id'), household: household),
+    );
+    final rewards = (
+      module: HouseholdModule.rewards,
+      label: HouseholdModule.rewards.label,
+      icon: Icons.star_rounded,
+      view: RewardsView(key: ValueKey('rewards-$id'), household: household),
+    );
+    // Para as crianças, as recompensas são um destino só delas; para os adultos, são um separador das Tarefas.
+    final rewardsApart = household.role == HouseholdRole.child || !sees(HouseholdModule.chores);
+
+    // Com uma só área à vista, a secção tem o nome dela.
+    _Section section(KubicoArea area, String label, IconData icon, IconData selected, List<_Tab> all) {
+      final tabs = [...all.where((t) => sees(t.module))];
+      return (
+        area: area,
+        label: tabs.length == 1 && area != KubicoArea.money ? tabs.single.module.label : label,
+        icon: icon,
+        selectedIcon: selected,
+        tabs: tabs,
+      );
+    }
+
+    final areas = [
+      section(KubicoArea.calendar, 'Calendário'.tr, Icons.calendar_month_outlined, Icons.calendar_month_rounded, [
+        calendar,
+      ]),
+      section(KubicoArea.chores, 'Tarefas'.tr, Icons.check_circle_outline_rounded, Icons.check_circle_rounded, [
+        chores,
+        if (!rewardsApart) rewards,
+      ]),
+      section(KubicoArea.shopping, 'Compras'.tr, Icons.shopping_cart_outlined, Icons.shopping_cart_rounded, [
+        (module: HouseholdModule.shopping, label: 'Listas'.tr, icon: Icons.checklist_rounded, view: shoppingLists),
+        (
+          module: HouseholdModule.meals,
+          label: HouseholdModule.meals.label,
+          icon: Icons.restaurant_menu_rounded,
+          view: MealsView(key: ValueKey('meals-$id'), household: household),
+        ),
+      ]),
+      // Aqui entram também os pagamentos que se repetem (fase 5E).
+      section(
+        KubicoArea.money,
+        'Dinheiro'.tr,
+        Icons.account_balance_wallet_outlined,
+        Icons.account_balance_wallet_rounded,
+        [
+          (
+            module: HouseholdModule.expenses,
+            label: HouseholdModule.expenses.label,
+            icon: Icons.receipt_long_rounded,
+            view: ExpensesView(key: ValueKey('expenses-$id'), household: household),
+          ),
+        ],
+      ),
+      if (rewardsApart)
+        section(KubicoArea.rewards, 'Recompensas'.tr, Icons.star_outline_rounded, Icons.star_rounded, [rewards]),
+    ].where((s) => s.tabs.isNotEmpty);
+    return [
+      if (areas.isNotEmpty)
+        (
+          area: KubicoArea.today,
+          label: 'Hoje'.tr,
+          icon: Icons.home_outlined,
+          selectedIcon: Icons.home_rounded,
+          tabs: const <_Tab>[],
+        ),
+      ...areas,
+    ];
+  }
+
+  static PopupMenuItem<VoidCallback> _menuItem(IconData icon, String label, VoidCallback onTap) => PopupMenuItem(
+    value: onTap,
+    child: Row(
+      children: [
+        Icon(icon),
+        const SizedBox(width: 12),
+        Expanded(child: Text(label)),
+      ],
+    ),
+  );
+
+  /// O que é da casa: o quadro e os documentos, os membros, o histórico e o painel de cozinha.
+  Widget _houseMenu(SessionController session, HouseholdSummary household) => PopupMenuButton<VoidCallback>(
+    tooltip: 'A casa'.tr,
+    icon: const Icon(Icons.cottage_rounded),
+    onSelected: (open) => open(),
+    itemBuilder: (_) => [
+      if (household.accessTo(HouseholdModule.home).canView)
+        _menuItem(
+          Icons.dashboard_rounded,
+          'Recados, equipamentos e documentos'.tr,
+          () => pushDeferred<void>(context, homearea.loadLibrary, () => homearea.HomeAreaScreen(household: household)),
+        ),
+      _menuItem(
+        Icons.group_rounded,
+        'Membros e convites'.tr,
+        () =>
+            Navigator.of(context)
+                .push(MaterialPageRoute<void>(builder: (_) => HouseholdScreen(householdId: household.id))),
+      ),
+      if (session.user?.isChildProfile != true)
+        _menuItem(
+          Icons.history_rounded,
+          'Histórico de alterações'.tr,
+          () => pushDeferred<void>(context, activity.loadLibrary, () => activity.ActivityScreen(household: household)),
+        ),
+      // O painel de cozinha funciona com a sessão de um adulto (conclui tarefas por quem as fez).
+      if (household.role.canManageContent)
+        _menuItem(
+          Icons.countertops_rounded,
+          'Modo painel de cozinha'.tr,
+          () => pushDeferred<void>(
+            context,
+            kitchen.loadLibrary,
+            () => kitchen.KitchenPanelScreen(household: household),
+            fullscreenDialog: true,
+          ),
+        ),
+    ],
+  );
+
+  /// O que é meu: a conta, os dispositivos, a ajuda e sair. Uma criança só vê o que é dela.
+  Widget _myMenu(SessionController session, HouseholdSummary household) {
+    final user = session.user;
+    final child = user?.isChildProfile == true;
+    return PopupMenuButton<VoidCallback>(
+      tooltip: 'O meu menu'.tr,
+      onSelected: (open) => open(),
+      icon: MemberAvatar(
+        name: user?.displayName ?? '',
+        color: household.color ?? '',
+        emoji: user?.avatar,
+        photo: user?.photo,
+        size: 32,
+      ),
+      itemBuilder: (_) => [
+        PopupMenuItem(enabled: false, child: Text(user?.email ?? user?.displayName ?? '')),
+        _menuItem(Icons.person_rounded, 'A minha conta'.tr, _openAccount),
+        if (!child)
+          _menuItem(
+            Icons.devices_rounded,
+            'Dispositivos com sessão iniciada'.tr,
+            () => pushDeferred<void>(context, devices.loadLibrary, () => devices.DevicesScreen()),
+          ),
+        _menuItem(
+          Icons.help_rounded,
+          'Ajuda e sugestões'.tr,
+          () => pushDeferred<void>(context, help.loadLibrary, () => help.HelpScreen(householdId: household.id)),
+        ),
+        const PopupMenuDivider(),
+        if (child)
+          _menuItem(Icons.switch_account_rounded, 'Mudar de criança'.tr, () => _switchChild(session))
+        else ...[
+          _menuItem(Icons.logout_rounded, 'Terminar sessão'.tr, () => _signOut(session, everywhere: false)),
+          _menuItem(
+            Icons.phonelink_erase_rounded,
+            'Terminar sessão em todos os dispositivos'.tr,
+            () => _signOut(session, everywhere: true),
+          ),
+        ],
+      ],
+    );
+  }
+
   void _openList(ShoppingList list, bool wide) {
     if (wide) {
       setState(() => _selectedList = list);
@@ -301,9 +460,6 @@ class _HomeScreenState extends State<HomeScreen> {
           },
         );
 
-        final canShop = household.accessTo(HouseholdModule.shopping).canView;
-        final canEat = household.accessTo(HouseholdModule.meals).canView;
-        final canPay = household.accessTo(HouseholdModule.expenses).canView;
         final Widget shoppingLists = wide
             ? Row(
                 children: [
@@ -323,144 +479,41 @@ class _HomeScreenState extends State<HomeScreen> {
                 ],
               )
             : lists;
-        // As Refeições vivem nas Compras (o plano da semana alimenta a lista), num separador próprio (F4-09).
-        // E as Despesas (F4-10), também aqui: o supermercado é a despesa mais comum.
-        final tabs = <(IconData, String, Widget)>[
-          if (canShop) (Icons.checklist_rounded, 'Listas'.tr, shoppingLists),
-          if (canEat)
-            (
-              Icons.restaurant_menu_rounded,
-              'Refeições'.tr,
-              MealsView(key: ValueKey('meals-${household.id}'), household: household),
-            ),
-          if (canPay)
-            (
-              Icons.receipt_long_rounded,
-              'Despesas'.tr,
-              ExpensesView(key: ValueKey('expenses-${household.id}'), household: household),
-            ),
-        ];
-        final Widget shopping = tabs.length == 1 ? tabs.single.$3 : _ShoppingTabs(tabs: tabs);
-        // Só aparecem as áreas a que o meu papel dá acesso nesta casa (e o Hoje, se houver alguma).
-        final visible = [
-          for (final s in _sections)
-            if (s.module != null &&
-                (household.accessTo(s.module!).canView || s.module == HouseholdModule.shopping && (canEat || canPay)))
-              s,
-        ];
-        final sections = [if (visible.isNotEmpty) _sections.first, ...visible];
-        final section = sections.where((s) => s.module == _section).firstOrNull ?? sections.firstOrNull;
+        final sections = _sectionsOf(household, shoppingLists);
         // Se a área aberta deixou de se ver, fica-se na que a substituiu (mesmo que a outra volte).
-        if (section != null) _section = section.module;
+        final section =
+            sections.where((s) => s.tabs.any((t) => t.module == _module)).firstOrNull ?? sections.firstOrNull;
+        if (section != null && !section.tabs.any((t) => t.module == _module)) _module = null;
         final index = section == null ? 0 : sections.indexOf(section);
-        void select(int i) => setState(() => _section = sections[i].module);
-        final Widget content = switch (section?.module) {
-          null when section == null => const _NoAreas(),
-          null => TodayView(
+        void select(int i) => setState(() => _module = sections[i].tabs.firstOrNull?.module);
+        final Widget content = switch (section) {
+          null => const _NoAreas(),
+          (tabs: [], area: _, label: _, icon: _, selectedIcon: _) => TodayView(
             key: ValueKey('today-${household.id}'),
             household: household,
-            onOpen: (module) => setState(() => _section = module),
+            onOpen: (module) => setState(() => _module = module),
           ),
-          HouseholdModule.shopping ||
-          HouseholdModule.meals ||
-          HouseholdModule.expenses ||
-          HouseholdModule.home => shopping,
-          HouseholdModule.chores => ChoresView(key: ValueKey('chores-${household.id}'), household: household),
-          HouseholdModule.calendar => CalendarView(key: ValueKey('calendar-${household.id}'), household: household),
-          HouseholdModule.rewards => RewardsView(key: ValueKey('rewards-${household.id}'), household: household),
+          (tabs: [final only], area: _, label: _, icon: _, selectedIcon: _) => only.view,
+          _ => _SectionTabs(
+            // Com outras áreas, outros separadores.
+            key: ValueKey((household.id, section.tabs.map((t) => t.module).join())),
+            tabs: section.tabs,
+            selected: section.tabs.indexWhere((t) => t.module == _module),
+            onSelected: (i) => setState(() => _module = section.tabs[i].module),
+          ),
         };
         // As barras de navegação precisam de pelo menos duas áreas.
         final navigation = sections.length >= 2;
 
-        // Num telemóvel, "Membros e convites" vai para o menu: o nome da casa precisa do espaço (DES-23).
-        final narrow = MediaQuery.sizeOf(context).width < 600;
-        void openMembers() =>
-            Navigator.of(context)
-                .push(MaterialPageRoute<void>(builder: (_) => HouseholdScreen(householdId: household.id)));
-
         return Scaffold(
           appBar: AppBar(
-            titleSpacing: narrow ? 8 : null,
-            title: _HouseholdSwitcher(session: session, current: household, compact: narrow),
+            titleSpacing: MediaQuery.sizeOf(context).width < 600 ? 8 : null,
+            title: _HouseholdSwitcher(session: session, current: household),
             actions: [
+              _houseMenu(session, household),
               const NotificationsBell(),
-              if (!narrow)
-                IconButton(
-                  tooltip: 'Membros e convites'.tr,
-                  icon: const Icon(Icons.group_rounded),
-                  onPressed: openMembers,
-                ),
-              PopupMenuButton<String>(
-                onSelected: (value) => switch (value) {
-                  'devices' => pushDeferred<void>(context, devices.loadLibrary, () => devices.DevicesScreen()),
-                  'account' => _openAccount(),
-                  'assistant' => pushDeferred<void>(
-                    context,
-                    assistant.loadLibrary,
-                    () => assistant.AssistantScreen(household: household),
-                  ),
-                  'home' => pushDeferred<void>(
-                    context,
-                    homearea.loadLibrary,
-                    () => homearea.HomeAreaScreen(household: household),
-                  ),
-                  'panel' => pushDeferred<void>(
-                    context,
-                    kitchen.loadLibrary,
-                    () => kitchen.KitchenPanelScreen(household: household),
-                    fullscreenDialog: true,
-                  ),
-                  'activity' => pushDeferred<void>(
-                    context,
-                    activity.loadLibrary,
-                    () => activity.ActivityScreen(household: household),
-                  ),
-                  'help' => pushDeferred<void>(
-                    context,
-                    help.loadLibrary,
-                    () => help.HelpScreen(householdId: household.id),
-                  ),
-                  'switch-child' => _switchChild(session),
-                  'members' => openMembers(),
-                  _ => _signOut(session, everywhere: value == 'logout-all'),
-                },
-                // Com ícones e separadores: o dia a dia em cima, sair em baixo. Uma criança só vê o que é dela.
-                itemBuilder: (_) {
-                  final child = session.user?.isChildProfile == true;
-                  PopupMenuItem<String> item(String value, IconData icon, String label) => PopupMenuItem(
-                    value: value,
-                    child: Row(
-                      children: [
-                        Icon(icon),
-                        const SizedBox(width: 12),
-                        Expanded(child: Text(label)),
-                      ],
-                    ),
-                  );
-                  return [
-                    PopupMenuItem(enabled: false, child: Text(session.user?.email ?? session.user?.displayName ?? '')),
-                    // O painel de cozinha funciona com a sessão de um adulto (conclui tarefas por quem as fez).
-                    if (narrow) item('members', Icons.group_rounded, 'Membros e convites'.tr),
-                    if (household.role.canManageContent)
-                      item('panel', Icons.countertops_rounded, 'Modo painel de cozinha'.tr),
-                    // O assistente não está disponível para as crianças (nada sobre elas vai para o modelo).
-                    if (!child) item('assistant', Icons.auto_awesome_rounded, 'Assistente'.tr),
-                    if (household.accessTo(HouseholdModule.home).canView)
-                      item('home', Icons.cottage_rounded, 'A casa'.tr),
-                    if (!child) item('activity', Icons.history_rounded, 'Histórico de alterações'.tr),
-                    item('account', Icons.person_rounded, 'A minha conta'.tr),
-                    if (!child) item('devices', Icons.devices_rounded, 'Dispositivos com sessão iniciada'.tr),
-                    item('help', Icons.help_rounded, 'Ajuda e sugestões'.tr),
-                    const PopupMenuDivider(),
-                    if (child)
-                      item('switch-child', Icons.switch_account_rounded, 'Mudar de criança'.tr)
-                    else ...[
-                      item('logout', Icons.logout_rounded, 'Terminar sessão'.tr),
-                      item('logout-all', Icons.phonelink_erase_rounded, 'Terminar sessão em todos os dispositivos'.tr),
-                    ],
-                  ];
-                },
-              ),
+              _myMenu(session, household),
+              const SizedBox(width: 4),
             ],
           ),
           body: Column(
@@ -480,7 +533,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                   icon: Icon(s.icon),
                                   selectedIcon: Icon(s.selectedIcon, color: context.kubico.area(s.area).onContainer),
                                   indicatorColor: context.kubico.area(s.area).container,
-                                  label: Text(s.module?.label ?? 'Hoje'.tr),
+                                  label: Text(s.label),
                                 ),
                             ],
                           ),
@@ -504,9 +557,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         icon: Icon(s.icon),
                         selectedIcon: Icon(s.selectedIcon, color: context.kubico.area(s.area).onContainer),
                         // "Recompensas" não cabe num quinto do ecrã com letra grande.
-                        label: s.module == HouseholdModule.rewards && hasLargeText(context)
-                            ? 'Prémios'.tr
-                            : s.module?.label ?? 'Hoje'.tr,
+                        label: s.area == KubicoArea.rewards && hasLargeText(context) ? 'Prémios'.tr : s.label,
                       ),
                   ],
                 ),
@@ -556,13 +607,10 @@ class _SignOutEverywhereDialogState extends State<_SignOutEverywhereDialog> {
 }
 
 class _HouseholdSwitcher extends StatelessWidget {
-  const _HouseholdSwitcher({required this.session, required this.current, this.compact = false});
+  const _HouseholdSwitcher({required this.session, required this.current});
 
   final SessionController session;
   final HouseholdSummary current;
-
-  /// No telemóvel, sem o ícone da casa (mais espaço para o nome).
-  final bool compact;
 
   @override
   Widget build(BuildContext context) {
@@ -594,7 +642,6 @@ class _HouseholdSwitcher extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            if (!compact) ...[const Icon(Icons.cottage_rounded), const SizedBox(width: 8)],
             Flexible(child: Text(current.name, overflow: TextOverflow.ellipsis)),
             const Icon(Icons.arrow_drop_down_rounded),
           ],
@@ -604,31 +651,53 @@ class _HouseholdSwitcher extends StatelessWidget {
   }
 }
 
-/// As Compras com separadores: as listas, as refeições e as despesas (as que o papel vê).
-class _ShoppingTabs extends StatelessWidget {
-  const _ShoppingTabs({required this.tabs});
+/// Uma secção com mais de uma área: um separador para cada. O separador aberto é do ecrã principal ([selected]), para
+/// um aviso ou o Hoje poderem abrir as Recompensas diretamente.
+class _SectionTabs extends StatefulWidget {
+  const _SectionTabs({required this.tabs, required this.selected, required this.onSelected, super.key});
 
-  final List<(IconData, String, Widget)> tabs;
+  final List<_Tab> tabs;
+  final int selected;
+  final ValueChanged<int> onSelected;
 
   @override
-  Widget build(BuildContext context) => DefaultTabController(
-    length: tabs.length,
-    child: Column(
-      children: [
-        TabBar(
-          // Com letra grande, os separadores deslizam em vez de cortar o nome.
-          isScrollable: hasLargeText(context),
-          tabAlignment: hasLargeText(context) ? TabAlignment.start : null,
-          tabs: [for (final (icon, label, _) in tabs) Tab(icon: Icon(icon), text: label)],
+  State<_SectionTabs> createState() => _SectionTabsState();
+}
+
+class _SectionTabsState extends State<_SectionTabs> with SingleTickerProviderStateMixin {
+  late final _controller = TabController(length: widget.tabs.length, initialIndex: widget.selected, vsync: this);
+
+  @override
+  void didUpdateWidget(_SectionTabs old) {
+    super.didUpdateWidget(old);
+    if (widget.selected != _controller.index) _controller.animateTo(widget.selected);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Column(
+    children: [
+      TabBar(
+        controller: _controller,
+        onTap: widget.onSelected,
+        // Com letra grande, os separadores deslizam em vez de cortar o nome.
+        isScrollable: hasLargeText(context),
+        tabAlignment: hasLargeText(context) ? TabAlignment.start : null,
+        tabs: [for (final t in widget.tabs) Tab(icon: Icon(t.icon), text: t.label)],
+      ),
+      Expanded(
+        child: TabBarView(
+          controller: _controller,
+          physics: const NeverScrollableScrollPhysics(),
+          children: [for (final t in widget.tabs) t.view],
         ),
-        Expanded(
-          child: TabBarView(
-            physics: const NeverScrollableScrollPhysics(),
-            children: [for (final (_, _, view) in tabs) view],
-          ),
-        ),
-      ],
-    ),
+      ),
+    ],
   );
 }
 

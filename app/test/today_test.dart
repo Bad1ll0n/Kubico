@@ -15,6 +15,7 @@ import 'package:kubico/src/ui/theme.dart';
 import 'package:kubico/src/shopping/shopping_repository.dart';
 import 'package:kubico/src/storage/key_value_store.dart';
 import 'package:kubico/src/ui/kitchen_panel.dart';
+import 'package:kubico/src/ui/quick_add.dart';
 import 'package:kubico/src/ui/today_view.dart';
 import 'package:provider/provider.dart';
 
@@ -27,8 +28,10 @@ http.Response _json(Object body) => http.Response.bytes(
 /// Terça, 10/11/2026: a Mãe, a Rita (criança) e o Rui (fora), um evento com conflito, tarefas de hoje e em atraso,
 /// uma lista com compras e um pedido de recompensa à espera.
 class _Server {
-  _Server({required this.me, required this.role});
+  _Server({required this.me, required this.role, this.pickUp = 'mae'});
 
+  /// Quem vai buscar a Rita à natação.
+  final String? pickUp;
   final String me;
   final String role;
   final requests = <String>[];
@@ -58,6 +61,17 @@ class _Server {
   late final client = MockClient((request) async {
     final path = request.url.path;
     requests.add('${request.method} $path${request.body.isEmpty ? '' : ' ${request.body}'}');
+    if (request.method == 'POST' && path.endsWith('/items')) {
+      final item = jsonDecode(request.body) as Map<String, dynamic>;
+      return _json({
+        ...item,
+        'listId': 'l1',
+        'isChecked': false,
+        'addedByUserId': me,
+        'createdAt': '2026-11-10T09:00:00Z',
+        'updatedAt': '2026-11-10T09:00:00Z',
+      });
+    }
     return _respond(path);
   });
 
@@ -123,6 +137,7 @@ class _Server {
             'startsAt': '2026-11-10T17:30:00Z',
             'endsAt': '2026-11-10T18:30:00Z',
             'participantUserIds': ['rita'],
+            'pickUpUserId': pickUp,
             'updatedAt': '2026-11-01T10:00:00Z',
           },
         ],
@@ -219,12 +234,16 @@ Future<List<HouseholdModule>> _pump(WidgetTester tester, _Server server, {double
   final api = ApiClient(baseUrl: 'http://api', httpClient: server.client)..accessToken = 't';
   final session = SessionController(api: api, store: MemoryTokenStore());
   await session.refresh();
+  final shopping = ShoppingRepository(api: api, store: MemoryKeyValueStore(), saveDelay: Duration.zero);
+  await shopping.restore();
+  addTearDown(shopping.dispose);
   final opened = <HouseholdModule>[];
   await tester.pumpWidget(
     MultiProvider(
       providers: [
         Provider.value(value: api),
         ChangeNotifierProvider.value(value: session),
+        ChangeNotifierProvider.value(value: shopping),
         Provider.value(
           value: HouseholdRealtime(baseUrl: 'http://api', accessToken: () => 't'),
         ),
@@ -263,9 +282,17 @@ void main() {
       semantics.dispose();
       expect(find.text('Natação'), findsOneWidget);
       expect(find.text('Há um conflito neste evento.'), findsOneWidget);
-      expect(find.text('Tarefas de hoje'), findsOneWidget);
-      expect(find.text('1 tarefa em atraso'), findsOneWidget);
+      expect(find.text('vais buscar'), findsOneWidget, reason: 'a boleia diz porque está na minha agenda');
+      expect(find.text('As minhas tarefas'), findsOneWidget);
       expect(find.text('Regar as plantas'), findsOneWidget);
+      expect(find.text('Em atraso'), findsOneWidget, reason: 'diz qual é, na própria linha');
+
+      // O que é dos outros está recolhido.
+      expect(find.text('Pôr a mesa'), findsNothing);
+      expect(find.text('O resto da casa'), findsOneWidget);
+      expect(find.text('1 tarefa'), findsOneWidget);
+      await tester.tap(find.text('O resto da casa'));
+      await tester.pumpAndSettle();
       expect(find.text('Pôr a mesa'), findsOneWidget);
       expect(find.text('Aspirar'), findsNothing, reason: 'é para daqui a dois dias');
       expect(find.text('Supermercado'), findsOneWidget);
@@ -283,6 +310,8 @@ void main() {
       await _pump(tester, _Server(me: 'rita', role: 'Child'));
 
       expect(find.text('Bom dia, Rita'), findsOneWidget);
+      expect(find.text('Mãe vai buscar-te'), findsOneWidget);
+      expect(find.text('O resto da casa'), findsNothing, reason: 'as tarefas dos outros não são com ela');
       expect(find.text('As minhas tarefas'), findsOneWidget);
       expect(find.text('Pôr a mesa'), findsOneWidget);
       expect(find.text('Tirar o lixo'), findsOneWidget, reason: 'é de qualquer pessoa');
@@ -310,11 +339,44 @@ void main() {
     });
   });
 
+  testWidgets('um evento só dos outros fica no resto da casa', (tester) async {
+    await withClock(Clock.fixed(morning), () async {
+      await _pump(tester, _Server(me: 'mae', role: 'Admin', pickUp: 'rui'));
+      expect(find.text('Nada marcado para ti hoje.'), findsOneWidget);
+      expect(find.text('Natação'), findsNothing);
+      expect(find.text('1 evento · 1 tarefa'), findsOneWidget);
+    });
+  });
+
+  testWidgets('"Juntar" põe um artigo na lista sem sair do Hoje; só oferece o que cada um pode fazer', (tester) async {
+    await withClock(Clock.fixed(morning), () async {
+      final server = _Server(me: 'mae', role: 'Admin');
+      await _pump(tester, server);
+
+      await tester.tap(find.text('Juntar'));
+      await tester.pumpAndSettle();
+      for (final option in ['Evento', 'Tarefa', 'Artigo para comprar', 'Despesa', 'Escrever ou fotografar']) {
+        expect(find.text(option), findsOneWidget);
+      }
+      await tester.tap(find.text('Artigo para comprar'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'Café');
+      await tester.tap(find.widgetWithText(FilledButton, 'Juntar'));
+      await tester.pumpAndSettle();
+      expect(find.text('«Café» ficou na lista «Supermercado».'), findsOneWidget);
+      expect(
+        server.requests.where((r) => r.startsWith('POST /api/households/h1/lists/l1/items') && r.contains('Café')),
+        hasLength(1),
+      );
+    });
+    expect(quickAddsFor(const HouseholdSummary(id: 'h1', name: 'Casa', role: HouseholdRole.child)), [QuickAdd.item]);
+  });
+
   testWidgets('com a letra a 200 %, a hora vai por baixo do título e nada transborda', (tester) async {
     await withClock(Clock.fixed(morning), () async {
       await _pump(tester, _Server(me: 'mae', role: 'Admin'), textScale: 2);
       expect(tester.takeException(), isNull);
-      expect(find.text('Agenda de hoje'), findsOneWidget);
+      expect(find.text('A minha agenda'), findsOneWidget);
       final time = find.textContaining(RegExp(r'^\d\d:30'));
       expect(tester.getTopLeft(time).dy, greaterThanOrEqualTo(tester.getBottomLeft(find.text('Natação')).dy));
     });

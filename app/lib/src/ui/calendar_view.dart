@@ -9,7 +9,9 @@ import '../api/models.dart';
 import '../l10n/strings.dart';
 import '../realtime/coalesced_reload.dart';
 import '../realtime/household_realtime.dart';
+import '../session/session_controller.dart';
 import 'calendar_event_editor.dart';
+import 'calendar_people.dart';
 import 'calendar_week_grid.dart';
 import 'calendar_feed_dialog.dart' deferred as feed;
 import 'dates_pt.dart';
@@ -120,8 +122,9 @@ CalendarEventDraft draftForSeries(CalendarEventDraft edited, CalendarEvent serie
   return edited.copyWith(start: start, end: start.add(edited.end.difference(edited.start)));
 }
 
-/// Calendário partilhado da casa: vistas de dia, semana e mês, com a cor de cada membro,
-/// feriados nacionais e avisos de conflito. Sincroniza em tempo real.
+/// Calendário da casa, visto por pessoa: "Eu" (o habitual), "Casa" ou outra pessoa, com o que lhe diz respeito
+/// (participa, leva ou vai buscar) e, se quiser, o que é da casa toda. Vistas de dia, semana e mês, com a cor de cada
+/// membro, feriados nacionais e avisos de conflito. Sincroniza em tempo real.
 class CalendarView extends StatefulWidget {
   const CalendarView({super.key, required this.household, this.initialDate});
 
@@ -148,6 +151,22 @@ class _CalendarViewState extends State<CalendarView> {
 
   /// Os membros escondidos pelo filtro (ecrã largo): os eventos só deles deixam de aparecer.
   final _hidden = <String>{};
+
+  /// Quem está a usar a app, e de quem é o calendário à vista.
+  late final String? _me = context.read<SessionController>().user?.id;
+  late CalendarPerson _chosen = CalendarPeople.of(_me);
+
+  /// A pessoa escolhida; null é a casa toda. Quem já não está na casa dá lugar a mim, e quem vive sozinho não escolhe.
+  String? get _person {
+    final details = _details;
+    if (_chosen.personId == null || details == null || details.members.length < 2) return null;
+    return [_chosen.personId, _me].where((id) => details.member(id) != null).firstOrNull;
+  }
+
+  void _choose(CalendarPerson choice, {bool remember = true}) {
+    setState(() => _chosen = choice);
+    if (remember) CalendarPeople.choose(_me, choice);
+  }
 
   /// Só conta a resposta do pedido mais recente (ao navegar depressa, as anteriores chegam tarde).
   var _request = 0;
@@ -260,6 +279,8 @@ class _CalendarViewState extends State<CalendarView> {
       day: _selected,
       event: event,
       occurrence: occurrence,
+      // No calendário de uma pessoa, um evento novo já é dela.
+      participants: [?_person],
     );
     if (result == null || !mounted) return;
 
@@ -310,6 +331,8 @@ class _CalendarViewState extends State<CalendarView> {
     setState(() => _selected = DateUtils.dateOnly(saved.isAllDay ? saved.startDate! : saved.startsAt!));
     await _load();
     if (!mounted) return;
+    // O que se acabou de guardar nunca parece que desapareceu: se não é desta pessoa, mostra-se a casa.
+    if (!_isVisible(saved)) _choose((personId: null, wholeHouse: _chosen.wholeHouse), remember: false);
     final busy = _calendar?.conflictsFor(saved.id) ?? const <String>{};
     if (busy.isEmpty) return;
     // Um diálogo (não um SnackBar, que desaparece em 4 s): o conflito é para ler e decidir. Fica também no evento.
@@ -340,7 +363,21 @@ class _CalendarViewState extends State<CalendarView> {
       body: Column(
         children: [
           _toolbar(context),
-          if (_details != null && MediaQuery.sizeOf(context).width >= wideBreakpoint) _memberFilter(_details!),
+          if (_details case final details?
+              when details.members.length > 1 && MediaQuery.sizeOf(context).width >= wideBreakpoint)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.fromLTRB(12, 4, 12, 0),
+                child: Row(
+                  children: [
+                    ..._people(details),
+                    if (_person == null) ..._memberFilter(details) else _wholeHouseChip(),
+                  ],
+                ),
+              ),
+            ),
           // Trocar de vista ou de intervalo é uma transição curta, não um salto (sem ela com menos movimento pedido).
           Expanded(
             child: AnimatedSwitcher(
@@ -363,35 +400,35 @@ class _CalendarViewState extends State<CalendarView> {
       textAlign: TextAlign.center,
       style: Theme.of(context).textTheme.titleMedium,
     );
-    // Com letra grande, "Semana" não cabe num terço do ecrã: chips que passam para a linha de baixo.
-    final modes = large
-        ? Wrap(
-            alignment: WrapAlignment.center,
-            spacing: 8,
-            children: [
-              for (final m in CalendarMode.values)
-                ChoiceChip(
-                  label: Text(m.label),
-                  selected: m == _mode,
-                  showCheckmark: false,
-                  onSelected: (_) => _go(_selected, m),
-                ),
-            ],
-          )
-        : SegmentedButton<CalendarMode>(
+    final wide = MediaQuery.sizeOf(context).width >= wideBreakpoint;
+    final details = _details;
+    final modes = wide && !large
+        ? SegmentedButton<CalendarMode>(
             segments: [for (final m in CalendarMode.values) ButtonSegment(value: m, label: Text(m.label))],
             selected: {_mode},
             showSelectedIcon: false,
             onSelectionChanged: (selection) => _go(_selected, selection.single),
-          );
-    final wide = MediaQuery.sizeOf(context).width >= wideBreakpoint;
+          )
+        : _modeMenu(context);
     // Num ecrã largo, as vistas e a navegação numa só linha (no telemóvel, duas).
     return Padding(
       padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
       child: Flex(
         direction: wide ? Axis.horizontal : Axis.vertical,
         children: [
-          if (wide) Flexible(child: modes) else modes,
+          if (wide)
+            Flexible(child: modes)
+          else
+            Row(
+              children: [
+                Expanded(
+                  child: details == null || details.members.length < 2
+                      ? const SizedBox.shrink()
+                      : Wrap(children: _people(details)),
+                ),
+                modes,
+              ],
+            ),
           // O mês por inteiro numa linha só dele, em vez de partido entre as setas.
           if (large && !wide) title,
           if (wide) const SizedBox(width: 16),
@@ -435,19 +472,127 @@ class _CalendarViewState extends State<CalendarView> {
     );
   }
 
+  /// No telemóvel, dia, semana e mês ficam num menu (dois grupos de botões não cabiam), com o que se mostra.
+  Widget _modeMenu(BuildContext context) => PopupMenuButton<Object>(
+    tooltip: 'Vista'.tr,
+    onSelected: (value) => value is CalendarMode ? _go(_selected, value) : _toggleWholeHouse(),
+    itemBuilder: (_) => [
+      for (final m in CalendarMode.values) CheckedPopupMenuItem(value: m, checked: m == _mode, child: Text(m.label)),
+      if (_person != null) ...[
+        const PopupMenuDivider(),
+        CheckedPopupMenuItem(
+          value: 'whole-house',
+          checked: _chosen.wholeHouse,
+          child: Text('Com o que é da casa toda'.tr),
+        ),
+      ],
+    ],
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(_mode.label, style: Theme.of(context).textTheme.labelLarge),
+          const Icon(Icons.arrow_drop_down_rounded),
+        ],
+      ),
+    ),
+  );
+
+  void _toggleWholeHouse() => _choose((personId: _chosen.personId, wholeHouse: !_chosen.wholeHouse));
+
+  Widget _wholeHouseChip() => FilterChip(
+    label: Text('Com o que é da casa toda'.tr),
+    selected: _chosen.wholeHouse,
+    onSelected: (_) => _toggleWholeHouse(),
+  );
+
+  /// "Eu", "Casa" e "Pessoa" (que abre a lista e fica com o nome de quem se escolheu).
+  List<Widget> _people(HouseholdDetails details) {
+    final person = _person;
+    final other = person == _me ? null : details.member(person);
+    Widget chip(Widget label, bool selected, VoidCallback onTap, {Widget? avatar}) => Padding(
+      padding: const EdgeInsets.only(right: 8),
+      child: ChoiceChip(
+        avatar: avatar,
+        label: label,
+        selected: selected,
+        showCheckmark: false,
+        onSelected: (_) => onTap(),
+      ),
+    );
+    return [
+      if (details.member(_me) != null)
+        chip(Text('Eu'.tr), person == _me, () => _choose((personId: _me, wholeHouse: _chosen.wholeHouse))),
+      chip(Text('Casa'.tr), person == null, () => _choose((personId: null, wholeHouse: _chosen.wholeHouse))),
+      chip(
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Flexible(child: Text(other?.displayName.trim().split(' ').first ?? 'Pessoa'.tr)),
+            const Icon(Icons.arrow_drop_down_rounded, size: 18),
+          ],
+        ),
+        other != null,
+        () => _pickPerson(details),
+        avatar: other == null
+            ? null
+            : MemberAvatar(
+                name: other.displayName,
+                color: other.color,
+                emoji: other.avatar,
+                photo: other.photo,
+                size: 24,
+              ),
+      ),
+    ];
+  }
+
+  Future<void> _pickPerson(HouseholdDetails details) async {
+    final picked = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (context) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            for (final m in details.members)
+              if (m.userId != _me)
+                ListTile(
+                  leading: MemberAvatar(name: m.displayName, color: m.color, emoji: m.avatar, photo: m.photo),
+                  title: Text(m.displayName),
+                  selected: m.userId == _person,
+                  onTap: () => Navigator.pop(context, m.userId),
+                ),
+          ],
+        ),
+      ),
+    );
+    if (picked != null && mounted) _choose((personId: picked, wholeHouse: _chosen.wholeHouse));
+  }
+
   Widget _placeholder() {
     return _error == null
         ? const Center(child: CircularProgressIndicator())
         : StateView.error(message: errorText(_error!), offline: isOffline(_error!), onRetry: _load);
   }
 
-  /// O intervalo sem os eventos em que todos os participantes estão escondidos pelo filtro.
+  /// Se um evento se vê com a escolha atual: no calendário de uma pessoa, o que lhe diz respeito (e o da casa toda, se
+  /// quiser); no da casa, o que o filtro de membros não esconde.
+  bool _isVisible(CalendarEvent event) {
+    final person = _person;
+    if (person != null) return event.concerns(person) || _chosen.wholeHouse && event.isForWholeHouse;
+    return event.isForWholeHouse || event.participantUserIds.any((id) => !_hidden.contains(id));
+  }
+
+  /// O intervalo só com os eventos que se veem com a escolha atual.
   CalendarRange _filtered(CalendarRange calendar) {
-    if (_hidden.isEmpty) return calendar;
-    bool visible(CalendarOccurrence o) {
-      final people = calendar.events[o.eventId]?.participantUserIds ?? const [];
-      return people.isEmpty || people.any((id) => !_hidden.contains(id));
-    }
+    if (_person == null && _hidden.isEmpty) return calendar;
+    bool visible(CalendarOccurrence o) => switch (calendar.events[o.eventId]) {
+      final event? => _isVisible(event),
+      null => false,
+    };
 
     return CalendarRange(
       events: calendar.events,
@@ -456,28 +601,21 @@ class _CalendarViewState extends State<CalendarView> {
     );
   }
 
-  /// O filtro de membros (ecrã largo): um chip com o avatar de cada um, que liga e desliga os eventos dele.
-  Widget _memberFilter(HouseholdDetails details) {
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      padding: const EdgeInsets.fromLTRB(12, 4, 12, 0),
-      child: Row(
-        children: [
-          for (final m in details.members)
-            Padding(
-              padding: const EdgeInsets.only(right: 8),
-              child: FilterChip(
-                avatar: MemberAvatar(name: m.displayName, color: m.color, emoji: m.avatar, photo: m.photo, size: 24),
-                label: Text(m.displayName),
-                selected: !_hidden.contains(m.userId),
-                showCheckmark: false,
-                onSelected: (on) => setState(() => on ? _hidden.remove(m.userId) : _hidden.add(m.userId)),
-              ),
-            ),
-        ],
+  /// O filtro de membros (na Casa, em ecrã largo): um chip com o avatar de cada um, que liga e desliga os eventos dele.
+  List<Widget> _memberFilter(HouseholdDetails details) => [
+    const SizedBox(height: 32, child: VerticalDivider(width: 17)),
+    for (final m in details.members)
+      Padding(
+        padding: const EdgeInsets.only(right: 8),
+        child: FilterChip(
+          avatar: MemberAvatar(name: m.displayName, color: m.color, emoji: m.avatar, photo: m.photo, size: 24),
+          label: Text(m.displayName),
+          selected: !_hidden.contains(m.userId),
+          showCheckmark: false,
+          onSelected: (on) => setState(() => on ? _hidden.remove(m.userId) : _hidden.add(m.userId)),
+        ),
       ),
-    );
-  }
+  ];
 
   Widget _content(CalendarRange all) {
     final calendar = _filtered(all);
@@ -561,6 +699,9 @@ class _CalendarViewState extends State<CalendarView> {
     );
   }
 
+  /// No calendário de uma pessoa, se nesse dia há eventos que são só dos outros.
+  bool _hiddenOn(DateTime day) => _person != null && (_calendar?.on(day).isNotEmpty ?? false);
+
   List<WidgetBuilder> _daySection(CalendarRange calendar, DateTime day) {
     final theme = Theme.of(context);
     final holiday = calendar.holidayOn(day);
@@ -576,7 +717,24 @@ class _CalendarViewState extends State<CalendarView> {
       if (occurrences.isEmpty)
         (_) => Padding(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-          child: Text('Sem eventos.'.tr, style: TextStyle(color: theme.colorScheme.onSurfaceVariant)),
+          child: _hiddenOn(day)
+              // Há eventos, mas são de outros: diz-se, para ninguém pensar que desapareceram.
+              ? Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                      _person == _me
+                          ? 'Nada marcado para ti.'.tr
+                          : 'Nada marcado para ${_details?.member(_person)?.displayName ?? ''}.'.tr,
+                      style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
+                    ),
+                    TextButton(
+                      onPressed: () => _choose((personId: null, wholeHouse: _chosen.wholeHouse)),
+                      child: Text('Ver a casa'.tr),
+                    ),
+                  ],
+                )
+              : Text('Sem eventos.'.tr, style: TextStyle(color: theme.colorScheme.onSurfaceVariant)),
         ),
       for (final o in occurrences) (_) => _tile(o, calendar.events[o.eventId]!, day),
     ];

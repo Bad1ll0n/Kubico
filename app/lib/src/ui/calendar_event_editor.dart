@@ -29,8 +29,15 @@ Future<CalendarEventEditorResult?> showCalendarEventEditor(
   required DateTime day,
   CalendarEvent? event,
   CalendarOccurrence? occurrence,
+  List<String> participants = const [],
 }) {
-  final editor = _CalendarEventEditor(members: members, day: day, event: event, occurrence: occurrence);
+  final editor = _CalendarEventEditor(
+    members: members,
+    day: day,
+    event: event,
+    occurrence: occurrence,
+    participants: participants,
+  );
   if (MediaQuery.sizeOf(context).width >= 700) {
     return showDialog<CalendarEventEditorResult>(
       context: context,
@@ -48,12 +55,21 @@ Future<CalendarEventEditorResult?> showCalendarEventEditor(
 }
 
 class _CalendarEventEditor extends StatefulWidget {
-  const _CalendarEventEditor({required this.members, required this.day, this.event, this.occurrence});
+  const _CalendarEventEditor({
+    required this.members,
+    required this.day,
+    this.event,
+    this.occurrence,
+    this.participants = const [],
+  });
 
   final List<Member> members;
   final DateTime day;
   final CalendarEvent? event;
   final CalendarOccurrence? occurrence;
+
+  /// Quem já vem escolhido num evento novo.
+  final List<String> participants;
 
   @override
   State<_CalendarEventEditor> createState() => _CalendarEventEditorState();
@@ -114,7 +130,7 @@ class _CalendarEventEditorState extends State<_CalendarEventEditor> {
     _count = recurrence?.count;
     _until = recurrence?.until;
     _weekdays = [...?recurrence?.weekdays];
-    _participants = [...?event?.participantUserIds];
+    _participants = [...event?.participantUserIds ?? widget.participants];
     _dropOff = event?.dropOffUserId;
     _pickUp = event?.pickUpUserId;
   }

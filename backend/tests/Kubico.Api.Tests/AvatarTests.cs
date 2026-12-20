@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using Kubico.Api.Auth;
+using Kubico.Api.Households;
 
 namespace Kubico.Api.Tests;
 
@@ -24,5 +25,18 @@ public class AvatarTests(KubicoApiFactory factory) : IClassFixture<KubicoApiFact
         Assert.Equal(HttpStatusCode.BadRequest, word.StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, two.StatusCode);
         Assert.Equal("🦊", members.Single(m => m.UserId == ritaId).Avatar);
+    }
+
+    [Fact]
+    public async Task My_own_avatar_and_colour_come_with_me()
+    {
+        var (admin, _, household) = await Fase1.HouseholdAsync(factory);
+        (await admin.PutAsJsonAsync("/api/account/avatar", new AvatarRequest("🦊"), TestJson.Options)).EnsureSuccessStatusCode();
+
+        var me = (await admin.GetFromJsonAsync<MeDto>("/api/me", TestJson.Options))!;
+        var member = (await Fase1.HouseholdDetailsAsync(admin, household)).Members.Single(m => m.UserId == me.User.Id);
+
+        Assert.Equal("🦊", me.User.Avatar);
+        Assert.Equal(member.Color, me.Households.Single(h => h.Id == household).Color);
     }
 }

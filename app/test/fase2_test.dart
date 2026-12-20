@@ -111,6 +111,9 @@ void main() {
           providers: [
             Provider.value(value: fake.api),
             Provider.value(value: realtime),
+            ChangeNotifierProvider(
+              create: (_) => SessionController(api: fake.api, store: MemoryTokenStore()),
+            ),
           ],
           child: MaterialApp(
             home: CalendarView(

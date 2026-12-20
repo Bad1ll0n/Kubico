@@ -7,6 +7,10 @@ import 'package:http/testing.dart';
 import 'package:kubico/src/api/api_client.dart';
 import 'package:kubico/src/api/models.dart';
 import 'package:kubico/src/realtime/household_realtime.dart';
+import 'package:kubico/src/session/session_controller.dart';
+import 'package:kubico/src/session/token_store.dart';
+import 'package:kubico/src/storage/key_value_store.dart';
+import 'package:kubico/src/ui/calendar_people.dart';
 import 'package:kubico/src/ui/calendar_view.dart';
 import 'package:kubico/src/ui/calendar_week_grid.dart';
 import 'package:provider/provider.dart';
@@ -182,16 +186,20 @@ Future<void> _pump(
   HouseholdRole role, {
   double textScale = 1,
   Size size = const Size(1000, 2000),
+  String? me,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
 
   final client = ApiClient(baseUrl: 'http://api', httpClient: api.client)..accessToken = 't';
+  final session = SessionController(api: client, store: MemoryTokenStore());
+  if (me != null) session.user = User(id: me, email: null, displayName: me);
   await tester.pumpWidget(
     MultiProvider(
       providers: [
         Provider.value(value: client),
+        ChangeNotifierProvider.value(value: session),
         Provider.value(
           value: HouseholdRealtime(baseUrl: 'http://api', accessToken: () => 't'),
         ),
@@ -442,14 +450,18 @@ void main() {
   });
 
   testWidgets('com a letra a 200 % (avós, baixa visão), a lista e o mês não cortam nada', (tester) async {
-    await _pump(tester, _FakeApi(), HouseholdRole.adult, textScale: 2);
-    expect(tester.takeException(), isNull);
-
-    await tester.tap(find.text('Mês'));
-    await tester.pumpAndSettle();
-
+    await _pump(tester, _FakeApi(), HouseholdRole.adult, textScale: 2, size: const Size(360, 2400), me: 'mom');
     expect(tester.takeException(), isNull);
     expect(find.text('10'), findsWidgets);
+
+    // No telemóvel, a vista está num menu.
+    await tester.tap(find.byTooltip('Vista'));
+    await tester.pumpAndSettle();
+    expect(find.text('Com o que é da casa toda'), findsOneWidget);
+    await tester.tap(find.text('Dia'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.text('Futebol'), findsOneWidget);
   });
 
   testWidgets('o leitor de ecrã ouve o dia por inteiro e o que lá há, e na semana quem participa', (tester) async {
@@ -520,7 +532,9 @@ void main() {
     final api = _FakeApi();
     await _pump(tester, api, HouseholdRole.child, textScale: 2, size: const Size(360, 780));
 
-    await tester.tap(find.text('Semana'));
+    await tester.tap(find.byTooltip('Vista'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Semana').last);
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
     expect(find.text('Futebol'), findsOneWidget);
@@ -532,7 +546,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Terça-feira, 10 de novembro'), findsWidgets, reason: 'a vista de dia (título e cabeçalho)');
 
-    await tester.tap(find.text('Semana'));
+    await tester.tap(find.byTooltip('Vista'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Semana').last);
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('week-day-20261111')));
     await tester.pumpAndSettle();
@@ -557,5 +573,68 @@ void main() {
     await tester.tap(find.widgetWithText(FilterChip, 'Rita'));
     await tester.pumpAndSettle();
     expect(find.text('Futebol'), findsOneWidget);
+  });
+
+  testWidgets('"Eu" mostra o que me diz respeito e a casa toda; "Casa" mostra tudo; "Pessoa" escolhe-se', (
+    tester,
+  ) async {
+    final store = MemoryKeyValueStore();
+    await CalendarPeople.restore(store);
+    addTearDown(() => CalendarPeople.restore(MemoryKeyValueStore()));
+    final api = _FakeApi()..posts.add({}); // Com o dentista da Rita às 9h.
+    await _pump(tester, api, HouseholdRole.adult, size: const Size(390, 2000), me: 'mom');
+
+    // A Mãe leva a Rita ao futebol, mas não vai ao dentista.
+    expect(find.text('Futebol'), findsOneWidget);
+    expect(find.text('Dentista'), findsNothing);
+
+    await tester.tap(find.byKey(ValueKey(DateTime(2026, 11, 12))));
+    await tester.pumpAndSettle();
+    expect(find.text('Férias'), findsOneWidget, reason: 'é da casa toda');
+    await tester.tap(find.byTooltip('Vista'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Com o que é da casa toda'));
+    await tester.pumpAndSettle();
+    expect(find.text('Férias'), findsNothing);
+    expect(find.text('Nada marcado para ti.'), findsOneWidget, reason: 'não parece que os dados desapareceram');
+    await tester.tap(find.text('Ver a casa'));
+    await tester.pumpAndSettle();
+    expect(find.text('Férias'), findsOneWidget);
+
+    await tester.tap(find.byKey(ValueKey(DateTime(2026, 11, 10))));
+    await tester.pumpAndSettle();
+    expect(find.text('Dentista'), findsOneWidget);
+
+    await tester.tap(find.text('Pessoa'));
+    await tester.pumpAndSettle();
+    expect(find.text('Mãe'), findsNothing, reason: 'eu já tenho o "Eu"');
+    await tester.tap(find.text('Pai'));
+    await tester.pumpAndSettle();
+    expect(find.text('Futebol'), findsOneWidget, reason: 'o Pai vai buscar');
+    expect(find.text('Dentista'), findsNothing);
+
+    // A escolha fica guardada neste aparelho, para esta pessoa.
+    await CalendarPeople.restore(store);
+    expect(CalendarPeople.of('mom'), (personId: 'dad', wholeHouse: false));
+    expect(CalendarPeople.of('dad'), (personId: 'dad', wholeHouse: true), reason: 'cada pessoa tem a sua');
+  });
+
+  testWidgets('um evento novo em "Eu" já vem comigo; se ficar só para outra pessoa, mostra-se a casa', (tester) async {
+    final api = _FakeApi();
+    await _pump(tester, api, HouseholdRole.adult, me: 'mom');
+
+    await tester.tap(find.text('Novo evento'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextField, 'O que é?'), 'Dentista');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Guardar'));
+    await tester.pumpAndSettle();
+
+    expect(api.posts.single['participantUserIds'], ['mom']);
+    // O servidor falso guarda-o para a Rita: em "Eu" não se via.
+    await tester.tap(find.text('Percebi'));
+    await tester.pumpAndSettle();
+    expect(find.text('Dentista'), findsOneWidget);
+    expect(CalendarPeople.of('mom').personId, 'mom', reason: 'foi só desta vez');
   });
 }

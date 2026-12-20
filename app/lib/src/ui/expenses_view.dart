@@ -23,6 +23,71 @@ class ExpensesView extends StatefulWidget {
   State<ExpensesView> createState() => _ExpensesViewState();
 }
 
+/// Abre o editor de uma despesa (nova ou [expense]) e guarda-a. Devolve se ficou guardada.
+Future<bool> showExpenseEditor(
+  BuildContext context, {
+  required String householdId,
+  required HouseholdDetails details,
+  Expense? expense,
+  String Function(String userId)? nameOf,
+  Future<void> Function()? onDelete,
+}) async {
+  final api = context.read<ApiClient>();
+  final me = context.read<SessionController>().user?.id;
+  final adults = [
+    for (final m in details.members)
+      if (!m.isChildProfile) m,
+  ];
+  // Quem já estava na despesa continua a poder estar, mesmo que tenha saído da casa.
+  final others = {
+    ?expense?.paidByUserId,
+    ...?expense?.shares.map((s) => s.userId),
+  }.difference({for (final m in adults) m.userId});
+  final newId = newItemId();
+  ExpenseDraft? draft;
+  String? failure;
+  // Se não se conseguir guardar, o editor volta a abrir com o que se escreveu (e o mesmo id: repetir não duplica).
+  while (true) {
+    if (!context.mounted) return false;
+    final result = await showModalBottomSheet<Object>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (_) => _ExpenseEditor(
+        members: [
+          ...adults,
+          for (final id in others)
+            details.member(id) ??
+                Member(
+                  userId: id,
+                  displayName: nameOf?.call(id) ?? '',
+                  role: HouseholdRole.guest,
+                  color: MemberPalette.former,
+                ),
+        ],
+        me: me,
+        expense: expense,
+        draft: draft,
+        error: failure,
+      ),
+    );
+    if (result == null || !context.mounted) return false;
+    if (result is! ExpenseDraft) {
+      await onDelete?.call();
+      return false;
+    }
+    draft = result;
+    try {
+      await api.saveExpense(householdId, draft, expenseId: expense?.id, newId: newId);
+      HapticFeedback.selectionClick();
+      return true;
+    } catch (e) {
+      // No próprio editor: um aviso em baixo ficava tapado por ele.
+      failure = errorText(e);
+    }
+  }
+}
+
 class _ExpensesViewState extends State<ExpensesView> {
   late final LiveLoader<({ExpensesOverview overview, HouseholdDetails details})> _loader = LiveLoader(
     realtime: context.read<HouseholdRealtime>(),
@@ -68,51 +133,15 @@ class _ExpensesViewState extends State<ExpensesView> {
   Future<void> _edit([Expense? expense]) async {
     final details = _details;
     if (details == null) return;
-    final adults = [
-      for (final m in details.members)
-        if (!m.isChildProfile) m,
-    ];
-    // Quem já estava na despesa continua a poder estar, mesmo que tenha saído da casa.
-    final others = {
-      ?expense?.paidByUserId,
-      ...?expense?.shares.map((s) => s.userId),
-    }.difference({for (final m in adults) m.userId});
-    final newId = newItemId();
-    ExpenseDraft? draft;
-    String? failure;
-    // Se não se conseguir guardar, o editor volta a abrir com o que se escreveu (e o mesmo id: repetir não duplica).
-    while (true) {
-      if (!mounted) return;
-      final result = await showModalBottomSheet<Object>(
-        context: context,
-        isScrollControlled: true,
-        showDragHandle: true,
-        builder: (_) => _ExpenseEditor(
-          members: [
-            ...adults,
-            for (final id in others)
-              details.member(id) ??
-                  Member(userId: id, displayName: _name(id), role: HouseholdRole.guest, color: MemberPalette.former),
-          ],
-          me: _me,
-          expense: expense,
-          draft: draft,
-          error: failure,
-        ),
-      );
-      if (result == null || !mounted) return;
-      if (result is! ExpenseDraft) return _delete(expense!);
-      draft = result;
-      try {
-        await _api.saveExpense(_householdId, draft, expenseId: expense?.id, newId: newId);
-        HapticFeedback.selectionClick();
-        await _loader.load();
-        return;
-      } catch (e) {
-        // No próprio editor: um aviso em baixo ficava tapado por ele.
-        failure = errorText(e);
-      }
-    }
+    final saved = await showExpenseEditor(
+      context,
+      householdId: _householdId,
+      details: details,
+      expense: expense,
+      nameOf: _name,
+      onDelete: () => _delete(expense!),
+    );
+    if (saved) await _loader.load();
   }
 
   Future<void> _run(Future<void> Function() action) async {

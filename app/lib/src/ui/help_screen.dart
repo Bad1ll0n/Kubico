@@ -12,8 +12,8 @@ import 'theme.dart';
 List<(String, String)> get helpTopics => [
   (
     'Como convido alguém para a casa?'.tr,
-    'Abre os membros (o ícone das pessoas, no topo) e carrega em Convidar. Escolhe o papel e partilha o código ou o '
-            'link. Quem recebe escolhe "Entrar com um convite" e escreve o código.'
+    'Toca na casa, em cima, abre "Membros e convites" e carrega em Convidar. Escolhe o papel e partilha o código '
+            'ou o link. Quem recebe escolhe "Entrar com um convite" e escreve o código.'
         .tr,
   ),
   (
@@ -35,7 +35,7 @@ List<(String, String)> get helpTopics => [
   ),
   (
     'Como funcionam os pontos e as recompensas?'.tr,
-    'Cada tarefa feita dá os pontos que tiver. Em Recompensas, os pontos trocam-se pelos prémios que os adultos '
+    'Cada tarefa feita dá os pontos que tiver. Nas Recompensas (nas Tarefas), os pontos trocam-se pelos prémios que os adultos '
             'definirem; os pedidos das crianças esperam pela aprovação de um adulto.'
         .tr,
   ),
@@ -59,7 +59,7 @@ List<(String, String)> get helpTopics => [
   ),
   (
     'Perdi o telemóvel. Como termino a sessão nele?'.tr,
-    'No menu dos três pontos, abre "Dispositivos com sessão iniciada" e termina a sessão desse aparelho (ou em todos).'
+    'Toca no teu avatar, em cima à direita, abre "Dispositivos com sessão iniciada" e termina a sessão desse aparelho (ou em todos).'
         .tr,
   ),
 ];

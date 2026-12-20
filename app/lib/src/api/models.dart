@@ -110,6 +110,7 @@ class User {
     this.isChildProfile = false,
     this.language = 'pt',
     this.photoVersion,
+    this.avatar,
   });
 
   final String id;
@@ -119,6 +120,9 @@ class User {
 
   /// A versão da fotografia de perfil (null sem fotografia).
   final String? photoVersion;
+
+  /// O emoji do avatar; null mostra a inicial.
+  final String? avatar;
 
   MemberPhoto? get photo => photoVersion == null ? null : (userId: id, version: photoVersion!);
 
@@ -132,6 +136,7 @@ class User {
     isChildProfile: json['isChildProfile'] as bool? ?? false,
     language: json['language'] as String? ?? 'pt',
     photoVersion: json['photo'] as String?,
+    avatar: json['avatar'] as String?,
   );
 
   Map<String, dynamic> toJson() => {
@@ -141,6 +146,7 @@ class User {
     'isChildProfile': isChildProfile,
     'language': language,
     'photo': ?photoVersion,
+    'avatar': ?avatar,
   };
 }
 
@@ -189,11 +195,20 @@ class DeviceSession {
 }
 
 class HouseholdSummary {
-  const HouseholdSummary({required this.id, required this.name, required this.role, this.access = const {}});
+  const HouseholdSummary({
+    required this.id,
+    required this.name,
+    required this.role,
+    this.access = const {},
+    this.color,
+  });
 
   final String id;
   final String name;
   final HouseholdRole role;
+
+  /// A minha cor nesta casa.
+  final String? color;
 
   /// O que posso fazer em cada área desta casa (o que faltar é o habitual do meu papel).
   final Map<HouseholdModule, ModuleAccess> access;
@@ -207,6 +222,7 @@ class HouseholdSummary {
       name: json['name'] as String,
       role: role,
       access: ModuleAccess.parse(json['access'], role),
+      color: json['color'] as String?,
     );
   }
 
@@ -215,6 +231,7 @@ class HouseholdSummary {
     'name': name,
     'role': role.apiValue,
     'access': ModuleAccess.toJson(access),
+    'color': ?color,
   };
 }
 
@@ -1639,6 +1656,13 @@ class CalendarEvent {
   final String? seriesId;
   final DateTime? originalDate;
   final DateTime updatedAt;
+
+  /// Sem participantes: é da casa toda.
+  bool get isForWholeHouse => participantUserIds.isEmpty;
+
+  /// Diz respeito a esta pessoa: participa, leva ou vai buscar.
+  bool concerns(String? userId) =>
+      userId != null && (participantUserIds.contains(userId) || dropOffUserId == userId || pickUpUserId == userId);
 
   /// Lembretes, em minutos antes do início (nos de dia inteiro, antes das 9h do primeiro dia).
   final List<int> reminderMinutes;

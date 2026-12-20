@@ -28,7 +28,7 @@ public record CreateInviteRequest(HouseholdRole Role = HouseholdRole.Adult, int 
 
 /// <summary><c>Access</c>: o que o meu papel me deixa fazer em cada área da casa.</summary>
 public record HouseholdSummaryDto(
-    Guid Id, string Name, HouseholdRole Role, IReadOnlyDictionary<HouseholdModule, ModuleAccess> Access);
+    Guid Id, string Name, HouseholdRole Role, IReadOnlyDictionary<HouseholdModule, ModuleAccess> Access, string? Color = null);
 
 /// <summary>Um membro da casa. <c>IsChildProfile</c>: perfil de criança, sem conta própria (entra com PIN).</summary>
 public record MemberDto(
@@ -111,13 +111,13 @@ public static class HouseholdEndpoints
         var memberships = await db.Memberships.AsNoTracking()
             .Where(m => m.UserId == userId)
             .OrderBy(m => m.Household.Name)
-            .Select(m => new { m.HouseholdId, m.Household.Name, m.Role })
+            .Select(m => new { m.HouseholdId, m.Household.Name, m.Role, m.Color })
             .ToListAsync(ct);
         var ids = memberships.Select(m => m.HouseholdId).ToList();
         var chosen = await db.HouseholdPermissions.AsNoTracking().Where(p => ids.Contains(p.HouseholdId)).ToListAsync(ct);
         var households = memberships
             .Select(m => new HouseholdSummaryDto(
-                m.HouseholdId, m.Name, m.Role, ModulePermissions.ResolveAll(m.Role, chosen.Where(p => p.HouseholdId == m.HouseholdId))))
+                m.HouseholdId, m.Name, m.Role, ModulePermissions.ResolveAll(m.Role, chosen.Where(p => p.HouseholdId == m.HouseholdId)), m.Color))
             .ToList();
 
         return Results.Ok(new MeDto(user.ToDto(), households, support.Value.IsAdmin(user.Email)));
@@ -168,7 +168,7 @@ public static class HouseholdEndpoints
 
         return Results.Created(
             $"/api/households/{household.Id}",
-            new HouseholdSummaryDto(household.Id, household.Name, HouseholdRole.Admin, ModulePermissions.ResolveAll(HouseholdRole.Admin, [])));
+            new HouseholdSummaryDto(household.Id, household.Name, HouseholdRole.Admin, ModulePermissions.ResolveAll(HouseholdRole.Admin, []), MemberColors[0]));
     }
 
     internal static async Task<IResult> GetHousehold(
@@ -413,7 +413,7 @@ public static class HouseholdEndpoints
 
         return Results.Ok(new HouseholdSummaryDto(
             invite.HouseholdId, invite.Household.Name, invite.Role,
-            await access.GetAllAccessAsync(invite.HouseholdId, invite.Role, ct)));
+            await access.GetAllAccessAsync(invite.HouseholdId, invite.Role, ct), membership.Color));
     }
 
     /// <summary>Um código de convite ou da família: 8 letras e algarismos fáceis de ditar.</summary>
@@ -442,7 +442,7 @@ public static class HouseholdEndpoints
             ? null
             : Results.Ok(new HouseholdSummaryDto(
                 invite.HouseholdId, invite.Household.Name, existing.Role,
-                await access.GetAllAccessAsync(invite.HouseholdId, existing.Role, ct)));
+                await access.GetAllAccessAsync(invite.HouseholdId, existing.Role, ct), existing.Color));
     }
 
     private static InviteDto ToDto(Invite i) => new(i.Code, i.Role, i.ExpiresAt, i.MaxUses, i.UsedCount, i.CreatedAt);
