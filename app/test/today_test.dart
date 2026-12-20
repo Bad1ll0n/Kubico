@@ -328,7 +328,11 @@ void main() {
       expect(find.text('vais buscar'), findsOneWidget, reason: 'a boleia diz porque está na minha agenda');
       expect(find.text('As minhas tarefas'), findsOneWidget);
       expect(find.text('Regar as plantas'), findsOneWidget);
-      expect(find.text('Em atraso'), findsOneWidget, reason: 'diz qual é, na própria linha');
+      expect(
+        find.textContaining('Atrasada desde'),
+        findsOneWidget,
+        reason: 'diz qual é e desde quando, na própria linha',
+      );
 
       // O que é dos outros está recolhido.
       expect(find.text('Pôr a mesa'), findsNothing);

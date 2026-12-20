@@ -167,4 +167,23 @@ public class ChoreFixesTests(KubicoApiFactory factory) : IClassFixture<KubicoApi
         Assert.Equal(HttpStatusCode.BadRequest, invite.StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, role.StatusCode);
     }
+
+    [Fact]
+    public async Task The_history_of_one_chore_shows_only_that_chore_for_the_last_year()
+    {
+        var (admin, _, household) = await Fase1.HouseholdAsync(factory);
+        var bins = await Fase1.ChoreAsync(admin, household, new SaveChoreRequest("Lixo", Points: 2));
+        var plants = await Fase1.ChoreAsync(admin, household, new SaveChoreRequest("Regar as plantas", Points: 1));
+        (await Fase1.CompleteAsync(admin, household, bins.Id)).EnsureSuccessStatusCode();
+        (await Fase1.CompleteAsync(admin, household, plants.Id)).EnsureSuccessStatusCode();
+
+        var one = (await admin.GetFromJsonAsync<List<ChoreHistoryItemDto>>($"/api/households/{household}/chores/history?choreId={bins.Id}", TestJson.Options))!;
+        var all = (await admin.GetFromJsonAsync<List<ChoreHistoryItemDto>>($"/api/households/{household}/chores/history", TestJson.Options))!;
+        var (stranger, _) = await factory.CreateUserAsync();
+        var outsider = await stranger.GetAsync($"/api/households/{household}/chores/history?choreId={bins.Id}");
+
+        Assert.Equal("Lixo", Assert.Single(one).ChoreTitle);
+        Assert.Equal(2, all.Count);
+        Assert.Equal(HttpStatusCode.NotFound, outsider.StatusCode);
+    }
 }

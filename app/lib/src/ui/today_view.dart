@@ -16,6 +16,7 @@ import 'complete_chore.dart';
 import 'dates_pt.dart';
 import 'design/components.dart';
 import 'payment_amounts.dart';
+import 'chores_view.dart' show describeChoreDue;
 import 'payments_view.dart' show describeDue, paymentIcon;
 import 'quick_add.dart';
 import 'theme.dart';
@@ -325,7 +326,7 @@ class _TodayViewState extends State<TodayView> {
     leading: _choreLeading(data, chore, me, today, context.kubico.area(KubicoArea.chores).color),
     title: chore.title,
     subtitle: chore.isRoutine ? '${chore.doneSteps.length} de ${chore.steps.length} passos'.tr : null,
-    warning: chore.dueDate!.isBefore(today) ? 'Em atraso'.tr : null,
+    warning: chore.dueDate!.isBefore(today) ? describeChoreDue(chore.dueDate!, today) : null,
     trailing: Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -396,10 +397,11 @@ class _TodayViewState extends State<TodayView> {
 
   /// Os pagamentos que me dizem respeito, em atraso ou nos próximos 7 dias: só aparece se houver algum.
   Widget? _payments(_TodayData data, String? me, DateTime today) {
+    // O mais próximo primeiro (os atrasados, que já passaram, ficam no topo).
     final due = [
       for (final p in data.payments!)
         if (p.concerns(me)) p,
-    ];
+    ]..sort((a, b) => a.dueDate.compareTo(b.dueDate));
     if (due.isEmpty) return null;
     final color = context.kubico.area(KubicoArea.money).color;
     final large = hasLargeText(context);

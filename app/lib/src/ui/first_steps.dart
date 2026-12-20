@@ -4,7 +4,8 @@ import 'package:flutter/material.dart';
 import '../l10n/strings.dart';
 import '../storage/key_value_store.dart';
 import 'design/components.dart';
-import 'household_screen.dart';
+import 'deferred.dart';
+import 'household_screen.dart' deferred as members;
 import 'theme.dart';
 
 /// O primeiro uso guiado (F4-06): depois de criar uma casa, três passos para a pôr a funcionar em menos de dois
@@ -60,7 +61,7 @@ class FirstStepsScreen extends StatelessWidget {
     );
 
     void openMembers() =>
-        Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => HouseholdScreen(householdId: householdId)));
+        pushDeferred<void>(context, members.loadLibrary, () => members.HouseholdScreen(householdId: householdId));
 
     return Scaffold(
       appBar: AppBar(title: Text('Primeiros passos'.tr)),

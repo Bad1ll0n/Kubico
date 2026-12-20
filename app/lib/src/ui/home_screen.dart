@@ -22,7 +22,7 @@ import 'chores_view.dart';
 import 'deferred.dart';
 import 'devices_screen.dart' deferred as devices;
 import 'help_screen.dart' deferred as help;
-import 'household_screen.dart';
+import 'household_screen.dart' deferred as members;
 import 'kitchen_panel.dart' deferred as kitchen;
 import 'money_view.dart';
 import 'first_steps.dart';
@@ -116,8 +116,11 @@ class _HomeScreenState extends State<HomeScreen> {
       _selectedList = null;
     });
     if (target.members) {
-      await Navigator.of(context)
-          .push(MaterialPageRoute<void>(builder: (_) => HouseholdScreen(householdId: target.householdId)));
+      await pushDeferred<void>(
+        context,
+        members.loadLibrary,
+        () => members.HouseholdScreen(householdId: target.householdId),
+      );
     }
   }
 
@@ -364,8 +367,7 @@ class _HomeScreenState extends State<HomeScreen> {
         Icons.group_rounded,
         'Membros e convites'.tr,
         () =>
-            Navigator.of(context)
-                .push(MaterialPageRoute<void>(builder: (_) => HouseholdScreen(householdId: household.id))),
+            pushDeferred<void>(context, members.loadLibrary, () => members.HouseholdScreen(householdId: household.id)),
       ),
       if (session.user?.isChildProfile != true)
         _menuItem(

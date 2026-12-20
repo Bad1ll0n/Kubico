@@ -31,7 +31,8 @@ IconData paymentIcon(PaymentCategory category) => switch (category) {
   PaymentCategory.other => Icons.event_repeat_rounded,
 };
 
-/// "Venceu a 12/11", "Vence hoje", "Sai da conta amanhã", "Deve ter saído a 12/11": quando é, em palavras.
+/// "Venceu a 12/11", "Vence hoje, 20/12", "Sai da conta amanhã, 21/12", "Deve ter saído a 12/11": quando é, em
+/// palavras e sempre com a data.
 String describeDue(DuePayment due, DateTime today) {
   final date = formatDayMonthShort(due.dueDate);
   final tomorrow = DateTime(today.year, today.month, today.day + 1);
@@ -40,9 +41,9 @@ String describeDue(DuePayment due, DateTime today) {
     DueState.overdue => 'Venceu a $date'.tr,
     DueState.toConfirm => 'Deve ter saído a $date'.tr,
     DueState.upcoming when DateUtils.isSameDay(due.dueDate, today) =>
-      due.isAutomatic ? 'Sai da conta hoje'.tr : 'Vence hoje'.tr,
+      due.isAutomatic ? 'Sai da conta hoje, $date'.tr : 'Vence hoje, $date'.tr,
     DueState.upcoming when DateUtils.isSameDay(due.dueDate, tomorrow) =>
-      due.isAutomatic ? 'Sai da conta amanhã'.tr : 'Vence amanhã'.tr,
+      due.isAutomatic ? 'Sai da conta amanhã, $date'.tr : 'Vence amanhã, $date'.tr,
     DueState.upcoming => due.isAutomatic ? 'Sai da conta a $date'.tr : 'Vence a $date'.tr,
   };
 }
@@ -360,7 +361,9 @@ class _PaymentsViewState extends State<PaymentsView> {
     // Do que vem depois, só o próximo de cada um: um pagamento semanal não enche o ecrã.
     final seen = {for (final d in week) d.paymentId};
     final later = [...upcoming.where((d) => d.dueDate.isAfter(nextWeek) && seen.add(d.paymentId))];
-    final active = [...overview.payments.where((p) => !p.isEnded)];
+    // Do mais próximo para o mais longe (os que já não têm data, no fim).
+    final active = [...overview.payments.where((p) => !p.isEnded)]
+      ..sort((a, b) => (a.nextDue ?? DateTime(9999)).compareTo(b.nextDue ?? DateTime(9999)));
     final ended = [...overview.payments.where((p) => p.isEnded)];
     final limit = DateTime(today.year, today.month, today.day + 30);
     final decide = [

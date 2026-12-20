@@ -165,6 +165,7 @@ public static class ChoreHistoryEndpoints
     private static async Task<IResult> GetHistory(
         Guid householdId,
         int? days,
+        Guid? choreId,
         ClaimsPrincipal principal,
         KubicoDbContext db,
         HouseholdAccess access,
@@ -180,9 +181,10 @@ public static class ChoreHistoryEndpoints
 
         // A foto de prova só vai para quem a pode ver (ver GetPhoto).
         var manages = level >= ModuleAccess.Manage;
-        var since = clock.GetUtcNow().AddDays(-Math.Clamp(days ?? 30, 1, 365));
+        // Com choreId, o histórico de uma só tarefa (por omissão, o último ano).
+        var since = clock.GetUtcNow().AddDays(-Math.Clamp(days ?? (choreId is null ? 30 : 365), 1, 365));
         var items = await db.ChoreCompletions.AsNoTracking()
-            .Where(c => c.Chore.HouseholdId == householdId && c.CompletedAt >= since)
+            .Where(c => c.Chore.HouseholdId == householdId && c.CompletedAt >= since && (choreId == null || c.ChoreId == choreId))
             .OrderByDescending(c => c.CompletedAt)
             .Take(200)
             .Select(c => new ChoreHistoryItemDto(

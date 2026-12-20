@@ -45,6 +45,19 @@ ChoreGroup choreGroupFor(Chore chore, DateTime today) {
   return ChoreGroup.later;
 }
 
+/// Quando é o prazo, em palavras: "Atrasada desde 18/12", "Hoje", "Amanhã", "Até 25/12".
+String describeChoreDue(DateTime due, DateTime today) {
+  final day = DateTime(due.year, due.month, due.day);
+  final diff = day.difference(DateTime(today.year, today.month, today.day)).inDays;
+  final date = formatDayMonthShort(day);
+  return switch (diff) {
+    < 0 => 'Atrasada desde $date'.tr,
+    0 => 'Hoje'.tr,
+    1 => 'Amanhã'.tr,
+    _ => 'Até $date'.tr,
+  };
+}
+
 /// Tarefas da casa, sincronizadas em tempo real, com o resumo de pontos do mês.
 class ChoresView extends StatefulWidget {
   const ChoresView({super.key, required this.household, this.pickPhoto = pickChorePhoto});
@@ -222,6 +235,42 @@ class _ChoresViewState extends State<ChoresView> {
     }
   }
 
+  void _openHistory([Chore? chore]) => Navigator.of(context).push(
+    MaterialPageRoute<void>(
+      builder: (_) => ChoreHistoryScreen(household: widget.household, chore: chore),
+    ),
+  );
+
+  /// Quem gere as tarefas escolhe: mudar a tarefa ou ver quem a fez.
+  Future<void> _choreActions(Chore chore) => showModalBottomSheet<void>(
+    context: context,
+    showDragHandle: true,
+    builder: (sheet) => SafeArea(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ListTile(
+            leading: const Icon(Icons.edit_rounded),
+            title: Text('Mudar a tarefa'.tr),
+            onTap: () {
+              Navigator.of(sheet).pop();
+              _edit(chore);
+            },
+          ),
+          ListTile(
+            leading: const Icon(Icons.history_rounded),
+            title: Text('Ver o histórico'.tr),
+            subtitle: Text('Quem a fez e quando'.tr),
+            onTap: () {
+              Navigator.of(sheet).pop();
+              _openHistory(chore);
+            },
+          ),
+        ],
+      ),
+    ),
+  );
+
   Future<void> _edit([Chore? chore]) async {
     final details = _details;
     if (details == null) return;
@@ -288,11 +337,15 @@ class _ChoresViewState extends State<ChoresView> {
               text: 'Desliza uma tarefa para a direita para a dar como feita: os pontos vão para quem a fez.'.tr,
             ),
             if (_stats.any((s) => s.points > 0 || s.completed > 0))
-              (context) => _StatsCard(
-                stats: _stats,
-                onHistory: () =>
-                    Navigator.of(context)
-                        .push(MaterialPageRoute<void>(builder: (_) => ChoreHistoryScreen(household: widget.household))),
+              (context) => _StatsCard(stats: _stats, onHistory: _openHistory)
+            else if (chores.isNotEmpty)
+              (context) => Align(
+                alignment: Alignment.centerRight,
+                child: TextButton.icon(
+                  onPressed: _openHistory,
+                  icon: const Icon(Icons.history_rounded, size: 18),
+                  label: Text('Histórico'.tr),
+                ),
               ),
             if (chores.isEmpty)
               (context) => StateView(
@@ -326,7 +379,8 @@ class _ChoresViewState extends State<ChoresView> {
                     viewOnly: !_access.canParticipate,
                     onComplete: () => _complete(chore),
                     onStep: (index, done) => _step(chore, index, done),
-                    onTap: canManage ? () => _edit(chore) : null,
+                    today: today,
+                    onTap: () => canManage ? _choreActions(chore) : _openHistory(chore),
                   ),
               ],
           ],
@@ -360,9 +414,13 @@ class _ChoreTile extends StatelessWidget {
     this.onTap,
     this.viewOnly = false,
     this.waitsUntil,
+    required this.today,
   });
 
   final Chore chore;
+
+  /// O dia de hoje na casa, para dizer o prazo em palavras.
+  final DateTime today;
   final Member? assignee;
   final bool canComplete;
 
@@ -381,10 +439,9 @@ class _ChoreTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final localizations = MaterialLocalizations.of(context);
     final details = [
       if (chore.timeOfDay != ChoreTimeOfDay.any) chore.timeOfDay.label,
-      if (chore.dueDate != null) localizations.formatShortMonthDay(chore.dueDate!),
+      if (chore.dueDate != null) describeChoreDue(chore.dueDate!, today),
       if (chore.recurrence != ChoreRecurrence.none) chore.recurrence.label.toLowerCase(),
       if (chore.rotates) 'em rotação'.tr,
       if (chore.isRoutine) '${chore.doneSteps.length}/${chore.steps.length} passos'.tr,
@@ -502,7 +559,7 @@ class _StatsCard extends StatelessWidget {
                 TextButton.icon(
                   onPressed: onHistory,
                   icon: const Icon(Icons.history_rounded, size: 18),
-                  label: Text('Quem fez o quê'.tr),
+                  label: Text('Histórico'.tr),
                 ),
               ],
             ),

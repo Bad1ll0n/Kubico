@@ -7,7 +7,8 @@ import '../session/child_device.dart';
 import '../session/session_controller.dart';
 import 'child_sign_in_screen.dart';
 import 'design/brand.dart';
-import 'forgot_password_screen.dart';
+import 'deferred.dart';
+import 'forgot_password_screen.dart' deferred as forgot;
 import 'theme.dart';
 
 class AuthScreen extends StatefulWidget {
@@ -54,8 +55,12 @@ class _AuthScreenState extends State<AuthScreen> {
   }
 
   Future<void> _forgot() async {
-    final email = await Navigator.of(context)
-        .push<String>(MaterialPageRoute(builder: (_) => ForgotPasswordScreen(email: _email.text.trim())));
+    // Ecrã raro: na web só se descarrega quando se abre.
+    final email = await pushDeferred<String>(
+      context,
+      forgot.loadLibrary,
+      () => forgot.ForgotPasswordScreen(email: _email.text.trim()),
+    );
     if (email != null && mounted) {
       setState(() {
         _email.text = email;

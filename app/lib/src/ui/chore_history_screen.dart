@@ -114,9 +114,12 @@ class _ChorePhotoImageState extends State<ChorePhotoImage> {
 
 /// Quem fez o quê nos últimos 30 dias, com as fotos de prova. Quem gere as tarefas pode não aceitar uma conclusão.
 class ChoreHistoryScreen extends StatefulWidget {
-  const ChoreHistoryScreen({super.key, required this.household});
+  const ChoreHistoryScreen({super.key, required this.household, this.chore});
 
   final HouseholdSummary household;
+
+  /// Só o histórico desta tarefa (o último ano); sem ela, o da casa toda (30 dias).
+  final Chore? chore;
 
   @override
   State<ChoreHistoryScreen> createState() => _ChoreHistoryScreenState();
@@ -139,7 +142,9 @@ class _ChoreHistoryScreenState extends State<ChoreHistoryScreen> {
   Future<void> _load() async {
     try {
       final (items, details) = (
-        await _api.getChoreHistory(widget.household.id),
+        await (widget.chore == null
+            ? _api.getChoreHistory(widget.household.id)
+            : _api.getChoreHistory(widget.household.id, days: 365, choreId: widget.chore!.id)),
         await _api.getHousehold(widget.household.id),
       );
       if (mounted) {
@@ -222,8 +227,10 @@ class _ChoreHistoryScreenState extends State<ChoreHistoryScreen> {
           inList: true,
           icon: Icons.history_rounded,
           color: context.kubico.area(KubicoArea.chores).color,
-          title: 'Ainda ninguém fez tarefas'.tr,
-          message: 'Aqui fica o que se fez nos últimos 30 dias.'.tr,
+          title: widget.chore == null ? 'Ainda ninguém fez tarefas'.tr : 'Esta tarefa ainda não foi feita'.tr,
+          message: widget.chore == null
+              ? 'Aqui fica o que se fez nos últimos 30 dias.'.tr
+              : 'Aqui fica quem a fez e quando, no último ano.'.tr,
         ),
       if (items != null)
         for (final (i, item) in items.indexed) ...[
@@ -236,7 +243,9 @@ class _ChoreHistoryScreenState extends State<ChoreHistoryScreen> {
         ],
     ];
     return Scaffold(
-      appBar: AppBar(title: Text('Histórico das tarefas'.tr)),
+      appBar: AppBar(
+        title: Text(widget.chore == null ? 'Histórico das tarefas'.tr : 'Histórico: ${widget.chore!.title}'.tr),
+      ),
       body: items == null
           ? Center(
               child: _error == null

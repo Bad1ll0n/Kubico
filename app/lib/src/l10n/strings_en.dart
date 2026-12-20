@@ -1249,4 +1249,15 @@ const englishTexts = <String, String>{
   'Uma criança não sabe o código da família': 'A child doesn\'t know the family code',
   'Um adulto vê-o em «A casa», nos membros, e pode mostrar o QR para a criança ler.':
       'An adult finds it in «Home», under members, and can show the QR code for the child to scan.',
+  'Vence hoje, {0}': 'Due today, {0}',
+  'Sai da conta hoje, {0}': 'Charged today, {0}',
+  'Vence amanhã, {0}': 'Due tomorrow, {0}',
+  'Sai da conta amanhã, {0}': 'Charged tomorrow, {0}',
+  'Atrasada desde {0}': 'Overdue since {0}',
+  'Esta tarefa ainda não foi feita': 'Nobody has done this chore yet',
+  'Aqui fica quem a fez e quando, no último ano.': 'Who did it and when, over the last year, shows up here.',
+  'Histórico: {0}': 'History: {0}',
+  'Mudar a tarefa': 'Edit the chore',
+  'Ver o histórico': 'See the history',
+  'Quem a fez e quando': 'Who did it and when',
 };

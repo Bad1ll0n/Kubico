@@ -779,8 +779,12 @@ class ApiClient {
   Future<Uint8List> getChorePhoto(String householdId, String photoId) async =>
       (await _execute('GET', '/api/households/$householdId/chores/photos/$photoId')).bodyBytes;
 
-  Future<List<ChoreHistoryItem>> getChoreHistory(String householdId, {int days = 30}) async => [
-    for (final i in await _send('GET', '/api/households/$householdId/chores/history?days=$days') as List)
+  /// O que se fez nas tarefas da casa; com [choreId], só nessa tarefa.
+  Future<List<ChoreHistoryItem>> getChoreHistory(String householdId, {int days = 30, String? choreId}) async => [
+    for (final i in await _send(
+      'GET',
+      '/api/households/$householdId/chores/history?days=$days${choreId == null ? '' : '&choreId=$choreId'}',
+    ) as List)
       ChoreHistoryItem.fromJson(i as Map<String, dynamic>),
   ];
 
