@@ -20,6 +20,7 @@ public static class RateLimits
     public const string ChildLogin = "child-login";
     public const string ChildProfiles = "child-profiles";
     public const string Invites = "invites";
+    public const string Recovery = "recovery";
 
     /// <summary>Os valores por omissão (produção), em pedidos por minuto e por IP.</summary>
     private static readonly Dictionary<string, (string Setting, int PerMinute)> Policies = new()
@@ -29,6 +30,9 @@ public static class RateLimits
         [Refresh] = ("RefreshPerMinute", 30),
         [ChildLogin] = ("ChildLoginPerMinute", 10),
         [ChildProfiles] = ("ChildProfilesPerMinute", 30),
+
+        // Pedir e usar um código para mudar a palavra-passe (cada pedido pode ser um email).
+        [Recovery] = ("RecoveryPerMinute", 5),
 
         // Ver e aceitar convites (com sessão): quem tenta adivinhar códigos é travado.
         [Invites] = ("InvitesPerMinute", 20),

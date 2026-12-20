@@ -9,7 +9,7 @@ namespace Kubico.Api.Common;
 
 /// <summary>O que uma limpeza apagou ou acertou (para o registo e os testes).</summary>
 public record MaintenanceReport(
-    int Activity, int Notifications, int RefreshTokens, int Photos, int RecurrenceEnds, int Purchases = 0, int SentReminders = 0, int AssistantUsage = 0, int HomeDocuments = 0, int AssistantBudgets = 0, int PaymentReferences = 0);
+    int Activity, int Notifications, int RefreshTokens, int Photos, int RecurrenceEnds, int Purchases = 0, int SentReminders = 0, int AssistantUsage = 0, int HomeDocuments = 0, int AssistantBudgets = 0, int PaymentReferences = 0, int PasswordResets = 0);
 
 /// <summary>
 /// Limpezas que não dependem de ninguém abrir um ecrã (P13): o histórico com mais de 30 dias, os avisos com mais de
@@ -44,7 +44,9 @@ public class MaintenanceService(KubicoDbContext db, TimeProvider clock)
             // A referência Multibanco já não serve depois de pago (fica um dia, para o "Desfazer").
             await db.PaymentOccurrences
                 .Where(o => o.ProtectedReference != null && o.Status != OccurrenceStatus.Open && o.UpdatedAt < now - TimeSpan.FromDays(1))
-                .ExecuteUpdateAsync(s => s.SetProperty(o => o.ProtectedReference, (string?)null), ct));
+                .ExecuteUpdateAsync(s => s.SetProperty(o => o.ProtectedReference, (string?)null), ct),
+            // Os códigos para mudar a palavra-passe ficam um dia depois de expirarem (o limite por hora conta-os).
+            await db.PasswordResets.Where(r => r.ExpiresAt < now - TimeSpan.FromDays(1)).ExecuteDeleteAsync(ct));
     }
 
     /// <summary>

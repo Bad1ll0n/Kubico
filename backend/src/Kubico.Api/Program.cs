@@ -48,6 +48,10 @@ builder.Services.AddOptions<SupportOptions>().Bind(builder.Configuration.GetSect
 builder.Services.AddSingleton<TokenService>();
 builder.Services.AddScoped<SessionService>();
 builder.Services.AddSingleton<LoginThrottle>();
+builder.Services.Configure<EmailOptions>(builder.Configuration.GetSection("Email"));
+builder.Services.AddSingleton<IEmailSender, SmtpEmailSender>();
+builder.Services.AddSingleton<EmailOutbox>();
+builder.Services.AddHostedService<EmailWorker>();
 builder.Services.AddKubicoRateLimits(builder.Configuration);
 builder.Services.AddScoped<NotificationService>();
 builder.Services.AddScoped<NotificationDispatcher>();
@@ -295,6 +299,7 @@ app.MapHealthChecks("/health/workers", new HealthCheckOptions
 
 var api = app.MapGroup("/api");
 api.MapAuthEndpoints();
+api.MapPasswordRecoveryEndpoints();
 api.MapAccountEndpoints();
 api.MapHouseholdEndpoints();
 api.MapMemberEndpoints();

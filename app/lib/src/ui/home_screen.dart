@@ -16,6 +16,7 @@ import '../shopping/shopping_repository.dart';
 import 'account_screen.dart' deferred as account;
 import 'activity_screen.dart' deferred as activity;
 import 'calendar_view.dart';
+import 'design/brand.dart';
 import 'design/components.dart';
 import 'chores_view.dart';
 import 'deferred.dart';
@@ -641,7 +642,7 @@ class _HouseholdSwitcher extends StatelessWidget {
       ],
       // Uma pílula, para se ver que se pode tocar para mudar de casa.
       child: Container(
-        padding: const EdgeInsets.fromLTRB(12, 6, 6, 6),
+        padding: const EdgeInsets.fromLTRB(4, 4, 6, 4),
         decoration: BoxDecoration(
           color: Theme.of(context).colorScheme.surfaceContainerHighest,
           borderRadius: BorderRadius.circular(999),
@@ -649,6 +650,9 @@ class _HouseholdSwitcher extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
+            // O símbolo do Kubico, para se saber logo em que app se está.
+            const ExcludeSemantics(child: KubicoMark(size: 28)),
+            const SizedBox(width: 8),
             Flexible(child: Text(current.name, overflow: TextOverflow.ellipsis)),
             const Icon(Icons.arrow_drop_down_rounded),
           ],

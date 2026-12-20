@@ -51,6 +51,14 @@ services:
       # O assistente com o Claude (API da Anthropic); sem chave, não aparece.
       Assistant__ApiKey: ${ASSISTANT_API_KEY:-}
       SmartHome__AllowPrivateNetworks: ${SMART_HOME_ALLOW_PRIVATE_NETWORKS:-false}
+      # Email ("Esqueceste-te da palavra-passe?"). Por omissão vai para o Mailpit daqui, que só serve para testar
+      # (os emails veem-se em http://localhost:8025 e não saem para ninguém). Num servidor: o SMTP do fornecedor.
+      Email__Smtp__Host: ${EMAIL_SMTP_HOST:-mail}
+      Email__Smtp__Port: ${EMAIL_SMTP_PORT:-1025}
+      Email__Smtp__User: ${EMAIL_SMTP_USER:-}
+      Email__Smtp__Password: ${EMAIL_SMTP_PASSWORD:-}
+      Email__Smtp__UseTls: ${EMAIL_SMTP_TLS:-false}
+      Email__From: "${EMAIL_FROM:-Kubico <nao-responder@kubico.local>}"
       Assistant__DailyLimit: ${ASSISTANT_DAILY_LIMIT:-30}
       Assistant__ServerDailyLimit: ${ASSISTANT_SERVER_DAILY_LIMIT:-500}
     volumes:
@@ -75,6 +83,14 @@ services:
   #   docker compose exec -T db pg_restore -U kubico -d kubico --clean --if-exists < backups/kubico-AAAA-MM-DD.dump
   # A DataProtection:MasterKey (no .env) não vai na cópia: guarda-a noutro sítio, sem ela os segredos da 2FA e das
   # contas de calendário ligadas não se leem.
+  # Caixa de correio para testar: apanha os emails da API e mostra-os em http://localhost:8025. Num servidor, tira-a e
+  # põe no .env o SMTP do fornecedor de email.
+  mail:
+    image: axllent/mailpit:latest
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8025:8025"
+
   backup:
     image: postgres:17
     restart: unless-stopped

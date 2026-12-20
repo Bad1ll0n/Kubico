@@ -90,6 +90,13 @@ class ApiClient {
     await _send('POST', '/api/auth/register', body: {'email': email, 'password': password, 'displayName': displayName}),
   );
 
+  /// Pede um código por email para mudar a palavra-passe. A resposta é a mesma haja ou não conta com este email.
+  Future<void> forgotPassword(String email) => _send('POST', '/api/auth/password/forgot', body: {'email': email});
+
+  /// Troca o código do email por uma palavra-passe nova (termina as sessões abertas em todos os aparelhos).
+  Future<void> resetPassword(String email, String code, String newPassword) =>
+      _send('POST', '/api/auth/password/reset', body: {'email': email, 'code': code, 'newPassword': newPassword});
+
   /// Entra com email e palavra-passe. Com verificação em dois passos, lança [TwoFactorRequired].
   Future<AuthResult> login(String email, String password) async {
     final json =

@@ -138,6 +138,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Email ou palavra-passe incorretos.'), findsOneWidget);
 
+    // Com o "Esqueceste-te da palavra-passe?", o botão pode ficar abaixo do ecrã de teste (800 x 600).
+    await tester.ensureVisible(find.text('Criar uma conta nova'));
     await tester.tap(find.text('Criar uma conta nova'));
     await tester.pumpAndSettle();
     expect(find.widgetWithText(TextFormField, 'Nome'), findsOneWidget);

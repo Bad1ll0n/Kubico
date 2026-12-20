@@ -50,8 +50,10 @@ abstract final class KubicoPalette {
     onPrimaryContainer: Color(0xFFD9E3F0),
     secondary: Color(0xFFF2A48D),
     onSecondary: Color(0xFF4A1A0C),
-    secondaryContainer: Color(0xFF7A3420),
-    onSecondaryContainer: Color(0xFFFBDDD3),
+    // Azul-céu escurecido (não o tijolo de antes): é o que marca o separador aberto, a escolha feita e os botões
+    // secundários, e tem de assentar na noite azulada.
+    secondaryContainer: Color(0xFF33506A),
+    onSecondaryContainer: Color(0xFFD9ECF7),
     tertiary: Color(0xFFE9C46A),
     onTertiary: Color(0xFF3A2A00),
     tertiaryContainer: Color(0xFF574000),

@@ -22,6 +22,7 @@ public class KubicoDbContext(DbContextOptions<KubicoDbContext> options) : DbCont
 {
     public DbSet<User> Users => Set<User>();
     public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
+    public DbSet<PasswordReset> PasswordResets => Set<PasswordReset>();
     public DbSet<Household> Households => Set<Household>();
     public DbSet<Membership> Memberships => Set<Membership>();
     public DbSet<Invite> Invites => Set<Invite>();
@@ -147,6 +148,14 @@ public class KubicoDbContext(DbContextOptions<KubicoDbContext> options) : DbCont
 
             // Os perfis de criança são da casa: apagar a casa apaga-os.
             e.HasOne<Household>().WithMany().HasForeignKey(u => u.ManagedByHouseholdId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<PasswordReset>(e =>
+        {
+            e.Property(r => r.CodeHash).HasMaxLength(64);
+            e.HasIndex(r => new { r.UserId, r.CreatedAt });
+            e.HasIndex(r => r.ExpiresAt);
+            e.HasOne(r => r.User).WithMany().HasForeignKey(r => r.UserId).OnDelete(DeleteBehavior.Cascade);
         });
 
         modelBuilder.Entity<RefreshToken>(e =>

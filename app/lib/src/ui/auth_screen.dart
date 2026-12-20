@@ -7,6 +7,7 @@ import '../session/child_device.dart';
 import '../session/session_controller.dart';
 import 'child_sign_in_screen.dart';
 import 'design/brand.dart';
+import 'forgot_password_screen.dart';
 import 'theme.dart';
 
 class AuthScreen extends StatefulWidget {
@@ -50,6 +51,17 @@ class _AuthScreenState extends State<AuthScreen> {
     _password.dispose();
     _code.dispose();
     super.dispose();
+  }
+
+  Future<void> _forgot() async {
+    final email = await Navigator.of(context)
+        .push<String>(MaterialPageRoute(builder: (_) => ForgotPasswordScreen(email: _email.text.trim())));
+    if (email != null && mounted) {
+      setState(() {
+        _email.text = email;
+        _password.clear();
+      });
+    }
   }
 
   Future<void> _submitCode() async {
@@ -207,7 +219,15 @@ class _AuthScreenState extends State<AuthScreen> {
                             ? 'Usa pelo menos 8 caracteres.'.tr
                             : (v == null || v.isEmpty ? 'Indica a palavra-passe.'.tr : null),
                       ),
-                      const SizedBox(height: 24),
+                      if (!_isRegister)
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: TextButton(
+                            onPressed: _busy ? null : _forgot,
+                            child: Text('Esqueceste-te da palavra-passe?'.tr),
+                          ),
+                        ),
+                      SizedBox(height: _isRegister ? 24 : 8),
                       FilledButton(
                         onPressed: _busy ? null : _submit,
                         child: Padding(

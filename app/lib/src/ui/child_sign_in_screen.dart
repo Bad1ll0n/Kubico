@@ -207,6 +207,20 @@ class _ChildSignInScreenState extends State<ChildSignInScreen> {
                     }),
                     child: Text('Não sou eu'.tr),
                   ),
+                  TextButton(
+                    onPressed: () => showDialog<void>(
+                      context: context,
+                      builder: (context) => AlertDialog(
+                        title: Text('Esqueceste-te do PIN?'.tr),
+                        content: Text(
+                          'Pede a um adulto da casa: em «A casa», nos membros, toca no teu nome e escolhe «Mudar PIN».'
+                              .tr,
+                        ),
+                        actions: [TextButton(onPressed: () => Navigator.of(context).pop(), child: Text('Percebi'.tr))],
+                      ),
+                    ),
+                    child: Text('Esqueci-me do PIN'.tr),
+                  ),
                 ],
               ],
             ),

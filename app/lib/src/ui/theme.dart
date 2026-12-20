@@ -13,7 +13,7 @@ ThemeData buildTheme(Brightness brightness) {
   final scheme = brightness == Brightness.dark ? KubicoPalette.dark : KubicoPalette.light;
   final colors = brightness == Brightness.dark ? KubicoColors.dark : KubicoColors.light;
   final text = _textTheme(scheme);
-  final fieldShape = OutlineInputBorder(
+  final fieldShape = FieldBorder(
     borderRadius: BorderRadius.circular(KubicoRadius.field),
     borderSide: BorderSide(color: scheme.outline),
   );
@@ -189,4 +189,22 @@ String errorText(Object error) {
   if (error is ApiException || error is TwoFactorRequired) return error.toString();
   debugPrint('Kubico: erro inesperado ($error)');
   return 'Ocorreu um erro inesperado. Tenta outra vez.'.tr;
+}
+
+/// A borda das caixas de texto e de escolha: um retângulo arredondado preenchido, com a etiqueta sempre dentro da
+/// caixa. Com a `OutlineInputBorder` normal, a etiqueta subia para cima da linha do contorno e parecia desalinhada da
+/// caixa (sobretudo nas caixas preenchidas e nas que têm ícone à esquerda).
+class FieldBorder extends OutlineInputBorder {
+  const FieldBorder({super.borderSide, super.borderRadius});
+
+  /// Para o `InputDecorator`, não é um contorno: a etiqueta fica dentro e a linha não leva intervalo.
+  @override
+  bool get isOutline => false;
+
+  @override
+  FieldBorder copyWith({BorderSide? borderSide, BorderRadius? borderRadius, double? gapPadding}) =>
+      FieldBorder(borderSide: borderSide ?? this.borderSide, borderRadius: borderRadius ?? this.borderRadius);
+
+  @override
+  FieldBorder scale(double t) => FieldBorder(borderSide: borderSide.scale(t), borderRadius: borderRadius * t);
 }

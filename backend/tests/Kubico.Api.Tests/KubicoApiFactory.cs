@@ -77,6 +77,9 @@ public sealed class KubicoApiFactory : WebApplicationFactory<Program>
 
         // Quem lê as mensagens enviadas da ajuda (ver FeedbackTests).
         builder.UseSetting("Support:AdminEmails:0", SupportEmail);
+
+        // Os emails ficam no FakeEmailSender (Emails); sem Email:Smtp:Host, a recuperação diria que não está disponível.
+        builder.UseSetting("Email:Smtp:Host", "smtp.test");
         builder.ConfigureTestServices(services =>
         {
             services.AddSingleton<TimeProvider>(Clock);
@@ -98,8 +101,12 @@ public sealed class KubicoApiFactory : WebApplicationFactory<Program>
             services.AddSingleton<Kubico.Api.Shopping.IProductCatalog>(Products);
             services.AddSingleton<Kubico.Api.Assistant.IAssistant>(Assistant);
             services.AddSingleton<Kubico.Api.Home.IHomeAssistantClient>(HomeAssistant);
+            services.AddSingleton<Kubico.Api.Common.IEmailSender>(Emails);
         });
     }
+
+    /// <summary>Os emails enviados (não saem).</summary>
+    public FakeEmailSender Emails { get; } = new();
 
     /// <summary>A base pública de produtos dos testes (não vai à internet).</summary>
     public FakeProductCatalog Products { get; } = new();

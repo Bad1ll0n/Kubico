@@ -212,6 +212,17 @@ public static partial class Texts
         ["Um perfil de criança é apagado por um adulto da casa."] = "A child profile is deleted by an adult in the household.",
         ["Este email já está registado."] = "This email is already registered.",
         ["Email ou palavra-passe incorretos."] = "Incorrect email or password.",
+        [Auth.PasswordRecoveryEndpoints.WrongCode] = "The code isn't valid or has expired. Ask for a new one.",
+        [Auth.PasswordRecoveryEndpoints.Unavailable] =
+            "Email recovery isn't set up on this server yet. Talk to whoever runs Kubico.",
+        ["Recuperar a palavra-passe do Kubico"] = "Recover your Kubico password",
+        ["A tua palavra-passe do Kubico mudou"] = "Your Kubico password has changed",
+        [Auth.PasswordRecoveryEndpoints.CodeEmail] =
+            "Hi {0}!\n\nYour code to choose a new Kubico password is:\n\n{1}\n\n" +
+            "It works once, for {2} minutes. If you didn't ask for it, ignore this email: your password stays the same.\n\nKubico",
+        [Auth.PasswordRecoveryEndpoints.ChangedEmail] =
+            "Hi {0}!\n\nYour Kubico account password has just changed, and we signed you out on every device.\n\n" +
+            "If it wasn't you, ask for a new code right away under \"Forgot your password?\" and choose another.\n\nKubico",
         ["Passou demasiado tempo. Entra outra vez."] = "Too much time has passed. Sign in again.",
         ["Demasiados códigos errados. Tenta outra vez daqui a 15 minutos."] = "Too many wrong codes. Try again in 15 minutes.",
         ["A sessão terminou. Entra novamente."] = "Your session has ended. Sign in again.",

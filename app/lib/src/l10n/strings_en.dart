@@ -1223,4 +1223,30 @@ const englishTexts = <String, String>{
   'em atraso': 'overdue',
   'tarefa: {0}': 'chore: {0}',
   'Mais {0}': '{0} more',
+  'Esqueceste-te da palavra-passe?': 'Forgot your password?',
+  'Esqueceste-te do PIN?': 'Forgot your PIN?',
+  'Pede a um adulto da casa: em «A casa», nos membros, toca no teu nome e escolhe «Mudar PIN».':
+      'Ask an adult in your home: in «Home», under members, they tap your name and choose «Change PIN».',
+  'Esqueci-me do PIN': 'I forgot my PIN',
+  'Palavra-passe mudada. Já podes entrar.': 'Password changed. You can sign in now.',
+  'Recuperar o acesso': 'Get back in',
+  'Se houver uma conta com este email, enviámos-lhe um código de 8 algarismos. Vê também no spam.':
+      'If there\'s an account with this email, we\'ve sent it an 8-digit code. Check your spam folder too.',
+  'Escreve o email da tua conta e enviamos-te um código para escolheres uma palavra-passe nova.':
+      'Enter your account\'s email and we\'ll send you a code to choose a new password.',
+  'Código do email': 'Code from the email',
+  'O código tem 8 algarismos.': 'The code has 8 digits.',
+  'Palavra-passe nova': 'New password',
+  'Repete a palavra-passe nova': 'Repeat the new password',
+  'Enviar código': 'Send code',
+  'Não chegou? Enviar outro código': 'Didn\'t get it? Send another code',
+  'Outros acessos': 'Other ways in',
+  'Uma criança esqueceu-se do PIN': 'A child forgot their PIN',
+  'Um adulto da casa muda-o: em «A casa», nos membros, toca no nome da criança e escolhe «Mudar PIN».':
+      'An adult in the home changes it: in «Home», under members, tap the child\'s name and choose «Change PIN».',
+  'Não tens a app de autenticação': 'You don\'t have your authenticator app',
+  'Depois da palavra-passe, escolhe «Perdi o telemóvel: usar um código de recuperação» e escreve um dos códigos que guardaste ao ligar a verificação em dois passos.': 'After your password, choose «I lost my phone: use a recovery code» and enter one of the codes you saved when you turned on two-step verification.',
+  'Uma criança não sabe o código da família': 'A child doesn\'t know the family code',
+  'Um adulto vê-o em «A casa», nos membros, e pode mostrar o QR para a criança ler.':
+      'An adult finds it in «Home», under members, and can show the QR code for the child to scan.',
 };
