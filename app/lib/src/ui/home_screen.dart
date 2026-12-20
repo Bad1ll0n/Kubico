@@ -24,6 +24,7 @@ import 'devices_screen.dart' deferred as devices;
 import 'help_screen.dart' deferred as help;
 import 'household_screen.dart' deferred as members;
 import 'kitchen_panel.dart' deferred as kitchen;
+import 'settings_screen.dart' deferred as settings;
 import 'money_view.dart';
 import 'first_steps.dart';
 import 'home_area_screen.dart' deferred as homearea;
@@ -238,20 +239,29 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   /// A minha conta. Se for apagada, arruma o que a app guardou desta sessão (como ao terminar sessão).
-  Future<void> _openAccount() {
+  /// Arruma o que a app tem guardado quando a conta é apagada.
+  Future<void> Function() _clearOnAccountDeleted() {
     final realtime = context.read<HouseholdRealtime>();
     final shopping = context.read<ShoppingRepository>();
     final notifications = context.read<NotificationCenter>();
+    return () async {
+      await realtime.disconnect();
+      await shopping.clear();
+      notifications.clear();
+    };
+  }
+
+  Future<void> _openAccount() {
+    final onDeleted = _clearOnAccountDeleted();
+    return pushDeferred<void>(context, account.loadLibrary, () => account.AccountScreen(onDeleted: onDeleted));
+  }
+
+  Future<void> _openSettings(String householdId) {
+    final onDeleted = _clearOnAccountDeleted();
     return pushDeferred<void>(
       context,
-      account.loadLibrary,
-      () => account.AccountScreen(
-        onDeleted: () async {
-          await realtime.disconnect();
-          await shopping.clear();
-          notifications.clear();
-        },
-      ),
+      settings.loadLibrary,
+      () => settings.SettingsScreen(householdId: householdId, onAccountDeleted: onDeleted),
     );
   }
 
@@ -406,6 +416,7 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
       itemBuilder: (_) => [
         PopupMenuItem(enabled: false, child: Text(user?.email ?? user?.displayName ?? '')),
+        _menuItem(Icons.settings_rounded, 'Definições'.tr, () => _openSettings(household.id)),
         _menuItem(Icons.person_rounded, 'A minha conta'.tr, _openAccount),
         if (!child)
           _menuItem(

@@ -25,6 +25,7 @@ import 'src/shopping/shopping_repository.dart';
 import 'src/storage/key_value_store.dart';
 import 'src/ui/app.dart';
 import 'src/ui/first_steps.dart';
+import 'src/ui/design/app_theme.dart';
 import 'src/ui/design/reading_mode.dart';
 import 'src/ui/payment_amounts.dart';
 
@@ -34,6 +35,7 @@ Future<void> main() async {
   final preferences = PreferencesStore();
   await AppLanguage.restore(preferences);
   await ReadingMode.restore(preferences);
+  await AppThemeChoice.restore(preferences);
   await ChildDevice.restore(preferences);
   await ShoppingOrder.restore(preferences);
   await Tips.restore(preferences);

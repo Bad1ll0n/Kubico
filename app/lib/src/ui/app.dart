@@ -5,6 +5,7 @@ import '../l10n/flutter_localizations_pt_en.dart';
 import '../l10n/strings.dart';
 import '../session/session_controller.dart';
 import 'auth_screen.dart';
+import 'design/app_theme.dart';
 import 'design/reading_mode.dart';
 import 'home_screen.dart';
 import 'onboarding_screen.dart';
@@ -20,14 +21,16 @@ class KubicoApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     // Mudar de língua desenha a app toda outra vez, a começar no ecrã inicial (os textos traduzem-se ao desenhar).
-    return ValueListenableBuilder<String>(
-      valueListenable: AppLanguage.current,
-      builder: (context, language, _) => MaterialApp(
-        key: ValueKey(language),
+    // O tema escolhido muda as cores sem recriar a app.
+    return ListenableBuilder(
+      listenable: Listenable.merge([AppLanguage.current, AppThemeChoice.current]),
+      builder: (context, _) => MaterialApp(
+        key: ValueKey(AppLanguage.code),
         title: 'Kubico',
         debugShowCheckedModeBanner: false,
         theme: buildTheme(Brightness.light),
         darkTheme: buildTheme(Brightness.dark),
+        themeMode: AppThemeChoice.current.value.mode,
         locale: AppLanguage.locale,
         supportedLocales: const [kubicoLocale, Locale('en', 'GB')],
         // Só pt e en (o Material traz ~80 línguas): menos ~300 KB no main.dart.js da web (P8).

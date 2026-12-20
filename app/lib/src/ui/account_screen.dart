@@ -135,10 +135,6 @@ class _AccountScreenState extends State<AccountScreen> {
           ),
           const SizedBox(height: 12),
           const AvatarCard(),
-          const SizedBox(height: 12),
-          const LanguageCard(),
-          const SizedBox(height: 12),
-          const ReadingModeCard(),
           if (!child) ...[
             const SizedBox(height: 12),
             const ChangePasswordCard(),
