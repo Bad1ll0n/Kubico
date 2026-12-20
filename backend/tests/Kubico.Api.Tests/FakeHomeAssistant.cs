@@ -14,10 +14,10 @@ public sealed class FakeHomeAssistant : IHomeAssistantClient
         _states[entityId] = new HomeAssistantEntity(entityId, state, name);
 
     public Task CheckAsync(Uri baseUrl, string token, CancellationToken ct) =>
-        token == Token ? Task.CompletedTask : throw new HomeAssistantException("O Home Assistant não aceitou o token.", unauthorized: true);
+        token == Token ? Task.CompletedTask : throw new HomeAssistantException();
 
     public Task<IReadOnlyList<HomeAssistantEntity>> StatesAsync(Uri baseUrl, string token, CancellationToken ct) =>
         token == Token
             ? Task.FromResult<IReadOnlyList<HomeAssistantEntity>>([.. _states.Values])
-            : throw new HomeAssistantException("O Home Assistant não aceitou o token.", unauthorized: true);
+            : throw new HomeAssistantException();
 }

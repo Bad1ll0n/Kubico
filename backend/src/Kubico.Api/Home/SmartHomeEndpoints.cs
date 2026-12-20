@@ -74,6 +74,7 @@ public static class SmartHomeEndpoints
         KubicoDbContext db,
         HouseholdAccess access,
         IHomeAssistantClient homeAssistant,
+        HomeAssistantNetwork network,
         IDataProtectionProvider protection,
         ActivityLog activity,
         TimeProvider clock,
@@ -87,7 +88,7 @@ public static class SmartHomeEndpoints
             return error;
         }
 
-        var (url, invalid) = await HomeAssistantUrls.ValidateAsync(request.BaseUrl, ct);
+        var (url, invalid) = await HomeAssistantUrls.ValidateAsync(request.BaseUrl, network.AllowPrivateNetworks, ct);
         if (url is null)
         {
             return Invalid("baseUrl", invalid!);
@@ -100,7 +101,7 @@ public static class SmartHomeEndpoints
         }
         catch (HomeAssistantException e)
         {
-            return Invalid(e.Unauthorized ? "token" : "baseUrl", e.Message);
+            return Invalid("baseUrl", e.Message);
         }
 
         var now = clock.GetUtcNow();
@@ -421,7 +422,7 @@ public class SmartHomeService(
         try
         {
             var token = SmartHomeEndpoints.Unprotect(protection, connection.ProtectedToken)
-                ?? throw new HomeAssistantException("O token do Home Assistant tem de voltar a ser escrito.", unauthorized: true);
+                ?? throw new HomeAssistantException("O token do Home Assistant tem de voltar a ser escrito.");
             states = await homeAssistant.StatesAsync(new Uri(connection.BaseUrl), token, ct);
             connection.LastError = null;
         }
@@ -503,21 +504,29 @@ public class SmartHomeService(
     }
 }
 
-public class SmartHomeWorker(IServiceScopeFactory scopes, ILogger<SmartHomeWorker> logger) : BackgroundService
+/// <summary>
+/// Lê as casas ligadas a cada minuto. Um Home Assistant em baixo numa casa não conta como paragem (é normal); só uma
+/// falha da volta inteira.
+/// </summary>
+public class SmartHomeWorker(IServiceScopeFactory scopes, WorkerHealth health, ILogger<SmartHomeWorker> logger) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        using var timer = new PeriodicTimer(TimeSpan.FromMinutes(1));
+        var every = TimeSpan.FromMinutes(1);
+        health.Expect(WorkerHealth.SmartHome, every);
+        using var timer = new PeriodicTimer(every);
         while (await timer.WaitForNextTickAsync(stoppingToken))
         {
             try
             {
                 await using var scope = scopes.CreateAsyncScope();
                 await scope.ServiceProvider.GetRequiredService<SmartHomeService>().RunAsync(stoppingToken);
+                health.Succeeded(WorkerHealth.SmartHome);
             }
             catch (Exception e) when (e is not OperationCanceledException)
             {
                 logger.LogError(e, "Falha na casa inteligente; volta a tentar daqui a um minuto.");
+                health.Failed(WorkerHealth.SmartHome);
             }
         }
     }

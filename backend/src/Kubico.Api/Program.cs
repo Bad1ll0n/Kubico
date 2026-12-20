@@ -117,12 +117,16 @@ if (builder.Configuration.GetValue("CalendarSync:Enabled", true))
 builder.Services.AddSingleton<IPasswordHasher<User>, PasswordHasher<User>>();
 
 // A casa inteligente (F4-16c): o Home Assistant de cada casa, a cada minuto (SmartHomeService).
+// A rede privada só num servidor em casa (A19): num alojamento seria a rede do próprio servidor.
+var homeAssistantNetwork = new HomeAssistantNetwork(builder.Configuration.GetValue(
+    "SmartHome:AllowPrivateNetworks", builder.Environment.IsDevelopment() || builder.Environment.IsEnvironment("Testing")));
+builder.Services.AddSingleton(homeAssistantNetwork);
 builder.Services.AddHttpClient<IHomeAssistantClient, HomeAssistantClient>(http =>
     {
         http.Timeout = TimeSpan.FromSeconds(10);
         http.MaxResponseContentBufferSize = 8 * 1024 * 1024;
     })
-    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+    .ConfigurePrimaryHttpMessageHandler(homeAssistantNetwork.Handler);
 builder.Services.AddScoped<SmartHomeService>();
 if (builder.Configuration.GetValue("SmartHome:Enabled", true))
 {
@@ -194,7 +198,10 @@ builder.Services.AddExceptionHandler<ApiExceptionHandler>();
 builder.Services.AddProblemDetails(o => o.CustomizeProblemDetails = context =>
     Texts.Localize(context.ProblemDetails, Texts.LanguageOf(context.HttpContext)));
 builder.Services.AddOpenApi();
-builder.Services.AddHealthChecks().AddDbContextCheck<KubicoDbContext>(tags: ["ready"]);
+builder.Services.AddSingleton<WorkerHealth>();
+builder.Services.AddHealthChecks()
+    .AddDbContextCheck<KubicoDbContext>(tags: ["ready"])
+    .AddCheck<WorkerHealthCheck>("workers", tags: ["workers"]);
 
 // Origens da app web. "http://localhost:*" aceita qualquer porta desse endereço (desenvolvimento: o Flutter web corre
 // numa porta aleatória); "*" só é aceite em Development (ver ProductionChecks).
@@ -279,6 +286,12 @@ if (app.Environment.IsDevelopment())
 app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false });
 app.MapHealthChecks("/health/ready", new HealthCheckOptions { Predicate = c => c.Tags.Contains("ready") });
 app.MapHealthChecks("/health", new HealthCheckOptions { Predicate = c => c.Tags.Contains("ready") });
+// Os trabalhos de fundo (lembretes, avisos…): 503 quando um parou. Para um serviço de fora vigiar e avisar.
+app.MapHealthChecks("/health/workers", new HealthCheckOptions
+{
+    Predicate = c => c.Tags.Contains("workers"),
+    ResponseWriter = WorkerHealthCheck.WriteAsync,
+});
 
 var api = app.MapGroup("/api");
 api.MapAuthEndpoints();

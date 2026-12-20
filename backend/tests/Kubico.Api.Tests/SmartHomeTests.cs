@@ -15,22 +15,73 @@ public class SmartHomeTests(KubicoApiFactory factory) : IClassFixture<KubicoApiF
     private const string Url = "http://192.168.1.50:8123";
 
     [Theory]
-    [InlineData("http://127.0.0.1:8123", false)]
-    [InlineData("http://169.254.169.254/latest", false)]
-    [InlineData("http://[::1]:8123", false)]
-    [InlineData("ftp://192.168.1.50", false)]
-    [InlineData("http://user:pass@192.168.1.50", false)]
-    [InlineData("http://192.168.1.50:8123", true)]
-    [InlineData("https://10.0.0.7", true)]
-    public async Task Only_http_addresses_outside_the_server_itself_are_accepted(string url, bool accepted)
+    [InlineData("http://127.0.0.1:8123", false, false)]
+    [InlineData("http://localhost:8123", false, false)]
+    [InlineData("http://169.254.169.254/latest", false, false)]
+    [InlineData("http://[::1]:8123", false, false)]
+    [InlineData("http://[::ffff:127.0.0.1]:8123", false, false)]
+    [InlineData("http://[64:ff9b::a9fe:a9fe]", false, false)]
+    [InlineData("http://[2002:7f00:1::]", false, false)]
+    [InlineData("http://[fd00:ec2::254]", false, false)]
+    [InlineData("http://168.63.129.16", false, false)]
+    [InlineData("http://100.100.100.200", false, false)]
+    [InlineData("http://0.0.0.0:8123", false, false)]
+    [InlineData("ftp://192.168.1.50", false, false)]
+    [InlineData("http://user:pass@192.168.1.50", false, false)]
+    [InlineData("http://192.168.1.50:8123", true, false)]
+    [InlineData("https://10.0.0.7", true, false)]
+    [InlineData("http://172.20.0.3:8123", true, false)]
+    [InlineData("http://100.64.1.2", true, false)]
+    [InlineData("http://[fd12:3456::1]:8123", true, false)]
+    [InlineData("https://93.184.216.34", true, true)]
+    public async Task Only_http_addresses_outside_the_server_itself_are_accepted(string url, bool atHome, bool hosted)
     {
-        var (normalized, error) = await HomeAssistantUrls.ValidateAsync(url, default);
-
-        Assert.Equal(accepted, normalized is not null);
-        Assert.Equal(accepted, error is null);
-        if (accepted)
+        foreach (var (allowPrivate, accepted) in new[] { (true, atHome), (false, hosted) })
         {
-            Assert.EndsWith("/", normalized!.AbsolutePath);
+            var (normalized, error) = await HomeAssistantUrls.ValidateAsync(url, allowPrivate, default);
+
+            Assert.Equal(accepted, normalized is not null);
+            Assert.Equal(accepted, error is null);
+            if (accepted)
+            {
+                Assert.EndsWith("/", normalized!.AbsolutePath);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task Each_request_checks_the_address_again_and_a_closed_door_looks_like_any_other_problem()
+    {
+        // Um servidor a ouvir no próprio computador: um nome que passasse a apontar para cá depois de a casa o ligar.
+        var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        listener.Start();
+        try
+        {
+            var port = ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
+            var accepted = listener.AcceptTcpClientAsync();
+            foreach (var allowPrivate in new[] { false, true })
+            {
+                using var http = new HttpClient(new HomeAssistantNetwork(allowPrivate).Handler()) { Timeout = TimeSpan.FromSeconds(5) };
+                var client = new HomeAssistantClient(http);
+                foreach (var host in new[] { "localhost", "127.0.0.1", "[::ffff:127.0.0.1]" })
+                {
+                    var error = await Assert.ThrowsAsync<HomeAssistantException>(
+                        () => client.StatesAsync(new Uri($"http://{host}:{port}/"), "t", default));
+                    Assert.Equal(HomeAssistantException.Unreachable, error.Message);
+                }
+            }
+
+            Assert.False(accepted.IsCompleted, "nunca chegou a ligar");
+
+            // Sem nada à escuta, numa porta fechada da rede de casa, a mensagem é a mesma.
+            using var home = new HttpClient(new HomeAssistantNetwork(true).Handler()) { Timeout = TimeSpan.FromSeconds(2) };
+            var closed = await Assert.ThrowsAsync<HomeAssistantException>(
+                () => new HomeAssistantClient(home).StatesAsync(new Uri("http://192.0.2.1:1/"), "t", default));
+            Assert.Equal(HomeAssistantException.Unreachable, closed.Message);
+        }
+        finally
+        {
+            listener.Stop();
         }
     }
 

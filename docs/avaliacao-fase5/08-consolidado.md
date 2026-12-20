@@ -133,6 +133,8 @@ Hoje · Calendário · Tarefas (com Recompensas) · Compras (com Refeições) ·
 | **5G. Completar o calendário** | Lembretes por pessoa, crianças criam os seus eventos, pagamentos e tarefas na agenda, tempo livre comum | M | 5E, 5F |
 | **5H. Antes de alojar** | A19, cópias fora do servidor, alertas quando algo pára, testes ponta a ponta | M | D3 |
 
+**5H (parcial):** feitos o A19 (cada ligação ao Home Assistant confirma o endereço no momento; rede local só com `SmartHome:AllowPrivateNetworks`), os alertas (`/health/workers` dá 503 quando um trabalho de fundo pára, com `LogCritical`) e os testes ponta a ponta (job "Ponta a ponta" no CI com PostgreSQL e a app web aberta num Chromium). Falta: as cópias fora do servidor e o vigilante de fora que avisa o dono, que esperam o alojamento (D3).
+
 **Regra dos pagamentos**: não entram antes de 5B. Sem avisos que recuperam atrasos, o Kubico falharia a conta que prometeu lembrar.
 
 **Limite de tamanho da web**: restam cerca de 24 KB até ao limite do CI (1 400 000 bytes), e o WebAssembly não se divide como o JavaScript. Os ecrãs novos vão passá-lo. Proposta: cortar primeiro o que for possível (fontes, bibliotecas) e subir o limite com o número medido.

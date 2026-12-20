@@ -102,11 +102,14 @@ public class MaintenanceService(KubicoDbContext db, TimeProvider clock)
 }
 
 /// <summary>Corre o <see cref="MaintenanceService"/> ao arrancar e depois uma vez por dia (desligável com Maintenance:Enabled).</summary>
-public class MaintenanceWorker(IServiceScopeFactory scopes, ILogger<MaintenanceWorker> logger) : BackgroundService
+public class MaintenanceWorker(IServiceScopeFactory scopes, WorkerHealth health, ILogger<MaintenanceWorker> logger)
+    : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        using var timer = new PeriodicTimer(TimeSpan.FromHours(24));
+        var every = TimeSpan.FromHours(24);
+        health.Expect(WorkerHealth.Maintenance, every);
+        using var timer = new PeriodicTimer(every);
         do
         {
             try
@@ -114,10 +117,12 @@ public class MaintenanceWorker(IServiceScopeFactory scopes, ILogger<MaintenanceW
                 await using var scope = scopes.CreateAsyncScope();
                 var report = await scope.ServiceProvider.GetRequiredService<MaintenanceService>().RunAsync(stoppingToken);
                 logger.LogInformation("Limpeza diária: {Report}", report);
+                health.Succeeded(WorkerHealth.Maintenance);
             }
             catch (Exception e) when (e is not OperationCanceledException)
             {
                 logger.LogError(e, "Falha na limpeza diária; volta a tentar amanhã.");
+                health.Failed(WorkerHealth.Maintenance);
             }
         }
         while (await timer.WaitForNextTickAsync(stoppingToken));

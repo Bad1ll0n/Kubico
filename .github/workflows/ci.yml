@@ -93,3 +93,62 @@ jobs:
           echo "main.dart.js: $js bytes comprimidos; main.dart.wasm: $wasm"
           test "$js" -le 1250000
           test "$wasm" -le 1450000
+      # A app compilada num Chromium a sério: arranca, sem violações da CSP nem pedidos a outros domínios (QO-06).
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: A app web arranca num navegador
+        run: |
+          npm install --prefix "$RUNNER_TEMP/pw" --no-audit --no-fund playwright@1.66.1
+          npx --prefix "$RUNNER_TEMP/pw" playwright install --with-deps chromium
+          NODE_PATH="$RUNNER_TEMP/pw/node_modules" node tool/web_smoke.cjs build/web
+
+  # Ponta a ponta: a API a correr com PostgreSQL e os percursos que contam (entrar, compras a dois, tarefa, evento,
+  # pagar uma conta), com duas pessoas e o tempo real, pelo ApiClient da app (test/live_api_test.dart).
+  e2e:
+    name: Ponta a ponta
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: kubico
+          POSTGRES_PASSWORD: kubico-ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U kubico"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.47.8
+          cache: true
+      - name: Arrancar a API
+        working-directory: backend
+        env:
+          ASPNETCORE_ENVIRONMENT: Development
+          ASPNETCORE_URLS: http://localhost:5281
+          Database__MigrateOnStartup: "true"
+          ConnectionStrings__Kubico: Host=localhost;Port=5432;Database=kubico;Username=kubico;Password=kubico-ci
+        run: |
+          dotnet build src/Kubico.Api -c Release
+          nohup dotnet run --project src/Kubico.Api -c Release --no-build --no-launch-profile > "$RUNNER_TEMP/api.log" 2>&1 &
+          for i in $(seq 1 60); do curl -fs http://localhost:5281/health/ready && exit 0; sleep 2; done
+          cat "$RUNNER_TEMP/api.log"; exit 1
+      - run: flutter pub get
+        working-directory: app
+      - run: flutter test test/live_api_test.dart
+        working-directory: app
+        env:
+          KUBICO_API_URL: http://localhost:5281
+      - name: Registo da API (se falhar)
+        if: failure()
+        run: cat "$RUNNER_TEMP/api.log"

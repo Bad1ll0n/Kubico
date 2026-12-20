@@ -40,6 +40,9 @@ public class ReminderService(
 
     private bool _catchUp;
 
+    /// <summary>Quantos lembretes falharam nesta volta (os outros seguem; para o <see cref="Common.WorkerHealth"/>).</summary>
+    public int Failures { get; private set; }
+
     /// <summary>Nos eventos de dia inteiro, os lembretes contam a partir desta hora do primeiro dia.</summary>
     public static readonly TimeOnly AllDayBase = new(9, 0);
 
@@ -77,6 +80,7 @@ public class ReminderService(
             catch (Exception e) when (!ct.IsCancellationRequested)
             {
                 logger.LogError(e, "Um lembrete falhou; os outros seguem e este volta a tentar-se.");
+                Failures++;
                 // O que ficou por gravar não pode fazer falhar os seguintes.
                 db.ChangeTracker.Clear();
             }
@@ -786,32 +790,52 @@ public class ReminderService(
 /// e ao arrancar e de 15 em 15 minutos recupera o que ficou para trás. Os artigos recorrentes das compras correm à parte:
 /// uma falha nos lembretes não os para.
 /// </summary>
-public class ReminderWorker(IServiceScopeFactory scopes, ILogger<ReminderWorker> logger) : BackgroundService
+public class ReminderWorker(IServiceScopeFactory scopes, Common.WorkerHealth health, ILogger<ReminderWorker> logger)
+    : BackgroundService
 {
     private const int CatchUpEvery = 15;
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        using var timer = new PeriodicTimer(TimeSpan.FromMinutes(1));
+        var every = TimeSpan.FromMinutes(1);
+        health.Expect(Common.WorkerHealth.Reminders, every);
+        using var timer = new PeriodicTimer(every);
         for (var turn = 0; await timer.WaitForNextTickAsync(stoppingToken); turn++)
         {
             var catchUp = turn % CatchUpEvery == 0;
-            await RunAsync<ReminderService>(s => s.RunAsync(stoppingToken, catchUp), stoppingToken);
-            await RunAsync<Shopping.RecurringItemsService>(s => s.RunAsync(stoppingToken), stoppingToken);
+            var reminders = await RunAsync<ReminderService>(async s =>
+            {
+                await s.RunAsync(stoppingToken, catchUp);
+                return s.Failures == 0;
+            }, stoppingToken);
+            var recurring = await RunAsync<Shopping.RecurringItemsService>(async s =>
+            {
+                await s.RunAsync(stoppingToken);
+                return true;
+            }, stoppingToken);
+            if (reminders && recurring)
+            {
+                health.Succeeded(Common.WorkerHealth.Reminders);
+            }
+            else
+            {
+                health.Failed(Common.WorkerHealth.Reminders);
+            }
         }
     }
 
-    private async Task RunAsync<T>(Func<T, Task> run, CancellationToken stoppingToken)
+    private async Task<bool> RunAsync<T>(Func<T, Task<bool>> run, CancellationToken stoppingToken)
         where T : notnull
     {
         try
         {
             await using var scope = scopes.CreateAsyncScope();
-            await run(scope.ServiceProvider.GetRequiredService<T>());
+            return await run(scope.ServiceProvider.GetRequiredService<T>());
         }
         catch (Exception e) when (!stoppingToken.IsCancellationRequested)
         {
             logger.LogError(e, "Falha em {Service}; volta a tentar daqui a um minuto.", typeof(T).Name);
+            return false;
         }
     }
 }

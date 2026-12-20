@@ -733,11 +733,9 @@ public static partial class Texts
         ["limpou {0} artigos comprados da lista «{1}»"] = "cleared {0} bought items from the list “{1}”",
 
         // Casa inteligente
-        ["Este endereço não parece ser um Home Assistant."] = "This address doesn't look like a Home Assistant.",
-        ["O Home Assistant respondeu algo que não se percebe."] = "Home Assistant sent a reply that can't be understood.",
-        ["Não foi possível chegar ao Home Assistant nesse endereço."] = "Couldn't reach Home Assistant at that address.",
-        ["O Home Assistant não aceitou o token."] = "Home Assistant didn't accept the token.",
-        ["O Home Assistant respondeu com um erro."] = "Home Assistant replied with an error.",
+        [Home.HomeAssistantException.Unreachable] = "Couldn't connect to Home Assistant. Check the address and the token.",
+        ["Este servidor não liga a endereços da rede local. Usa o endereço público do Home Assistant (por exemplo o do Nabu Casa)."] =
+            "This server doesn't connect to local network addresses. Use Home Assistant's public address (for example the Nabu Casa one).",
         ["Escreve o endereço completo do Home Assistant (por exemplo http://192.168.1.50:8123)."] =
             "Write the full Home Assistant address (for example http://192.168.1.50:8123).",
         ["Não encontrei esse endereço."] = "Couldn't find that address.",

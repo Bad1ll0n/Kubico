@@ -194,21 +194,26 @@ public class NotificationDispatcher(
 }
 
 /// <summary>Corre o <see cref="NotificationDispatcher"/> a cada minuto (desligável com Notifications:DispatchEnabled).</summary>
-public class NotificationWorker(IServiceScopeFactory scopes, ILogger<NotificationWorker> logger) : BackgroundService
+public class NotificationWorker(IServiceScopeFactory scopes, Common.WorkerHealth health, ILogger<NotificationWorker> logger)
+    : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        using var timer = new PeriodicTimer(TimeSpan.FromMinutes(1));
+        var every = TimeSpan.FromMinutes(1);
+        health.Expect(Common.WorkerHealth.Notifications, every);
+        using var timer = new PeriodicTimer(every);
         do
         {
             try
             {
                 await using var scope = scopes.CreateAsyncScope();
                 await scope.ServiceProvider.GetRequiredService<NotificationDispatcher>().DispatchAsync(stoppingToken);
+                health.Succeeded(Common.WorkerHealth.Notifications);
             }
             catch (Exception e) when (e is not OperationCanceledException)
             {
                 logger.LogError(e, "Falha ao enviar os avisos; volta a tentar daqui a um minuto.");
+                health.Failed(Common.WorkerHealth.Notifications);
             }
         }
         while (await timer.WaitForNextTickAsync(stoppingToken));

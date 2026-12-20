@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Threading.Channels;
+using Kubico.Api.Common;
 using Kubico.Domain.Calendar;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Options;
@@ -174,6 +175,7 @@ public class CalendarSyncWorker(
     CalendarSyncTrigger trigger,
     IOptions<CalendarSyncOptions> options,
     TimeProvider clock,
+    WorkerHealth health,
     ILogger<CalendarSyncWorker> logger) : BackgroundService
 {
     private static readonly TimeSpan Debounce = TimeSpan.FromSeconds(3);
@@ -186,7 +188,9 @@ public class CalendarSyncWorker(
 
     private async Task FullSyncLoopAsync(CancellationToken ct)
     {
-        using var timer = new PeriodicTimer(TimeSpan.FromMinutes(Math.Max(1, options.Value.IntervalMinutes)), clock);
+        var every = TimeSpan.FromMinutes(Math.Max(1, options.Value.IntervalMinutes));
+        health.Expect(WorkerHealth.CalendarSync, every);
+        using var timer = new PeriodicTimer(every, clock);
         do
         {
             try
@@ -212,10 +216,12 @@ public class CalendarSyncWorker(
                             logger.LogError(e, "Falha a sincronizar a ligação {Connection}; volta a tentar mais tarde.", id);
                         }
                     });
+                health.Succeeded(WorkerHealth.CalendarSync);
             }
             catch (Exception e) when (e is not OperationCanceledException)
             {
                 logger.LogError(e, "Falha na sincronização dos calendários externos; volta a tentar mais tarde.");
+                health.Failed(WorkerHealth.CalendarSync);
             }
         }
         while (await timer.WaitForNextTickAsync(ct));
