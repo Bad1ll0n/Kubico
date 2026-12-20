@@ -162,7 +162,8 @@ public static class CalendarFeedEndpoints
             .Select(m => new { m.UserId, m.User.DisplayName })
             .ToDictionaryAsync(m => m.UserId, m => m.DisplayName, ct);
 
-        var ics = new IcsWriter(household, names, membership.User.Language).Write(events, now);
+        var ics = new IcsWriter(household, names, membership.User.Language)
+            .Write(events, now, await CalendarEndpoints.MyRemindersAsync(db, household.Id, membership.UserId, ct));
         var etag = HttpCaching.ETagOf(ics);
         HttpCaching.PrivateWithETag(http, etag);
         return HttpCaching.ClientHas(http, etag)

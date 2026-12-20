@@ -294,7 +294,7 @@ public static partial class AssistantEndpoints
                 {
                     var title = Clean(a.Title, 200);
                     var date = ParseDate(a.Date);
-                    if (!Can(HouseholdModule.Calendar, ModuleAccess.Manage) || title is null || date is null)
+                    if (!Can(HouseholdModule.Calendar, ModuleAccess.Participate) || title is null || date is null)
                     {
                         return [];
                     }

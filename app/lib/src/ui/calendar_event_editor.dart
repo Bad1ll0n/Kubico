@@ -1,9 +1,13 @@
+import 'dart:convert';
+
 import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 
 import '../api/models.dart';
 import '../l10n/strings.dart';
+import 'calendar_free_time.dart';
 import 'calendar_privacy.dart';
+import 'calendar_reminder.dart';
 import 'dates_pt.dart';
 import 'design/components.dart';
 import 'theme.dart';
@@ -14,8 +18,17 @@ sealed class CalendarEventEditorResult {
 }
 
 class CalendarEventSaved extends CalendarEventEditorResult {
-  const CalendarEventSaved(this.draft);
+  const CalendarEventSaved(this.draft, {this.myReminder});
   final CalendarEventDraft draft;
+
+  /// O lembrete escolhido só para mim; null se não se mexeu nele.
+  final MyReminder? myReminder;
+}
+
+/// Só se mudou o meu lembrete: o evento fica como está (não vai para o histórico nem pergunta pelos outros dias).
+class CalendarMyReminderSaved extends CalendarEventEditorResult {
+  const CalendarMyReminderSaved(this.minutes);
+  final List<int>? minutes;
 }
 
 class CalendarEventDeleteRequested extends CalendarEventEditorResult {
@@ -24,9 +37,11 @@ class CalendarEventDeleteRequested extends CalendarEventEditorResult {
 
 /// Abre o editor como folha inferior (telemóvel) ou diálogo (PC). Um evento novo começa em [day]; num evento que
 /// se repete, o editor mostra as datas da [occurrence] escolhida. [me] é quem está a usar a app (e, num evento só
-/// dessa pessoa, o dono); num dia alterado de uma série, [seriesVisibility] é o mais aberto que pode ficar.
+/// dessa pessoa, o dono); num dia alterado de uma série, [seriesVisibility] é o mais aberto que pode ficar. Sem
+/// [canManage] (as crianças), marcam-se só as próprias coisas: as outras pessoas e as boleias não aparecem.
 Future<CalendarEventEditorResult?> showCalendarEventEditor(
   BuildContext context, {
+  required String householdId,
   required List<Member> members,
   required DateTime day,
   CalendarEvent? event,
@@ -34,8 +49,13 @@ Future<CalendarEventEditorResult?> showCalendarEventEditor(
   List<String> participants = const [],
   String? me,
   EventVisibility seriesVisibility = EventVisibility.household,
+  bool canManage = true,
+  List<int>? myReminder,
 }) {
   final editor = _CalendarEventEditor(
+    householdId: householdId,
+    canManage: canManage,
+    myReminder: myReminder,
     members: members,
     day: day,
     event: event,
@@ -62,6 +82,9 @@ Future<CalendarEventEditorResult?> showCalendarEventEditor(
 
 class _CalendarEventEditor extends StatefulWidget {
   const _CalendarEventEditor({
+    required this.householdId,
+    required this.canManage,
+    required this.myReminder,
     required this.members,
     required this.day,
     this.event,
@@ -70,6 +93,12 @@ class _CalendarEventEditor extends StatefulWidget {
     this.me,
     this.seriesVisibility = EventVisibility.household,
   });
+
+  final String householdId;
+  final bool canManage;
+
+  /// O lembrete que já tinha escolhido para mim neste evento (null: o do evento).
+  final List<int>? myReminder;
 
   final Member? me;
   final EventVisibility seriesVisibility;
@@ -108,8 +137,12 @@ class _CalendarEventEditorState extends State<_CalendarEventEditor> {
 
   bool get _isHidden => _visibility != EventVisibility.household;
 
-  /// O lembrete, em minutos antes (null: sem lembrete). F4-11.
-  int? _reminder;
+  /// Os lembretes do evento, em minutos antes (F4-11), e o que quero só para mim.
+  late var _reminders = widget.event?.reminderMinutes ?? const <int>[];
+  late var _myReminder = widget.myReminder;
+
+  /// O evento como estava ao abrir, para saber se mudou.
+  late final String _opened;
 
   bool get _isNew => widget.event == null;
 
@@ -140,7 +173,6 @@ class _CalendarEventEditorState extends State<_CalendarEventEditor> {
       }
     }
 
-    _reminder = event?.reminderMinutes.firstOrNull;
     final recurrence = Recurrence.parse(event?.recurrence);
     _frequency = recurrence?.frequency;
     _interval = recurrence?.interval ?? 1;
@@ -150,6 +182,7 @@ class _CalendarEventEditorState extends State<_CalendarEventEditor> {
     _participants = [...event?.participantUserIds ?? widget.participants];
     _dropOff = event?.dropOffUserId;
     _pickUp = event?.pickUpUserId;
+    _opened = jsonEncode(_draft().toJson());
   }
 
   @override
@@ -246,24 +279,57 @@ class _CalendarEventEditorState extends State<_CalendarEventEditor> {
     return Recurrence(frequency, interval: _interval, weekdays: weekdays, count: _count, until: _until);
   }
 
+  CalendarEventDraft _draft() => CalendarEventDraft(
+    title: _title.text.trim(),
+    start: _start,
+    end: _end,
+    isAllDay: _allDay,
+    location: _location.text.trim(),
+    notes: _notes.text.trim(),
+    recurrence: _recurrence()?.toRule(),
+    // Um evento que não é da casa é só de quem o tem, sem boleias.
+    participantUserIds: _isHidden ? [?widget.event?.ownerUserId ?? widget.me?.userId] : _participants,
+    // As boleias só fazem sentido em eventos com hora.
+    dropOffUserId: _allDay || _isHidden ? null : _dropOff,
+    pickUpUserId: _allDay || _isHidden ? null : _pickUp,
+    reminderMinutes: _reminders,
+    visibility: _visibility,
+  );
+
   void _save() {
-    final draft = CalendarEventDraft(
-      title: _title.text.trim(),
-      start: _start,
-      end: _end,
-      isAllDay: _allDay,
-      location: _location.text.trim(),
-      notes: _notes.text.trim(),
-      recurrence: _recurrence()?.toRule(),
-      // Um evento que não é da casa é só de quem o tem, sem boleias.
-      participantUserIds: _isHidden ? [?widget.event?.ownerUserId ?? widget.me?.userId] : _participants,
-      // As boleias só fazem sentido em eventos com hora.
-      dropOffUserId: _allDay || _isHidden ? null : _dropOff,
-      pickUpUserId: _allDay || _isHidden ? null : _pickUp,
-      reminderMinutes: [?_reminder],
-      visibility: _visibility,
+    final draft = _draft();
+    final mine = !_hasMyReminder || _myReminder?.join(',') == widget.myReminder?.join(',')
+        ? null
+        : (minutes: _myReminder);
+    Navigator.pop(
+      context,
+      mine != null && jsonEncode(draft.toJson()) == _opened
+          ? CalendarMyReminderSaved(mine.minutes)
+          : CalendarEventSaved(draft, myReminder: mine),
     );
-    Navigator.pop(context, CalendarEventSaved(draft));
+  }
+
+  /// Num evento só meu, o lembrete do evento já é o meu; e num novo, escolhe-se depois de existir.
+  bool get _hasMyReminder => !_isNew && !_isHidden && widget.members.length > 1;
+
+  /// Procura uma hora em que todos podem, e passa o evento para lá com essas pessoas.
+  Future<void> _findFreeTime() async {
+    final today = DateUtils.dateOnly(clock.now());
+    final day = DateUtils.dateOnly(_start);
+    final choice = await showFreeTimeSheet(
+      context,
+      householdId: widget.householdId,
+      members: widget.members,
+      people: _participants.isEmpty ? [for (final m in widget.members) m.userId] : _participants,
+      duration: _end.difference(_start),
+      from: day.isBefore(today) ? today : day,
+    );
+    if (choice == null || !mounted) return;
+    setState(() {
+      _start = choice.start;
+      _end = choice.start.add(choice.duration);
+      _participants = choice.people;
+    });
   }
 
   /// Esconder um evento tira-o a quem lá estava: pergunta-se antes, com os nomes.
@@ -313,31 +379,6 @@ class _CalendarEventEditorState extends State<_CalendarEventEditor> {
           owner: me.displayName,
         ),
       ],
-    );
-  }
-
-  /// As escolhas do lembrete: nos eventos com hora, minutos antes; nos de dia inteiro, no dia (às 9h) ou na véspera.
-  Widget _reminderField() {
-    final options = <int?, String>{
-      null: 'Sem lembrete'.tr,
-      if (_allDay) ...{0: 'No próprio dia, às 9h'.tr, 1440: 'Na véspera, às 9h'.tr, 2880: 'Dois dias antes'.tr},
-      if (!_allDay) ...{
-        0: 'À hora do evento'.tr,
-        10: '10 minutos antes'.tr,
-        30: '30 minutos antes'.tr,
-        60: '1 hora antes'.tr,
-        1440: '1 dia antes'.tr,
-      },
-    };
-    final value = _reminder;
-    if (value != null && !options.containsKey(value)) options[value] = '$value minutos antes'.tr;
-    return DropdownButtonFormField<int?>(
-      key: ValueKey('reminder-$_allDay'),
-      isExpanded: true,
-      initialValue: value,
-      decoration: InputDecoration(labelText: 'Lembrete'.tr, prefixIcon: const Icon(Icons.notifications_active_rounded)),
-      items: [for (final e in options.entries) DropdownMenuItem<int?>(value: e.key, child: Text(e.value))],
-      onChanged: (v) => setState(() => _reminder = v),
     );
   }
 
@@ -433,8 +474,24 @@ class _CalendarEventEditorState extends State<_CalendarEventEditor> {
               decoration: InputDecoration(labelText: 'Local (opcional)'.tr),
             ),
             const SizedBox(height: 12),
-            _reminderField(),
-            if (_isHidden && _reminder != null)
+            ReminderField(
+              key: ValueKey('reminder-$_allDay'),
+              label: _hasMyReminder ? 'Lembrete para todos'.tr : 'Lembrete'.tr,
+              value: _reminders,
+              allDay: _allDay,
+              onChanged: (v) => setState(() => _reminders = v),
+            ),
+            if (_hasMyReminder) ...[
+              const SizedBox(height: 12),
+              MyReminderField(
+                key: ValueKey('my-reminder-$_allDay-${_reminders.join(',')}'),
+                value: _myReminder,
+                eventReminders: _reminders,
+                allDay: _allDay,
+                onChanged: (v) => setState(() => _myReminder = v),
+              ),
+            ],
+            if (_isHidden && _reminders.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.only(top: 4),
                 child: Text(
@@ -490,7 +547,15 @@ class _CalendarEventEditorState extends State<_CalendarEventEditor> {
                     ),
                 ],
               ),
-            if (!_isHidden) ...[
+            if (!widget.canManage && !_isHidden) ...[
+              const SizedBox(height: 16),
+              Text(
+                'Quem gere o calendário também vê e pode mudar isto. Pede-lhe para juntar outras pessoas ou combinar uma boleia.'
+                    .tr,
+                style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+              ),
+            ],
+            if (widget.canManage && !_isHidden) ...[
               const SizedBox(height: 16),
               Text('Quem participa'.tr, style: theme.textTheme.titleSmall),
               const SizedBox(height: 8),
@@ -515,8 +580,17 @@ class _CalendarEventEditorState extends State<_CalendarEventEditor> {
                     ),
                 ],
               ),
+              if (!_allDay && widget.members.length > 1)
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: TextButton.icon(
+                    onPressed: _findFreeTime,
+                    icon: const Icon(Icons.manage_search_rounded),
+                    label: Text('Encontrar uma hora livre'.tr),
+                  ),
+                ),
             ],
-            if (!_allDay && !_isHidden) ...[
+            if (widget.canManage && !_allDay && !_isHidden) ...[
               const SizedBox(height: 16),
               _rideField('Quem leva'.tr, _dropOff, (value) => setState(() => _dropOff = value)),
               const SizedBox(height: 12),

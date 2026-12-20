@@ -41,20 +41,17 @@ public static class ModulePermissions
     public static readonly HouseholdRole[] ConfigurableRoles = [HouseholdRole.Adult, HouseholdRole.Child, HouseholdRole.Guest];
 
     /// <summary>
-    /// O habitual: adultos gerem tudo; crianças e convidados usam, e no calendário só veem. As despesas não aparecem às
-    /// crianças (é dinheiro dos adultos); os convidados, numa casa partilhada, registam as suas.
+    /// O habitual: adultos gerem tudo; crianças e convidados usam (no calendário, as crianças marcam as suas coisas e os
+    /// convidados só veem). As despesas não aparecem às crianças (é dinheiro dos adultos); os convidados, numa casa
+    /// partilhada, registam as suas.
     /// </summary>
     public static ModuleAccess Default(HouseholdRole role, HouseholdModule module) => (role, module) switch
     {
         (HouseholdRole.Admin or HouseholdRole.Adult, _) => ModuleAccess.Manage,
         (HouseholdRole.Child, HouseholdModule.Expenses) => ModuleAccess.None,
-        (_, HouseholdModule.Calendar) => ModuleAccess.View,
+        (HouseholdRole.Guest, HouseholdModule.Calendar) => ModuleAccess.View,
         _ => ModuleAccess.Participate,
     };
-
-    /// <summary>No calendário não há meio-termo entre ver e gerir.</summary>
-    public static bool IsAllowed(HouseholdModule module, ModuleAccess access) =>
-        Enum.IsDefined(access) && !(module == HouseholdModule.Calendar && access == ModuleAccess.Participate);
 
     public static ModuleAccess Resolve(HouseholdRole role, HouseholdModule module, IEnumerable<HouseholdPermission> chosen) =>
         role == HouseholdRole.Admin

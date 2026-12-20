@@ -182,6 +182,10 @@ public class HouseholdNotifier(IHubContext<HouseholdHub> hub, HouseholdGroups gr
         }
     }
 
+    /// <summary>Mudou algo que só esta pessoa vê no calendário (o seu lembrete): os outros aparelhos dela voltam a ler.</summary>
+    public Task MyCalendarChanged(Guid householdId, Guid userId) =>
+        User(userId).SendAsync(HouseholdEvents.CalendarChanged, householdId, AfterCommit());
+
     private Task CalendarChanged(Guid householdId) =>
         Area(householdId, HouseholdModule.Calendar).SendAsync(HouseholdEvents.CalendarChanged, householdId, AfterCommit());
 

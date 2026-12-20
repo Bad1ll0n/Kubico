@@ -321,6 +321,31 @@ namespace Kubico.Infrastructure.Persistence.Migrations
                     b.ToTable("CalendarEventLinks");
                 });
 
+            modelBuilder.Entity("Kubico.Domain.Calendar.EventReminder", b =>
+                {
+                    b.Property<Guid>("EventId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("HouseholdId")
+                        .HasColumnType("uuid");
+
+                    b.PrimitiveCollection<List<int>>("Minutes")
+                        .IsRequired()
+                        .HasColumnType("integer[]");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("EventId", "UserId");
+
+                    b.HasIndex("UserId", "HouseholdId");
+
+                    b.ToTable("EventReminders");
+                });
+
             modelBuilder.Entity("Kubico.Domain.Chores.Chore", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2148,6 +2173,21 @@ namespace Kubico.Infrastructure.Persistence.Migrations
                     b.HasOne("Kubico.Domain.Calendar.CalendarConnection", null)
                         .WithMany()
                         .HasForeignKey("ConnectionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Kubico.Domain.Calendar.EventReminder", b =>
+                {
+                    b.HasOne("Kubico.Domain.Calendar.CalendarEvent", null)
+                        .WithMany()
+                        .HasForeignKey("EventId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Kubico.Domain.Users.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });

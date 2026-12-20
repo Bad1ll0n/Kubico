@@ -4,6 +4,7 @@ using System.Security.Claims;
 using System.Text.Json.Serialization;
 using Kubico.Api.Activity;
 using Kubico.Api.Common;
+using Kubico.Api.Households;
 using Kubico.Api.Notifications;
 using Kubico.Api.Realtime;
 using Kubico.Domain.Calendar;
@@ -78,6 +79,12 @@ public record CalendarOccurrenceDto(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateOnly? EndDate,
     IReadOnlyList<Guid> ConflictUserIds);
 
+/// <summary>Uma tarefa no dia do seu prazo. Vê-se no calendário, mas marca-se nas Tarefas.</summary>
+public record DueChoreDto(Guid Id, string Title, DateOnly DueDate, Guid? AssigneeUserId);
+
+/// <summary>O lembrete que a pessoa quer para si: null volta ao do evento, e uma lista vazia é não ser lembrada.</summary>
+public record MyReminderRequest(IReadOnlyList<int>? Minutes);
+
 public record HolidayDto(DateOnly Date, string Name);
 
 public record CalendarDto(
@@ -88,7 +95,12 @@ public record CalendarDto(
     IReadOnlyList<HolidayDto> Holidays,
     // Os vencimentos do intervalo (fase 5E); null para quem não vê os pagamentos. Não são eventos: não entram nos
     // conflitos, no endereço subscrito nem na sincronização.
-    IReadOnlyList<Payments.DuePaymentDto>? Payments = null);
+    IReadOnlyList<Payments.DuePaymentDto>? Payments = null,
+    // As tarefas com prazo no intervalo (null para quem não as vê) e quem está fora: também não são eventos (fase 5G).
+    IReadOnlyList<DueChoreDto>? Chores = null,
+    IReadOnlyList<AbsenceDto>? Absences = null,
+    // Os lembretes que quem pergunta escolheu para si, por evento. Nunca vão no evento, que segue para a casa toda.
+    IReadOnlyDictionary<Guid, IReadOnlyList<int>>? MyReminders = null);
 
 public static class CalendarEndpoints
 {
@@ -108,6 +120,7 @@ public static class CalendarEndpoints
         events.MapPost("/", CreateEvent);
         events.MapPut("/{eventId:guid}", UpdateEvent);
         events.MapDelete("/{eventId:guid}", DeleteEvent);
+        events.MapPut("/{eventId:guid}/my-reminder", SetMyReminder);
         events.MapPut("/{eventId:guid}/occurrences/{date}", UpdateOccurrence);
         events.MapDelete("/{eventId:guid}/occurrences/{date}", DeleteOccurrence);
 
@@ -196,13 +209,96 @@ public static class CalendarEndpoints
             ? null
             : await Payments.PaymentQueries.BetweenAsync(db, householdId, shared ? viewer with { UserId = Guid.Empty } : viewer, household.Today(clock.GetUtcNow()), first, last, ct);
 
+        var (_, _, choresError) = await access.RequireAsync(
+            principal.GetUserId(), householdId, HouseholdModule.Chores, ModuleAccess.View, ct);
+        var chores = choresError is not null
+            ? null
+            : await db.Chores.AsNoTracking()
+                .Where(c => c.HouseholdId == householdId && c.ArchivedAt == null && c.CompletedAt == null
+                    && c.DueDate >= first && c.DueDate <= last)
+                .OrderBy(c => c.DueDate).ThenBy(c => c.Title)
+                .Select(c => new DueChoreDto(c.Id, c.Title, c.DueDate!.Value, c.AssigneeUserId))
+                .ToListAsync(ct);
+        var reminders = viewing is { } self ? await MyRemindersAsync(db, householdId, self, ct) : [];
+
         return Results.Ok(new CalendarDto(
             first,
             last,
             [.. open.Select(x => x.Item.Event).DistinctBy(e => e.Id).Select(ToDto), .. busy.Values],
             [.. visible.Select(x => ToDto(x.Item, conflicts[x.Index], busy.GetValueOrDefault(x.Index)))],
             [.. PortugueseHolidays.Between(first, last).Select(h => new HolidayDto(h.Date, Texts.Translate(h.Name, language)))],
-            payments));
+            payments,
+            chores,
+            [.. absences.Where(a => a.StartDate <= last && a.EndDate >= first)
+                .Select(a => new AbsenceDto(a.Id, a.HouseholdId, a.UserId, a.StartDate, a.EndDate, a.Reason))],
+            open.Select(x => x.Item.Event).DistinctBy(e => e.Id)
+                .Select(e => (e.Id, Choice: EventReminder.For(e, reminders)))
+                .Where(x => x.Choice is not null)
+                .ToDictionary(x => x.Id, IReadOnlyList<int> (x) => x.Choice!.Minutes)));
+    }
+
+    /// <summary>Os lembretes que esta pessoa escolheu para si nesta casa, por evento.</summary>
+    internal static Task<Dictionary<Guid, EventReminder>> MyRemindersAsync(
+        KubicoDbContext db, Guid householdId, Guid userId, CancellationToken ct) =>
+        db.EventReminders.AsNoTracking()
+            .Where(r => r.UserId == userId && r.HouseholdId == householdId)
+            .ToDictionaryAsync(r => r.EventId, ct);
+
+    /// <summary>
+    /// O meu lembrete: quem vê um evento escolhe quando quer ser lembrado, mesmo sem o poder mudar. Numa série vale para
+    /// todos os dias. Não é uma alteração ao evento: não vai para o histórico nem para os outros.
+    /// </summary>
+    private static async Task<IResult> SetMyReminder(
+        Guid householdId,
+        Guid eventId,
+        MyReminderRequest request,
+        ClaimsPrincipal principal,
+        KubicoDbContext db,
+        HouseholdAccess access,
+        HouseholdNotifier notifier,
+        TimeProvider clock,
+        CancellationToken ct)
+    {
+        var userId = principal.GetUserId();
+        var (_, _, error) = await access.RequireAsync(userId, householdId, HouseholdModule.Calendar, ModuleAccess.View, ct);
+        if (error is not null)
+        {
+            return error;
+        }
+
+        if (!await db.CalendarEvents.OpenTo(userId).AnyAsync(e => e.Id == eventId && e.HouseholdId == householdId, ct))
+        {
+            return Results.NotFound();
+        }
+
+        if (!AreValidReminders(request.Minutes))
+        {
+            return Results.ValidationProblem(new Dictionary<string, string[]> { ["Minutes"] = [InvalidReminders] });
+        }
+
+        var chosen = await db.EventReminders.SingleOrDefaultAsync(r => r.EventId == eventId && r.UserId == userId, ct);
+        if (request.Minutes is null)
+        {
+            if (chosen is not null)
+            {
+                db.EventReminders.Remove(chosen);
+            }
+        }
+        else
+        {
+            if (chosen is null)
+            {
+                chosen = new EventReminder { EventId = eventId, UserId = userId, HouseholdId = householdId };
+                db.EventReminders.Add(chosen);
+            }
+
+            chosen.Minutes = [.. request.Minutes.Distinct().Order()];
+            chosen.UpdatedAt = clock.GetUtcNow();
+        }
+
+        await db.SaveChangesAsync(ct);
+        await notifier.MyCalendarChanged(householdId, userId);
+        return Results.NoContent();
     }
 
     private static async Task<IResult> CreateEvent(
@@ -218,8 +314,8 @@ public static class CalendarEndpoints
         CancellationToken ct)
     {
         var userId = principal.GetUserId();
-        var (role, _, error) = await access.RequireAsync(
-            userId, householdId, HouseholdModule.Calendar, ModuleAccess.Manage, ct);
+        var (role, level, error) = await access.RequireAsync(
+            userId, householdId, HouseholdModule.Calendar, ModuleAccess.Participate, ct);
         if (error is not null)
         {
             return error;
@@ -232,6 +328,7 @@ public static class CalendarEndpoints
             return repeated;
         }
 
+        request = KeepPeople(request, level, userId, null);
         if (await Validate(db, householdId, request, ct) is { } invalid)
         {
             return invalid;
@@ -256,7 +353,7 @@ public static class CalendarEndpoints
 
         db.CalendarEvents.Add(calendarEvent);
         activity.Capture(householdId, userId, HouseholdModule.Calendar, $"criou o evento «{calendarEvent.Title}»",
-            onlyFor: calendarEvent.OwnerUserId);
+            access: UndoAccess(level), onlyFor: calendarEvent.OwnerUserId);
         if (await CreateOnce.SaveAsync(db, mine, request.Id, householdId, ToDto, ct) is { } first)
         {
             return first;
@@ -282,8 +379,8 @@ public static class CalendarEndpoints
         CancellationToken ct)
     {
         var userId = principal.GetUserId();
-        var (role, _, error) = await access.RequireAsync(
-            userId, householdId, HouseholdModule.Calendar, ModuleAccess.Manage, ct);
+        var (role, level, error) = await access.RequireAsync(
+            userId, householdId, HouseholdModule.Calendar, ModuleAccess.Participate, ct);
         if (error is not null)
         {
             return error;
@@ -295,6 +392,12 @@ public static class CalendarEndpoints
             return Results.NotFound();
         }
 
+        if (NotYours(calendarEvent, level, userId) is { } forbidden)
+        {
+            return forbidden;
+        }
+
+        request = KeepPeople(request, level, userId, calendarEvent);
         if (await Validate(db, householdId, request, ct) is { } invalid)
         {
             return invalid;
@@ -321,7 +424,7 @@ public static class CalendarEndpoints
         var zone = (await db.Households.AsNoTracking().SingleAsync(h => h.Id == householdId, ct)).TimeZone;
         var change = await UpdateSeries(db, calendarEvent, request, clock.GetUtcNow(), zone, userId, ct);
         activity.Capture(householdId, userId, HouseholdModule.Calendar, $"mudou o evento «{calendarEvent.Title}»",
-            onlyFor: calendarEvent.OwnerUserId ?? ownerBefore);
+            access: UndoAccess(level), onlyFor: calendarEvent.OwnerUserId ?? ownerBefore);
         await db.SaveChangesAsync(ct);
 
         await PublishAsync(notifier, householdId, change, ct);
@@ -339,8 +442,8 @@ public static class CalendarEndpoints
         HouseholdNotifier notifier,
         CancellationToken ct)
     {
-        var (_, _, error) = await access.RequireAsync(
-            principal.GetUserId(), householdId, HouseholdModule.Calendar, ModuleAccess.Manage, ct);
+        var (_, level, error) = await access.RequireAsync(
+            principal.GetUserId(), householdId, HouseholdModule.Calendar, ModuleAccess.Participate, ct);
         if (error is not null)
         {
             return error;
@@ -352,10 +455,15 @@ public static class CalendarEndpoints
             return Results.NotFound();
         }
 
+        if (NotYours(calendarEvent, level, principal.GetUserId()) is { } forbidden)
+        {
+            return forbidden;
+        }
+
         var removed = await RemoveExceptions(db, calendarEvent.Id, _ => true, ct);
         db.CalendarEvents.Remove(calendarEvent);
         activity.Capture(householdId, principal.GetUserId(), HouseholdModule.Calendar, $"apagou o evento «{calendarEvent.Title}»",
-            onlyFor: calendarEvent.OwnerUserId);
+            access: UndoAccess(level), onlyFor: calendarEvent.OwnerUserId);
         await db.SaveChangesAsync(ct);
         await notifier.CalendarEventsDeleted(householdId, [.. removed, calendarEvent], ct);
         return Results.NoContent();
@@ -381,8 +489,8 @@ public static class CalendarEndpoints
         CancellationToken ct)
     {
         var userId = principal.GetUserId();
-        var (role, _, error) = await access.RequireAsync(
-            userId, householdId, HouseholdModule.Calendar, ModuleAccess.Manage, ct);
+        var (role, level, error) = await access.RequireAsync(
+            userId, householdId, HouseholdModule.Calendar, ModuleAccess.Participate, ct);
         if (error is not null)
         {
             return error;
@@ -399,6 +507,12 @@ public static class CalendarEndpoints
             return Results.NotFound();
         }
 
+        if (NotYours(series, level, userId) is { } forbidden)
+        {
+            return forbidden;
+        }
+
+        request = KeepPeople(request, level, userId, series);
         if (await Validate(db, householdId, request, ct) is { } invalid)
         {
             return invalid;
@@ -419,7 +533,7 @@ public static class CalendarEndpoints
             var ownerBefore = series.OwnerUserId;
             var change = await UpdateSeries(db, series, request, now, zone, userId, ct);
             activity.Capture(householdId, userId, HouseholdModule.Calendar, $"mudou «{series.Title}» a partir de {date:dd/MM}",
-                onlyFor: series.OwnerUserId ?? ownerBefore);
+                access: UndoAccess(level), onlyFor: series.OwnerUserId ?? ownerBefore);
             await db.SaveChangesAsync(ct);
             await PublishAsync(notifier, householdId, change, ct);
             await NotifyInvolved(notifications, db, series, before, userId, ct);
@@ -439,10 +553,15 @@ public static class CalendarEndpoints
             {
                 HouseholdId = householdId,
                 Title = request.Title,
-                CreatedByUserId = userId,
+                CreatedByUserId = series.CreatedByUserId,
                 CreatedAt = now,
             };
             Apply(changed, request, now, zone, userId);
+            db.EventReminders.AddRange((await db.EventReminders.AsNoTracking().Where(r => r.EventId == series.Id).ToListAsync(ct))
+                .Select(r => new EventReminder
+                {
+                    EventId = changed.Id, UserId = r.UserId, HouseholdId = r.HouseholdId, Minutes = r.Minutes, UpdatedAt = r.UpdatedAt,
+                }));
 
             // O que já tinha sido mudado a partir daqui passa para a série nova, quando esse dia continua a ser uma
             // ocorrência dela: os dias apagados continuam apagados e os dias alterados continuam alterados (antes,
@@ -479,9 +598,11 @@ public static class CalendarEndpoints
                 Title = request.Title,
                 SeriesId = series.Id,
                 OriginalDate = date,
-                CreatedByUserId = userId,
+                CreatedByUserId = series.CreatedByUserId,
                 CreatedAt = now,
             };
+            // Um dia que já tinha sido mudado fica com as pessoas dele, e não com as da série.
+            request = KeepPeople(request, level, userId, existing ?? series);
             Apply(changed, request with { Recurrence = null }, now, zone, userId);
             series.Exclude(date);
         }
@@ -499,7 +620,7 @@ public static class CalendarEndpoints
 
         activity.Capture(householdId, userId, HouseholdModule.Calendar,
             following ? $"mudou «{series.Title}» a partir de {date:dd/MM}" : $"mudou «{series.Title}» no dia {date:dd/MM}",
-            onlyFor: changed.OwnerUserId ?? series.OwnerUserId);
+            access: UndoAccess(level), onlyFor: changed.OwnerUserId ?? series.OwnerUserId);
         await db.SaveChangesAsync(ct);
 
         var dto = ToDto(changed);
@@ -529,8 +650,8 @@ public static class CalendarEndpoints
         TimeProvider clock,
         CancellationToken ct)
     {
-        var (_, _, error) = await access.RequireAsync(
-            principal.GetUserId(), householdId, HouseholdModule.Calendar, ModuleAccess.Manage, ct);
+        var (_, level, error) = await access.RequireAsync(
+            principal.GetUserId(), householdId, HouseholdModule.Calendar, ModuleAccess.Participate, ct);
         if (error is not null)
         {
             return error;
@@ -547,13 +668,18 @@ public static class CalendarEndpoints
             return Results.NotFound();
         }
 
+        if (NotYours(series, level, principal.GetUserId()) is { } forbidden)
+        {
+            return forbidden;
+        }
+
         if (following && !series.EndBefore(date, zone))
         {
             // Desde a primeira ocorrência: não sobra nada da série.
             var removedAll = await RemoveExceptions(db, series.Id, _ => true, ct);
             db.CalendarEvents.Remove(series);
             activity.Capture(householdId, principal.GetUserId(), HouseholdModule.Calendar, $"apagou «{series.Title}» a partir de {date:dd/MM}",
-                onlyFor: series.OwnerUserId);
+                access: UndoAccess(level), onlyFor: series.OwnerUserId);
             await db.SaveChangesAsync(ct);
             await notifier.CalendarEventsDeleted(householdId, [.. removedAll, series], ct);
             return Results.NoContent();
@@ -568,12 +694,35 @@ public static class CalendarEndpoints
         series.UpdatedAt = clock.GetUtcNow();
         activity.Capture(householdId, principal.GetUserId(), HouseholdModule.Calendar,
             following ? $"apagou «{series.Title}» a partir de {date:dd/MM}" : $"apagou «{series.Title}» no dia {date:dd/MM}",
-            onlyFor: series.OwnerUserId);
+            access: UndoAccess(level), onlyFor: series.OwnerUserId);
         await db.SaveChangesAsync(ct);
         await notifier.CalendarEventUpserted(householdId, ToDto(series), ct);
         await notifier.CalendarEventsDeleted(householdId, removed, ct);
         return Results.NoContent();
     }
+
+    /// <summary>Quem só "usa" o calendário desfaz o que fez; o que foi feito a gerir pede continuar a gerir.</summary>
+    private static ModuleAccess UndoAccess(ModuleAccess level) => level >= ModuleAccess.Manage ? ModuleAccess.Manage : ModuleAccess.Participate;
+
+    /// <summary>Quem só "usa" o calendário muda o que marcou; o resto vê-o, mas não lhe mexe.</summary>
+    private static IResult? NotYours(CalendarEvent calendarEvent, ModuleAccess level, Guid userId) =>
+        level >= ModuleAccess.Manage || calendarEvent.CreatedByUserId == userId
+            ? null
+            : Results.Problem(title: "Só podes mudar o que tu marcaste.", statusCode: StatusCodes.Status403Forbidden);
+
+    /// <summary>
+    /// Juntar outras pessoas e combinar boleias é de quem gere o calendário. Nos eventos dos outros, quem os marca é quem
+    /// participa; e o que um adulto já lá pôs (quem vai buscar, por exemplo) fica como está.
+    /// </summary>
+    private static SaveEventRequest KeepPeople(SaveEventRequest request, ModuleAccess level, Guid userId, CalendarEvent? current) =>
+        level >= ModuleAccess.Manage
+            ? request
+            : request with
+            {
+                ParticipantUserIds = current?.ParticipantUserIds ?? [userId],
+                DropOffUserId = current?.DropOffUserId,
+                PickUpUserId = current?.PickUpUserId,
+            };
 
     /// <summary>O evento, se esta pessoa o vê por inteiro: para os outros, o de alguém não existe (404).</summary>
     private static Task<CalendarEvent?> FindEvent(
@@ -781,10 +930,9 @@ public static class CalendarEndpoints
         }
 
         // Até 3 lembretes, de 0 minutos a 4 semanas antes.
-        if (request.ReminderMinutes is { } reminders
-            && (reminders.Count > MaxReminders || reminders.Any(m => m < 0 || m > MaxReminderMinutes)))
+        if (!AreValidReminders(request.ReminderMinutes))
         {
-            errors["ReminderMinutes"] = ["Escolhe até 3 lembretes, de 0 minutos a 4 semanas antes."];
+            errors["ReminderMinutes"] = [InvalidReminders];
         }
 
         var referenced = (request.ParticipantUserIds ?? [])
@@ -815,6 +963,10 @@ public static class CalendarEndpoints
 
     public const int MaxReminders = 3;
     public const int MaxReminderMinutes = 4 * 7 * 24 * 60;
+    private const string InvalidReminders = "Escolhe até 3 lembretes, de 0 minutos a 4 semanas antes.";
+
+    private static bool AreValidReminders(IReadOnlyList<int>? minutes) =>
+        minutes is null || (minutes.Count <= MaxReminders && minutes.All(m => m is >= 0 and <= MaxReminderMinutes));
 
     private static bool HasControl(string? text, char[]? allowed = null) =>
         text is not null && text.Any(c => char.IsControl(c) && (allowed is null || !allowed.Contains(c)));

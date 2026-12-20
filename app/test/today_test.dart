@@ -426,7 +426,18 @@ void main() {
         hasLength(1),
       );
     });
-    expect(quickAddsFor(const HouseholdSummary(id: 'h1', name: 'Casa', role: HouseholdRole.child)), [QuickAdd.item]);
+    expect(quickAddsFor(const HouseholdSummary(id: 'h1', name: 'Casa', role: HouseholdRole.child)), [
+      QuickAdd.event,
+      QuickAdd.item,
+    ]);
+    expect(
+      quickAddsFor(const HouseholdSummary(id: 'h1', name: 'Casa', role: HouseholdRole.guest)),
+      contains(QuickAdd.item),
+    );
+    expect(
+      quickAddsFor(const HouseholdSummary(id: 'h1', name: 'Casa', role: HouseholdRole.guest)),
+      isNot(contains(QuickAdd.event)),
+    );
   });
 
   testWidgets('com a letra a 200 %, a hora vai por baixo do título e nada transborda', (tester) async {

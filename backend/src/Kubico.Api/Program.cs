@@ -304,6 +304,7 @@ api.MapProductEndpoints();
 api.MapChoreEndpoints();
 api.MapChoreHistoryEndpoints();
 api.MapCalendarEndpoints();
+api.MapFreeTimeEndpoints();
 api.MapCalendarFeedEndpoints();
 api.MapCalendarSyncEndpoints();
 api.MapRewardEndpoints();

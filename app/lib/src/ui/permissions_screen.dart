@@ -159,7 +159,8 @@ class _PermissionsScreenState extends State<PermissionsScreen> {
                       underline: const SizedBox.shrink(),
                       onChanged: (value) => setState(() => draft[module] = value!),
                       items: [
-                        for (final level in module.levels) DropdownMenuItem(value: level, child: Text(level.label)),
+                        for (final level in ModuleAccess.values)
+                          DropdownMenuItem(value: level, child: Text(level.label)),
                       ],
                     ),
                   ],

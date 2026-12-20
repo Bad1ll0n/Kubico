@@ -9,6 +9,17 @@ import 'calendar_privacy.dart';
 import 'dates_pt.dart';
 import 'theme.dart';
 
+/// O que se mostra num dia e não é um evento: uma ausência, uma tarefa ou um pagamento.
+class CalendarExtra {
+  const CalendarExtra({required this.icon, required this.color, required this.title, this.detail = '', this.onTap});
+
+  final IconData icon;
+  final Color color;
+  final String title;
+  final String detail;
+  final VoidCallback? onTap;
+}
+
 /// A semana em grelha de horas (07, DES calendário): uma coluna por dia, os eventos com hora em blocos posicionados
 /// pela hora (os que se sobrepõem lado a lado) e os de dia inteiro numa faixa em cima. Mostra das 7 às 22 h, ou mais
 /// se houver eventos fora disso. Num ecrã estreito vê-se 3 dias de cada vez, com deslize horizontal. As horas
@@ -23,8 +34,12 @@ class WeekTimeGrid extends StatefulWidget {
     this.onTapEvent,
     this.unavailable,
     this.nameOf,
+    this.extrasOn,
     super.key,
   });
+
+  /// As ausências, as tarefas e os pagamentos de cada dia, na faixa de cima.
+  final List<CalendarExtra> Function(DateTime day)? extrasOn;
 
   final List<DateTime> days;
   final CalendarRange calendar;
@@ -210,6 +225,7 @@ class _WeekTimeGridState extends State<WeekTimeGrid> {
                             for (final o in widget.calendar.on(day))
                               if (o.isAllDay) (o, widget.calendar.events[o.eventId]!),
                           ],
+                          extras: widget.extrasOn?.call(day) ?? const [],
                           colorFor: widget.colorFor,
                           nameOf: widget.nameOf,
                           onOpen: () => widget.onOpenDay(day),
@@ -293,12 +309,17 @@ class _DayHeader extends StatelessWidget {
     required this.today,
     required this.holiday,
     required this.allDay,
+    required this.extras,
     required this.colorFor,
     required this.nameOf,
     required this.onOpen,
     required this.onTapEvent,
   });
 
+  /// Mais do que estes (num dia cheio) ficavam com a altura da grelha: o resto vê-se ao abrir o dia.
+  static const _maxExtras = 3;
+
+  final List<CalendarExtra> extras;
   final String? Function(String userId)? nameOf;
 
   final DateTime day;
@@ -370,11 +391,58 @@ class _DayHeader extends StatelessWidget {
                 onTap: onTapEvent == null ? onOpen : () => onTapEvent!(event, occurrence),
               ),
             ),
+          for (final e in extras.take(extras.length > _maxExtras ? _maxExtras - 1 : _maxExtras))
+            _ExtraRow(extra: e, onTap: e.onTap ?? onOpen),
+          if (extras.length > _maxExtras)
+            InkWell(
+              onTap: onOpen,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Text(
+                  '+${extras.length - _maxExtras + 1}',
+                  semanticsLabel: 'Mais ${extras.length - _maxExtras + 1}'.tr,
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.labelMedium?.copyWith(color: scheme.onSurfaceVariant),
+                ),
+              ),
+            ),
           const SizedBox(height: 4),
         ],
       ),
     );
   }
+}
+
+/// Uma ausência, tarefa ou pagamento: só um ícone e o nome, sem caixa, para não parecer um evento.
+class _ExtraRow extends StatelessWidget {
+  const _ExtraRow({required this.extra, required this.onTap});
+
+  final CalendarExtra extra;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => InkWell(
+    onTap: onTap,
+    borderRadius: BorderRadius.circular(KubicoRadius.xs),
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 4),
+      child: Row(
+        children: [
+          Icon(extra.icon, size: 14, color: extra.color),
+          const SizedBox(width: 4),
+          Expanded(
+            child: Text(
+              extra.title,
+              semanticsLabel: [extra.title, if (extra.detail.isNotEmpty) extra.detail].join(', '),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.labelMedium,
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
 }
 
 /// Um evento de dia inteiro na faixa de cima.

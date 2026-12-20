@@ -108,20 +108,20 @@ public class CalendarTests(KubicoApiFactory factory) : IClassFixture<KubicoApiFa
     }
 
     [Fact]
-    public async Task Children_see_the_calendar_but_cannot_change_it()
+    public async Task Guests_see_the_calendar_but_cannot_change_it()
     {
         var (admin, _) = await factory.CreateUserAsync();
-        var (child, _) = await factory.CreateUserAsync();
+        var (guest, _) = await factory.CreateUserAsync();
         var household = await HouseholdTests.CreateHousehold(admin, "Casa");
-        await Join(admin, child, household.Id, HouseholdRole.Child);
+        await Join(admin, guest, household.Id, HouseholdRole.Guest);
         var url = $"/api/households/{household.Id}/events";
         var party = await CreateEvent(admin, household.Id, new SaveEventRequest(
             "Festa", IsAllDay: true, StartDate: new DateOnly(2026, 12, 19)));
 
-        var calendar = await GetCalendar(child, household.Id, "2026-12-01", "2026-12-31");
-        var create = await child.PostAsJsonAsync(url, new SaveEventRequest(
+        var calendar = await GetCalendar(guest, household.Id, "2026-12-01", "2026-12-31");
+        var create = await guest.PostAsJsonAsync(url, new SaveEventRequest(
             "Sem escola", IsAllDay: true, StartDate: new DateOnly(2026, 12, 20)), TestJson.Options);
-        var delete = await child.DeleteAsync($"{url}/{party.Id}");
+        var delete = await guest.DeleteAsync($"{url}/{party.Id}");
 
         Assert.Single(calendar.Occurrences);
         Assert.Equal(HttpStatusCode.Forbidden, create.StatusCode);

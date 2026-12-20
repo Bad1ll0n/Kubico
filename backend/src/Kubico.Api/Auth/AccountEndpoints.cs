@@ -222,6 +222,11 @@ public static class AccountEndpoints
                 .Select(r => new { r.HouseholdId, r.Title, r.CreatedAt })
                 .ToListAsync(ct))
                 .Select(r => new { Casa = Casa(r.HouseholdId), Receita = r.Title, CriadaEm = r.CreatedAt }),
+            OsMeusLembretes = (await db.EventReminders.AsNoTracking()
+                .Where(r => r.UserId == userId)
+                .Join(db.CalendarEvents.OpenTo(userId), r => r.EventId, e => e.Id, (r, e) => new { e.HouseholdId, e.Title, r.Minutes })
+                .ToListAsync(ct))
+                .Select(r => new { Casa = Casa(r.HouseholdId), Evento = r.Title, MinutosAntes = r.Minutes }),
             Eventos = events.Select(e => new
             {
                 Casa = Casa(e.HouseholdId), Evento = e.Title, Notas = e.Notes, Local = e.Location, Comeca = e.StartsAt, Acaba = e.EndsAt,

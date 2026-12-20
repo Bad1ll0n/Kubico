@@ -98,7 +98,8 @@ public class ReminderService(
     {
         var horizon = now + Window + TimeSpan.FromMinutes(Calendar.CalendarEndpoints.MaxReminderMinutes) + TimeSpan.FromDays(1);
         var events = await db.CalendarEvents.AsNoTracking()
-            .Where(e => e.ReminderMinutes.Count > 0)
+            .Where(e => e.ReminderMinutes.Count > 0
+                || db.EventReminders.Any(r => (r.EventId == e.Id || r.EventId == e.SeriesId) && r.Minutes.Count > 0))
             .Where(e => (e.Recurrence != null && (e.RecurrenceEndDate == null || e.RecurrenceEndDate >= DateOnly.FromDateTime(now.UtcDateTime).AddDays(-2)))
                 || e.EndsAt > now - Window
                 || e.EndDate >= DateOnly.FromDateTime(now.UtcDateTime).AddDays(-2))
@@ -108,26 +109,40 @@ public class ReminderService(
             return 0;
         }
 
+        // O que cada pessoa escolheu para si (num dia alterado, o da série se não escolheu outro para esse dia).
+        var ids = events.Select(e => e.Id).Concat(events.Select(e => e.SeriesId).OfType<Guid>()).ToHashSet();
+        var choices = (await db.EventReminders.AsNoTracking().Where(r => ids.Contains(r.EventId)).ToListAsync(ct))
+            .GroupBy(r => r.UserId)
+            .Select(g => g.ToDictionary(r => r.EventId))
+            .ToList();
         var households = await HouseholdsAsync(events.Select(e => e.HouseholdId), ct);
         return await EachAsync(events, async calendarEvent =>
         {
+            var own = choices.Select(c => EventReminder.For(calendarEvent, c)).OfType<EventReminder>().ToList();
+            // O lembrete do evento vale para quem não escolheu outro (User a null).
+            List<(List<int> Minutes, Guid? User, DateTimeOffset ChangedAt)> reminders =
+            [
+                (calendarEvent.ReminderMinutes, null, calendarEvent.UpdatedAt),
+                .. own.Select(r => (r.Minutes, (Guid?)r.UserId, r.UpdatedAt > calendarEvent.UpdatedAt ? r.UpdatedAt : calendarEvent.UpdatedAt)),
+            ];
             var zone = households[calendarEvent.HouseholdId].TimeZone;
             var sent = 0;
             foreach (var occurrence in calendarEvent.Occurrences(now - Window, horizon, zone))
+            foreach (var (minutes, user, changedAt) in reminders)
             {
                 var start = occurrence.IsAllDay
                     ? ZonedTime.ToInstant(occurrence.StartDate!.Value.ToDateTime(AllDayBase), zone)
                     : occurrence.Start;
                 // Só o lembrete mais recente que já venceu: depois de uma paragem não saem dois iguais de seguida.
-                var dueAt = calendarEvent.ReminderMinutes.Select(m => start.AddMinutes(-m)).Where(d => d <= now)
+                var dueAt = minutes.Select(m => start.AddMinutes(-m)).Where(d => d <= now)
                     .DefaultIfEmpty(DateTimeOffset.MaxValue).Max();
                 var until = occurrence.IsAllDay ? ZonedTime.StartOfDay(occurrence.StartDate!.Value.AddDays(1), zone) : start;
-                if (!IsDue(dueAt, now, until, calendarEvent.UpdatedAt))
+                if (!IsDue(dueAt, now, until, changedAt))
                 {
                     continue;
                 }
 
-                var recipients = await EventRecipientsAsync(calendarEvent, ct);
+                var recipients = await EventRecipientsAsync(calendarEvent, user, [.. own.Select(r => r.UserId)], ct);
                 var local = TimeZoneInfo.ConvertTime(occurrence.Start, zone);
                 var title = occurrence.IsAllDay
                     ? $"Lembrete: {calendarEvent.Title} ({local:dd/MM})"
@@ -146,14 +161,27 @@ public class ReminderService(
 
     /// <summary>
     /// Quem participa, leva ou vai buscar (ou toda a gente, se o evento não tiver ninguém), e ainda vê o calendário. Um
-    /// evento que não é da casa só lembra o dono.
+    /// evento que não é da casa só lembra o dono. Quem escolheu um lembrete para si (<paramref name="withOwn"/>) tem só
+    /// esse (<paramref name="user"/>), mesmo que não participe.
     /// </summary>
-    private async Task<List<Guid>> EventRecipientsAsync(CalendarEvent calendarEvent, CancellationToken ct)
+    private async Task<List<Guid>> EventRecipientsAsync(
+        CalendarEvent calendarEvent, Guid? user, HashSet<Guid> withOwn, CancellationToken ct)
     {
         var canSee = await access.MembersWithAsync(calendarEvent.HouseholdId, HouseholdModule.Calendar, ModuleAccess.View, ct);
         if (calendarEvent.IsHidden)
         {
-            return [.. canSee.Where(id => id == calendarEvent.OwnerUserId)];
+            canSee = [.. canSee.Where(id => id == calendarEvent.OwnerUserId)];
+        }
+
+        if (user is { } one)
+        {
+            return canSee.Contains(one) ? [one] : [];
+        }
+
+        canSee.RemoveAll(withOwn.Contains);
+        if (calendarEvent.IsHidden)
+        {
+            return canSee;
         }
 
         var people = calendarEvent.ParticipantUserIds

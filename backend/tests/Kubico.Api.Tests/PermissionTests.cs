@@ -17,7 +17,7 @@ namespace Kubico.Api.Tests;
 public class PermissionTests(KubicoApiFactory factory) : IClassFixture<KubicoApiFactory>
 {
     [Fact]
-    public async Task By_default_adults_manage_everything_and_children_use_the_areas_but_only_see_the_calendar()
+    public async Task By_default_adults_manage_everything_and_children_use_the_areas()
     {
         var (admin, _) = await factory.CreateUserAsync("Mãe");
         var (child, _) = await factory.CreateUserAsync("Rita");
@@ -37,19 +37,22 @@ public class PermissionTests(KubicoApiFactory factory) : IClassFixture<KubicoApi
         var childSeesCalendar = await child.GetAsync($"{events}?from={tomorrow:yyyy-MM-dd}&to={tomorrow:yyyy-MM-dd}");
         var childCreatesEvent = await child.PostAsJsonAsync(events, AllDay("Festa", tomorrow), TestJson.Options);
         var partnerCreatesEvent = await partner.PostAsJsonAsync(events, AllDay("Jantar", tomorrow), TestJson.Options);
-        var problem = await childCreatesEvent.Content.ReadFromJsonAsync<Microsoft.AspNetCore.Mvc.ProblemDetails>(TestJson.Options);
+        var dinner = await partnerCreatesEvent.Content.ReadFromJsonAsync<CalendarEventDto>(TestJson.Options);
+        var childDeletesDinner = await child.DeleteAsync($"{events}/{dinner!.Id}");
+        var problem = await childDeletesDinner.Content.ReadFromJsonAsync<Microsoft.AspNetCore.Mvc.ProblemDetails>(TestJson.Options);
 
         var access = childMe.Households.Single(h => h.Id == household.Id).Access;
         Assert.Equal(ModuleAccess.Participate, access[HouseholdModule.Shopping]);
         Assert.Equal(ModuleAccess.Participate, access[HouseholdModule.Chores]);
-        Assert.Equal(ModuleAccess.View, access[HouseholdModule.Calendar]);
+        Assert.Equal(ModuleAccess.Participate, access[HouseholdModule.Calendar]);
         Assert.Equal(ModuleAccess.Participate, access[HouseholdModule.Rewards]);
         Assert.All(adultHousehold!.MyAccess.Values, a => Assert.Equal(ModuleAccess.Manage, a));
         Assert.Equal(HttpStatusCode.Created, childAddsItem.StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, childCreatesList.StatusCode);
         Assert.Equal(HttpStatusCode.OK, childSeesCalendar.StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, childCreatesEvent.StatusCode);
-        Assert.Equal("Não tens permissão para isto em Calendário.", problem!.Title);
+        Assert.Equal(HttpStatusCode.Created, childCreatesEvent.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, childDeletesDinner.StatusCode);
+        Assert.Equal("Só podes mudar o que tu marcaste.", problem!.Title);
         Assert.Equal(HttpStatusCode.Created, partnerCreatesEvent.StatusCode);
     }
 
@@ -79,7 +82,7 @@ public class PermissionTests(KubicoApiFactory factory) : IClassFixture<KubicoApi
         var byAdult = await partner.PutAsJsonAsync(url, new SavePermissionsRequest([
             Role(HouseholdRole.Child, (HouseholdModule.Rewards, ModuleAccess.None)),
         ]), TestJson.Options);
-        var halfCalendar = await admin.PutAsJsonAsync(url, new SavePermissionsRequest([
+        var ownCalendar = await admin.PutAsJsonAsync(url, new SavePermissionsRequest([
             Role(HouseholdRole.Guest, (HouseholdModule.Calendar, ModuleAccess.Participate)),
         ]), TestJson.Options);
         var forAdmins = await admin.PutAsJsonAsync(url, new SavePermissionsRequest([
@@ -97,7 +100,7 @@ public class PermissionTests(KubicoApiFactory factory) : IClassFixture<KubicoApi
 
         Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, byAdult.StatusCode);
-        Assert.Equal(HttpStatusCode.BadRequest, halfCalendar.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, ownCalendar.StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, forAdmins.StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, strangerReads.StatusCode);
         Assert.Equal([HouseholdRole.Adult, HouseholdRole.Child, HouseholdRole.Guest], permissions.Roles.Select(r => r.Role));
@@ -112,7 +115,8 @@ public class PermissionTests(KubicoApiFactory factory) : IClassFixture<KubicoApi
 
         // Voltar ao habitual: a avó volta a ver as compras.
         var reset = await admin.PutAsJsonAsync(url, new SavePermissionsRequest([
-            Role(HouseholdRole.Guest, (HouseholdModule.Shopping, ModuleAccess.Participate), (HouseholdModule.Chores, ModuleAccess.Participate)),
+            Role(HouseholdRole.Guest, (HouseholdModule.Shopping, ModuleAccess.Participate), (HouseholdModule.Chores, ModuleAccess.Participate),
+                (HouseholdModule.Calendar, ModuleAccess.View)),
         ]), TestJson.Options);
         var reread = await guest.GetFromJsonAsync<HouseholdPermissionsDto>(url, TestJson.Options);
 

@@ -33,7 +33,7 @@ enum HouseholdRole {
 enum HouseholdModule {
   shopping('Shopping', 'Compras', 'adiciona e marca artigos'),
   chores('Chores', 'Tarefas', 'conclui as suas tarefas'),
-  calendar('Calendar', 'Calendário', null),
+  calendar('Calendar', 'Calendário', 'marca os seus eventos'),
   rewards('Rewards', 'Recompensas', 'pede recompensas'),
   meals('Meals', 'Refeições', 'planeia as refeições'),
   expenses('Expenses', 'Despesas', 'regista as suas despesas'),
@@ -46,15 +46,10 @@ enum HouseholdModule {
 
   String get label => _label.tr;
 
-  final String? _participateMeans;
+  final String _participateMeans;
 
-  /// O que "usa" quer dizer nesta área. No calendário não há meio-termo: ou só se vê, ou gere-se.
-  String? get participateMeans => _participateMeans?.tr;
-
-  List<ModuleAccess> get levels => [
-    for (final a in ModuleAccess.values)
-      if (participateMeans != null || a != ModuleAccess.participate) a,
-  ];
+  /// O que "usa" quer dizer nesta área.
+  String get participateMeans => _participateMeans.tr;
 
   static HouseholdModule? fromApi(Object? value) => values.where((m) => m.apiValue == value).firstOrNull;
 }
@@ -79,13 +74,13 @@ enum ModuleAccess {
 
   static ModuleAccess fromApi(Object? value) => values.firstWhere((a) => a.apiValue == value, orElse: () => none);
 
-  /// O habitual (igual ao do servidor): adultos gerem tudo; crianças e convidados usam, e no calendário só veem.
-  /// As despesas não aparecem às crianças (é dinheiro dos adultos).
+  /// O habitual (igual ao do servidor): adultos gerem tudo; crianças e convidados usam, mas no calendário os convidados
+  /// só veem. As despesas não aparecem às crianças (é dinheiro dos adultos).
   static ModuleAccess defaultFor(HouseholdRole role, HouseholdModule module) => role.canManageContent
       ? manage
       : role == HouseholdRole.child && module == HouseholdModule.expenses
       ? none
-      : module == HouseholdModule.calendar
+      : role == HouseholdRole.guest && module == HouseholdModule.calendar
       ? view
       : participate;
 
@@ -1801,8 +1796,46 @@ class Holiday {
 }
 
 /// O calendário de um intervalo de dias: eventos, as suas ocorrências e os feriados nacionais.
+/// Uma tarefa no dia do seu prazo: vê-se no calendário, mas marca-se nas Tarefas.
+class DueChore {
+  const DueChore({required this.id, required this.title, required this.dueDate, this.assigneeUserId});
+
+  final String id;
+  final String title;
+  final DateTime dueDate;
+  final String? assigneeUserId;
+
+  factory DueChore.fromJson(Map<String, dynamic> json) => DueChore(
+    id: json['id'] as String,
+    title: json['title'] as String,
+    dueDate: DateTime.parse(json['dueDate'] as String),
+    assigneeUserId: json['assigneeUserId'] as String?,
+  );
+}
+
+/// Uma hora em que todos os escolhidos estão livres, e até quando.
+class FreeSlot {
+  const FreeSlot(this.start, this.freeUntil);
+
+  final DateTime start;
+  final DateTime freeUntil;
+
+  factory FreeSlot.fromJson(Map<String, dynamic> json) => FreeSlot(
+    DateTime.parse(json['startsAt'] as String).toLocal(),
+    DateTime.parse(json['freeUntil'] as String).toLocal(),
+  );
+}
+
 class CalendarRange {
-  CalendarRange({required this.events, required this.occurrences, required this.holidays, this.payments = const []});
+  CalendarRange({
+    required this.events,
+    required this.occurrences,
+    required this.holidays,
+    this.payments = const [],
+    this.chores = const [],
+    this.absences = const [],
+    this.myReminders = const {},
+  });
 
   final Map<String, CalendarEvent> events;
   final List<CalendarOccurrence> occurrences;
@@ -1810,6 +1843,13 @@ class CalendarRange {
 
   /// Os pagamentos que vencem no intervalo (vazio para quem não os vê). Não são eventos.
   final List<DuePayment> payments;
+
+  /// As tarefas com prazo no intervalo (vazio para quem não as vê) e quem está fora. Também não são eventos.
+  final List<DueChore> chores;
+  final List<MemberAbsence> absences;
+
+  /// O lembrete que escolhi para mim em cada evento (vazio: não me lembres); sem entrada, vale o do evento.
+  final Map<String, List<int>> myReminders;
 
   /// As ocorrências de cada dia (chave [dayKey]), pela ordem do servidor, construídas uma vez (P5): antes, cada uma das
   /// 42 células do mês percorria todas as ocorrências (milhares numa casa cheia) a cada desenho.
@@ -1830,6 +1870,11 @@ class CalendarRange {
   List<DuePayment> paymentsOn(DateTime day) => [
     for (final p in payments)
       if (dayKey(p.dueDate) == dayKey(day)) p,
+  ];
+
+  List<DueChore> choresOn(DateTime day) => [
+    for (final c in chores)
+      if (dayKey(c.dueDate) == dayKey(day)) c,
   ];
 
   Holiday? holidayOn(DateTime day) => _holidays[dayKey(day)];
@@ -1871,6 +1916,14 @@ class CalendarRange {
       occurrences: [for (final o in occurrences) CalendarOccurrence.fromJson(o as Map<String, dynamic>)],
       holidays: [for (final h in holidays) Holiday.fromJson(h as Map<String, dynamic>)],
       payments: [for (final p in json['payments'] as List? ?? const []) DuePayment.fromJson(p as Map<String, dynamic>)],
+      chores: [for (final c in json['chores'] as List? ?? const []) DueChore.fromJson(c as Map<String, dynamic>)],
+      absences: [
+        for (final a in json['absences'] as List? ?? const []) MemberAbsence.fromJson(a as Map<String, dynamic>),
+      ],
+      myReminders: {
+        for (final e in (json['myReminders'] as Map<String, dynamic>? ?? const {}).entries)
+          e.key: [for (final m in e.value as List) m as int],
+      },
     );
   }
 }

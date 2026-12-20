@@ -416,6 +416,9 @@ public static partial class Texts
         ["Só quem criou este evento o pode tornar privado."] = "Only the person who created this event can make it private.",
         ["Esta série é privada. Para partilhar só um dia, cria um evento à parte."] =
             "This series is private. To share just one day, create a separate event.",
+        ["Só podes mudar o que tu marcaste."] = "You can only change what you added.",
+        ["Escolhe uma ou mais pessoas desta casa."] = "Choose one or more people in this household.",
+        ["Escolhe uma duração entre 15 minutos e 12 horas."] = "Choose a length between 15 minutes and 12 hours.",
         ["O teu dia"] = "Your day",
         ["{0} às {1}"] = "{0} at {1}",
         ["+{0} eventos"] = "+{0} events",
@@ -570,10 +573,7 @@ public static partial class Texts
         ["Não tens permissão para isto em Calendário."] = "You don't have permission for this in Calendar.",
         ["Não tens permissão para isto em Recompensas."] = "You don't have permission for this in Rewards.",
         ["O administrador tem sempre acesso a tudo."] = "The admin always has access to everything.",
-        ["Esse acesso não existe em Compras."] = "That access level doesn't exist in Shopping.",
-        ["Esse acesso não existe em Tarefas."] = "That access level doesn't exist in Chores.",
-        ["Esse acesso não existe em Calendário."] = "That access level doesn't exist in Calendar.",
-        ["Esse acesso não existe em Recompensas."] = "That access level doesn't exist in Rewards.",
+        ["Esse acesso não existe."] = "That access level doesn't exist.",
         ["Essa área não existe."] = "That area doesn't exist.",
         ["Não pertences a este agregado."] = "You're not a member of this household.",
 

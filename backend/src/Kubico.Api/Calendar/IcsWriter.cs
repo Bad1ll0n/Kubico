@@ -32,7 +32,9 @@ public sealed class IcsWriter
         _tzid = TimeZoneInfo.TryFindSystemTimeZoneById(household.TimeZoneId, out _) ? household.TimeZoneId : "UTC";
     }
 
-    public string Write(IReadOnlyList<CalendarEvent> events, DateTimeOffset now)
+    /// <summary>Com <paramref name="myReminders"/>, os lembretes que quem subscreve escolheu para si ganham aos do evento.</summary>
+    public string Write(
+        IReadOnlyList<CalendarEvent> events, DateTimeOffset now, IReadOnlyDictionary<Guid, EventReminder>? myReminders = null)
     {
         var series = events.Where(e => e.SeriesId is null).ToDictionary(e => e.Id);
         var replaced = events
@@ -62,7 +64,8 @@ public sealed class IcsWriter
             var parent = calendarEvent.SeriesId is { } seriesId ? series.GetValueOrDefault(seriesId) : null;
             if (calendarEvent.SeriesId is null || parent is not null)
             {
-                lines.AddRange(Event(calendarEvent, parent, replaced));
+                var reminders = myReminders is null ? null : EventReminder.For(calendarEvent, myReminders)?.Minutes;
+                lines.AddRange(Event(calendarEvent, parent, replaced, reminders ?? calendarEvent.ReminderMinutes));
             }
         }
 
@@ -77,7 +80,8 @@ public sealed class IcsWriter
         return builder.ToString();
     }
 
-    private IEnumerable<string> Event(CalendarEvent e, CalendarEvent? parent, HashSet<(Guid, DateOnly)> replaced)
+    private IEnumerable<string> Event(
+        CalendarEvent e, CalendarEvent? parent, HashSet<(Guid, DateOnly)> replaced, IReadOnlyList<int> reminders)
     {
         yield return "BEGIN:VEVENT";
 
@@ -131,7 +135,7 @@ public sealed class IcsWriter
         }
 
         // Os lembretes (F4-11): um VALARM por cada, com o mesmo tempo antes (nos de dia inteiro, antes das 9h).
-        foreach (var minutes in e.ReminderMinutes)
+        foreach (var minutes in reminders)
         {
             var before = e.IsAllDay ? minutes - 9 * 60 : minutes;
             yield return "BEGIN:VALARM";

@@ -367,6 +367,7 @@ void main() {
         builder: (context) => TextButton(
           onPressed: () => showCalendarEventEditor(
             context,
+            householdId: 'h1',
             members: [
               Member.fromJson(_member('mae', 'Mãe', 'Admin')),
               Member.fromJson(_member('rita', 'Rita', 'Child', child: true)),

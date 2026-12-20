@@ -1,11 +1,13 @@
 import 'dart:convert';
 
+import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:kubico/src/api/api_client.dart';
 import 'package:kubico/src/api/models.dart';
+import 'package:kubico/src/notifications/open_notification.dart';
 import 'package:kubico/src/realtime/household_realtime.dart';
 import 'package:kubico/src/session/session_controller.dart';
 import 'package:kubico/src/session/token_store.dart';
@@ -135,6 +137,16 @@ class _FakeApi {
   /// Os pagamentos que vencem no intervalo (fase 5E).
   List<Map<String, dynamic>> payments = [];
 
+  /// As tarefas com prazo, quem está fora e os lembretes escolhidos por quem pergunta (fase 5G).
+  List<Map<String, dynamic>> chores = [];
+  List<Map<String, dynamic>> absences = [];
+  Map<String, List<int>> myReminders = {};
+  final reminderChanges = <(String, Object?)>[];
+
+  /// Os eventos mudados por inteiro (PUT) e as procuras de horas livres.
+  final puts = <Map<String, dynamic>>[];
+  final searches = <Map<String, dynamic>>[];
+
   final ranges = <String>[];
   final posts = <Map<String, dynamic>>[];
 
@@ -183,6 +195,20 @@ class _FakeApi {
       final body = jsonDecode(request.body) as Map<String, dynamic>;
       return _json({..._football, 'id': 'e9', 'title': body['title'], 'seriesId': 'e1', 'recurrence': null}, 201);
     }
+    if (path.endsWith('/my-reminder')) {
+      reminderChanges.add((path.split('/')[5], (jsonDecode(request.body) as Map<String, dynamic>)['minutes']));
+      return http.Response('', 204);
+    }
+    if (path.endsWith('/free-slots')) {
+      searches.add(jsonDecode(request.body) as Map<String, dynamic>);
+      return _json([
+        {'startsAt': _at(11, 12, 18, 15), 'freeUntil': _at(11, 12, 20)},
+      ]);
+    }
+    if (path.startsWith('/api/households/h1/events/') && request.method == 'PUT') {
+      puts.add(jsonDecode(request.body) as Map<String, dynamic>);
+      return _json({..._dentist, 'id': path.split('/').last});
+    }
     if (path == '/api/households/h1/events' && request.method == 'POST') {
       posts.add(jsonDecode(request.body) as Map<String, dynamic>);
       return _json(_dentist, 201);
@@ -195,6 +221,9 @@ class _FakeApi {
         'events': [...calendar['events'] as List, for (final (event, _) in extra) event],
         'occurrences': [...calendar['occurrences'] as List, for (final (_, occurrence) in extra) occurrence],
         'payments': payments,
+        'chores': chores,
+        'absences': absences,
+        'myReminders': myReminders,
       });
     }
     return http.Response('', 404);
@@ -368,9 +397,9 @@ void main() {
     expect(find.text('Ginásio'), findsNothing);
   });
 
-  testWidgets('mostra boleias, conflitos e feriados; crianças só veem', (tester) async {
+  testWidgets('mostra boleias, conflitos e feriados; os convidados só veem', (tester) async {
     final api = _FakeApi();
-    await _pump(tester, api, HouseholdRole.child);
+    await _pump(tester, api, HouseholdRole.guest);
 
     expect(api.ranges, ['from=2026-10-26&to=2026-12-06']);
     expect(find.text('Novembro de 2026'), findsOneWidget);
@@ -378,7 +407,7 @@ void main() {
     expect(find.text('Futebol'), findsOneWidget);
     expect(find.textContaining('Leva: Mãe · Vai buscar: Pai'), findsOneWidget);
     expect(find.text('Mãe tem outro compromisso a essa hora'), findsOneWidget, reason: 'o conflito vê-se sem tooltip');
-    expect(find.text('Novo evento'), findsNothing, reason: 'crianças não criam eventos');
+    expect(find.text('Novo evento'), findsNothing, reason: 'os convidados não criam eventos');
 
     await tester.tap(find.byKey(ValueKey(DateTime(2026, 11, 1))));
     await tester.pumpAndSettle();
@@ -603,6 +632,177 @@ void main() {
     });
   });
 
+  group('o calendário de cada um (fase 5G)', () {
+    // A escolha "Eu · Casa" guarda-se por pessoa: cada teste começa sem nenhuma.
+    setUp(() => CalendarPeople.restore(MemoryKeyValueStore()));
+
+    (Map<String, dynamic>, Map<String, dynamic>) at11(
+      String id,
+      String title,
+      String createdBy, {
+      List<int> reminders = const [],
+    }) => (
+      {..._dentist, 'id': id, 'title': title, 'createdByUserId': createdBy, 'reminderMinutes': reminders},
+      {..._dentistOccurrence, 'eventId': id, 'conflictUserIds': <String>[]},
+    );
+
+    Map<String, dynamic> chore(String title, {String? who, String due = '2026-11-11'}) => {
+      'id': title,
+      'title': title,
+      'dueDate': due,
+      'assigneeUserId': who,
+    };
+
+    testWidgets('as tarefas, os pagamentos e quem está fora veem-se ao lado dos eventos, de quem se escolhe', (
+      tester,
+    ) async {
+      final api = _FakeApi()
+        ..chores = [chore('Lixo', who: 'dad'), chore('Regar'), chore('Estudar', who: 'kid')]
+        ..absences = [
+          {'id': 'a1', 'householdId': 'h1', 'userId': 'mom', 'startDate': '2026-11-11', 'endDate': '2026-11-12'},
+        ];
+      await _pump(tester, api, HouseholdRole.adult, me: 'dad');
+      await tester.tap(find.byKey(ValueKey(DateTime(2026, 11, 11))));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Lixo'), findsOneWidget);
+      expect(find.text('Regar'), findsOneWidget);
+      expect(find.text('Estudar'), findsNothing);
+      expect(find.text('Mãe está fora'), findsNothing);
+
+      await tester.tap(find.text('Casa'));
+      await tester.pumpAndSettle();
+      expect(find.text('Estudar'), findsOneWidget);
+      expect(find.text('Mãe está fora'), findsOneWidget);
+
+      // Tocar numa tarefa leva às Tarefas, onde se marca.
+      OpenNotification.requested.value = null;
+      addTearDown(() => OpenNotification.requested.value = null);
+      await tester.tap(find.text('Lixo'));
+      expect(OpenNotification.requested.value?.module, HouseholdModule.chores);
+
+      await tester.tap(find.text('Semana'));
+      await tester.pumpAndSettle();
+      expect(find.text('Mãe está fora'), findsNWidgets(2));
+      expect(find.text('+2'), findsOneWidget, reason: 'num dia cheio, o resto vê-se ao abrir o dia');
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('uma criança muda o que marcou, sem pessoas nem boleias; nos dos outros só escolhe o seu lembrete', (
+      tester,
+    ) async {
+      final api = _FakeApi()
+        ..extra.addAll([
+          at11('mine', 'Teste', 'kid'),
+          at11('other', 'Consulta', 'mom', reminders: [30]),
+        ]);
+      await _pump(tester, api, HouseholdRole.child, me: 'kid');
+
+      await tester.tap(find.text('Consulta'));
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(TextField, 'O que é?'), findsNothing);
+      await tester.tap(find.text('Como no evento: 30 minutos antes'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('1 hora antes').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Guardar'));
+      await tester.pumpAndSettle();
+      expect(api.reminderChanges.single.$1, 'other');
+      expect(api.reminderChanges.single.$2, [60]);
+      expect(api.puts, isEmpty);
+
+      await tester.tap(find.text('Teste'));
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(TextField, 'O que é?'), findsOneWidget);
+      expect(find.text('Quem leva'), findsNothing);
+      expect(find.text('Encontrar uma hora livre'), findsNothing);
+      expect(find.textContaining('Quem gere o calendário também vê'), findsOneWidget);
+      await tester.tap(find.text('Cancelar'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Novo evento'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.widgetWithText(TextField, 'O que é?'), 'Anos da Ana');
+      await tester.pump();
+      await tester.tap(find.text('Guardar'));
+      await tester.pumpAndSettle();
+      expect(api.posts.single['participantUserIds'], ['kid']);
+    });
+
+    testWidgets('mudar só o meu lembrete não mexe no evento; mudar o evento não perde os lembretes que ele tem', (
+      tester,
+    ) async {
+      final api = _FakeApi()
+        ..extra.add(at11('e5', 'Consulta', 'mom', reminders: [30, 1440]))
+        ..myReminders = {
+          'e5': [10],
+        };
+      await _pump(tester, api, HouseholdRole.adult, me: 'dad');
+      await tester.tap(find.text('Casa'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('O teu lembrete: 10 minutos antes'), findsOneWidget);
+
+      await tester.tap(find.text('Consulta'));
+      await tester.pumpAndSettle();
+      expect(find.text('30 minutos antes + 1 dia antes'), findsOneWidget);
+      await tester.ensureVisible(find.text('10 minutos antes').last);
+      await tester.tap(find.text('10 minutos antes').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Não me lembres').last);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Guardar'));
+      await tester.tap(find.text('Guardar'));
+      await tester.pumpAndSettle();
+      expect(api.puts, isEmpty);
+      expect(api.reminderChanges.single.$2, isEmpty);
+
+      await tester.tap(find.text('Consulta'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.widgetWithText(TextField, 'O que é?'), 'Consulta da Rita');
+      await tester.ensureVisible(find.text('Guardar'));
+      await tester.tap(find.text('Guardar'));
+      await tester.pumpAndSettle();
+      expect(api.puts.single['reminderMinutes'], [30, 1440]);
+      expect(api.reminderChanges, hasLength(1));
+    });
+
+    for (final scale in [1.0, 2.0]) {
+      testWidgets('encontrar uma hora livre passa o evento para lá com quem se escolheu (letra × $scale)', (
+        tester,
+      ) async {
+        final api = _FakeApi();
+        await withClock(Clock.fixed(DateTime(2026, 11, 10, 9)), () async {
+          await _pump(tester, api, HouseholdRole.adult, me: 'dad', textScale: scale, size: Size(420 * scale, 2400));
+          await tester.tap(find.text('Novo evento'));
+          await tester.pumpAndSettle();
+          await tester.enterText(find.widgetWithText(TextField, 'O que é?'), 'Jantar');
+          await tester.ensureVisible(find.text('Encontrar uma hora livre'));
+          await tester.tap(find.text('Encontrar uma hora livre'));
+          await tester.pumpAndSettle();
+          await tester.tap(find.widgetWithText(FilterChip, 'Rita').last);
+          await tester.pumpAndSettle();
+
+          expect(api.searches.first['userIds'], ['dad']);
+          expect(api.searches.last['userIds'], ['dad', 'kid']);
+          expect(api.searches.last['durationMinutes'], 60);
+          expect((api.searches.last['from'], api.searches.last['to']), ('2026-11-10', '2026-11-16'));
+          await tester.ensureVisible(find.text('Livre das 18:15 às 20:00'));
+          await tester.tap(find.text('Livre das 18:15 às 20:00'));
+          await tester.pumpAndSettle();
+          await tester.ensureVisible(find.text('Guardar'));
+          await tester.tap(find.text('Guardar'));
+          await tester.pumpAndSettle();
+        });
+
+        expect(tester.takeException(), isNull);
+        final body = api.posts.single;
+        expect(DateTime.parse(body['startsAt'] as String).toLocal(), DateTime(2026, 11, 12, 18, 15));
+        expect(DateTime.parse(body['endsAt'] as String).toLocal(), DateTime(2026, 11, 12, 19, 15));
+        expect(body['participantUserIds'], ['dad', 'kid']);
+      });
+    }
+  });
+
   testWidgets('um adulto cria um evento e é avisado do conflito', (tester) async {
     final api = _FakeApi();
     await _pump(tester, api, HouseholdRole.adult);
@@ -719,17 +919,19 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(find.text('Futebol'), findsOneWidget);
 
-    // Uma criança só vê: tocar no evento abre o dia.
+    // O evento é de outra pessoa: tocar nele mostra-o, com o lembrete de quem o abre.
     await tester.ensureVisible(find.text('Futebol'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Futebol'));
     await tester.pumpAndSettle();
-    expect(find.text('Terça-feira, 10 de novembro'), findsWidgets, reason: 'a vista de dia (título e cabeçalho)');
+    expect(find.textContaining('Terça-feira, 10 de novembro, 10:00'), findsOneWidget);
+    expect(find.text('O meu lembrete'), findsWidgets);
+    expect(tester.takeException(), isNull);
+    await tester.ensureVisible(find.text('Guardar'));
+    await tester.tap(find.text('Guardar'));
+    await tester.pumpAndSettle();
+    expect(api.reminderChanges, isEmpty);
 
-    await tester.tap(find.byTooltip('Vista'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Semana').last);
-    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('week-day-20261111')));
     await tester.pumpAndSettle();
     expect(find.text('Quarta-feira, 11 de novembro'), findsWidgets);

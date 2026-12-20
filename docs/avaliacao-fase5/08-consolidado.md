@@ -12,7 +12,8 @@ Versão `6fc194d`, 19/12/2026. Junta os relatórios 01 a 07. Os achados marcados
 - Tamanho da web: `main.dart.wasm` com 1 417 221 bytes comprimidos; o limite do CI subiu de 1 400 000 para 1 450 000 (o do JavaScript não mudou). Não há bibliotecas a mais, e reduzir a Nunito só compensa (62 KB) sem o cirílico, que faz falta nos nomes: ficou como está.
 - 5F feito (eventos privados): "Quem vê?" no editor (toda a casa; os outros veem «Ocupado»; só eu), a escolha por conta ligada e no endereço subscrito, e testes que procuram um texto secreto em cada saída do servidor, com a sessão de cada pessoa (o administrador incluído). Esses testes encontraram uma fuga que a revisão não tinha: a exportação da conta levava o histórico com o título de um evento que outra pessoa tornara privado. Um evento privado fica só na casa onde foi criado.
 - Tamanho da web depois do 5F: `main.dart.js` com 1 237 058 bytes comprimidos e `main.dart.wasm` com 1 421 573.
-- 5G e 5H por fazer.
+- 5G feito (lembretes por pessoa, as crianças marcam as suas coisas, tarefas, pagamentos e ausências no calendário, tempo livre comum). Os eventos privados dos outros não contam no tempo livre, e a app avisa disso. Web: `main.dart.js` com 1 235 226 bytes comprimidos e `main.dart.wasm` com 1 426 504.
+- 5H por fazer (espera o D3).
 
 ## Veredicto
 

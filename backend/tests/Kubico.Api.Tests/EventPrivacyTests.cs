@@ -115,8 +115,10 @@ public sealed class EventPrivacyTests : IDisposable
                 var change = await person.Client.PutAsJsonAsync(
                     $"{Events}/{id}/occurrences/{Day:yyyy-MM-dd}?scope=this", Shared("Apanhado"), TestJson.Options);
                 var remove = await person.Client.DeleteAsync($"{Events}/{id}/occurrences/{Day:yyyy-MM-dd}?scope=following");
-                // Quem gere o calendário recebe o mesmo 404 de um evento que não existe; os outros, o 403 de sempre.
-                var expected = person == _ana || person == _rui || person == _stranger ? HttpStatusCode.NotFound : HttpStatusCode.Forbidden;
+                var reminder = await person.Client.PutAsJsonAsync($"{Events}/{id}/my-reminder", new MyReminderRequest([10]), TestJson.Options);
+                // Quem marca coisas no calendário recebe o mesmo 404 de um evento que não existe; quem só vê, o 403 de sempre.
+                var expected = person == _guest ? HttpStatusCode.Forbidden : HttpStatusCode.NotFound;
+                Assert.Equal(HttpStatusCode.NotFound, reminder.StatusCode);
                 Assert.All([put, delete, change, remove], r => Assert.Equal(expected, r.StatusCode));
             }
         }
@@ -614,7 +616,7 @@ public sealed class EventPrivacyTests : IDisposable
         string[] expected =
         [
             "Activity/ActivityLog.cs", "Auth/AccountEndpoints.cs", "Calendar/CalendarEndpoints.cs", "Calendar/CalendarFeedEndpoints.cs",
-            "Calendar/CalendarVisibility.cs", "Calendar/Sync/CalendarSyncService.cs", "Common/Maintenance.cs",
+            "Calendar/CalendarVisibility.cs", "Calendar/FreeTimeEndpoints.cs", "Calendar/Sync/CalendarSyncService.cs", "Common/Maintenance.cs",
             "Households/MembershipService.cs", "Notifications/ReminderService.cs",
         ];
         var found = Directory.EnumerateFiles(api, "*.cs", SearchOption.AllDirectories)

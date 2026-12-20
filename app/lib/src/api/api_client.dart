@@ -874,6 +874,36 @@ class ApiClient {
   Future<CalendarEvent> updateEvent(String householdId, String eventId, CalendarEventDraft draft) async =>
       CalendarEvent.fromJson(await _send('PUT', '${_eventsPath(householdId)}/$eventId', body: draft.toJson()));
 
+  /// O meu lembrete num evento: null volta ao do evento, e uma lista vazia é não ser lembrado.
+  Future<void> setMyReminder(String householdId, String eventId, List<int>? minutes) =>
+      _send('PUT', '${_eventsPath(householdId)}/$eventId/my-reminder', body: {'minutes': minutes});
+
+  /// Até 5 horas em que [people] estão livres, entre [from] e [to] (inclusive) e entre as horas do dia indicadas.
+  Future<List<FreeSlot>> findFreeSlots(
+    String householdId, {
+    required Iterable<String> people,
+    required int minutes,
+    required DateTime from,
+    required DateTime to,
+    required int firstHour,
+    required int lastHour,
+  }) async {
+    String hour(int h) => '${h.toString().padLeft(2, '0')}:00:00';
+    final json = await _send(
+      'POST',
+      '${_eventsPath(householdId)}/free-slots',
+      body: {
+        'userIds': [...people],
+        'durationMinutes': minutes,
+        'from': apiDate(from),
+        'to': apiDate(to),
+        'earliest': hour(firstHour),
+        'latest': hour(lastHour),
+      },
+    );
+    return [for (final s in json as List) FreeSlot.fromJson(s as Map<String, dynamic>)];
+  }
+
   Future<void> deleteEvent(String householdId, String eventId) =>
       _send('DELETE', '/api/households/$householdId/events/$eventId');
 

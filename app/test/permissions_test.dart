@@ -63,9 +63,9 @@ void main() {
     expect(guest.accessTo(HouseholdModule.shopping).canView, isFalse);
     expect(guest.accessTo(HouseholdModule.chores).canParticipate, isFalse);
     expect(guest.accessTo(HouseholdModule.rewards).canParticipate, isTrue);
-    expect(oldServer.accessTo(HouseholdModule.calendar), ModuleAccess.view);
+    expect(oldServer.accessTo(HouseholdModule.calendar), ModuleAccess.participate);
     expect(oldServer.accessTo(HouseholdModule.shopping), ModuleAccess.participate);
-    expect(HouseholdModule.calendar.levels, isNot(contains(ModuleAccess.participate)));
+    expect(ModuleAccess.defaultFor(HouseholdRole.guest, HouseholdModule.calendar), ModuleAccess.view);
   });
 
   testWidgets('o administrador escolhe o que os convidados veem e guarda', (tester) async {
@@ -108,11 +108,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Repor o habitual'), findsOneWidget);
 
-    // No calendário não há "Usa": abrir a lista não acrescenta nenhum (os que se veem são os já escolhidos).
-    final chosenUsa = find.text('Usa').evaluate().length;
     await tester.tap(find.byKey(const ValueKey('Child-Calendar')));
     await tester.pumpAndSettle();
-    expect(find.text('Usa').evaluate().length, chosenUsa);
+    // No calendário também há "Usa" (marcar só as próprias coisas).
+    expect(find.text('Usa'), findsWidgets);
     await tester.tap(find.text('Gere tudo').last);
     await tester.pumpAndSettle();
 

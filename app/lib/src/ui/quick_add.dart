@@ -19,7 +19,7 @@ import 'theme.dart';
 enum QuickAdd { event, chore, item, expense, payment, assistant }
 
 List<QuickAdd> quickAddsFor(HouseholdSummary household) => [
-  if (household.accessTo(HouseholdModule.calendar).canManage) QuickAdd.event,
+  if (household.accessTo(HouseholdModule.calendar).canParticipate) QuickAdd.event,
   if (household.accessTo(HouseholdModule.chores).canManage) QuickAdd.chore,
   if (household.accessTo(HouseholdModule.shopping).canParticipate) QuickAdd.item,
   if (household.accessTo(HouseholdModule.expenses).canParticipate) QuickAdd.expense,
@@ -89,10 +89,12 @@ Future<void> showQuickAdd(
       case QuickAdd.event:
         final result = await showCalendarEventEditor(
           context,
+          householdId: household.id,
           members: details.members,
           day: details.todayAt(clock.now()),
           participants: [?me],
           me: me,
+          canManage: household.accessTo(HouseholdModule.calendar).canManage,
         );
         if (result is! CalendarEventSaved) return;
         final saved = await api.createEvent(household.id, result.draft);

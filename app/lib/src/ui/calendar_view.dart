@@ -7,12 +7,14 @@ import 'package:provider/provider.dart';
 import '../api/api_client.dart';
 import '../api/models.dart';
 import '../l10n/strings.dart';
+import '../notifications/open_notification.dart';
 import '../realtime/coalesced_reload.dart';
 import '../realtime/household_realtime.dart';
 import '../session/session_controller.dart';
 import 'calendar_event_editor.dart';
 import 'calendar_people.dart';
 import 'calendar_privacy.dart';
+import 'calendar_reminder.dart';
 import 'payment_amounts.dart';
 import 'payments_view.dart' show describeDue, paymentIcon;
 import 'calendar_week_grid.dart';
@@ -243,7 +245,11 @@ class _CalendarViewState extends State<CalendarView> {
         _reload.request();
       case CalendarChanged(:final householdId) when householdId == _householdId:
         _reload.request();
-      case PaymentsChanged():
+      case PaymentsChanged() || AbsencesChanged():
+        _reload.request();
+      case ChoreUpserted(:final chore) when chore.householdId == _householdId && _isOnCalendar(chore):
+        _reload.request();
+      case ChoreDeleted(:final choreId) when _calendar?.chores.any((c) => c.id == choreId) ?? false:
         _reload.request();
       // Os nomes e as cores vêm dos membros: só se voltam a pedir quando eles mudam.
       case MembersChanged(:final householdId) when householdId == _householdId:
@@ -251,6 +257,13 @@ class _CalendarViewState extends State<CalendarView> {
       default:
         break;
     }
+  }
+
+  /// Se a tarefa está no calendário, ou passou a ter prazo no intervalo à vista.
+  bool _isOnCalendar(Chore chore) {
+    if (_calendar?.chores.any((c) => c.id == chore.id) ?? false) return true;
+    final (due, range) = (chore.dueDate, _loadedRange);
+    return due != null && range != null && !due.isBefore(range.$1) && !due.isAfter(range.$2);
   }
 
   void _go(DateTime day, [CalendarMode? mode]) {
@@ -280,21 +293,57 @@ class _CalendarViewState extends State<CalendarView> {
     return '$who ${names.length == 1 ? 'tem'.tr : 'têm'.tr} outro compromisso a essa hora'.tr;
   }
 
+  ModuleAccess get _access => widget.household.accessTo(HouseholdModule.calendar);
+
+  /// Quem gere muda tudo; quem só usa o calendário (as crianças), o que marcou.
+  bool _canEdit(CalendarEvent event) =>
+      !event.isRedacted && (_access.canManage || _access.canParticipate && _me != null && event.createdByUserId == _me);
+
+  /// Abre o evento: para o mudar ou, para quem só o vê, para escolher o seu lembrete.
+  Future<void> _open(CalendarEvent event, CalendarOccurrence occurrence) async {
+    if (_canEdit(event)) return _edit(event, occurrence);
+    final day = occurrence.startDate ?? occurrence.startsAt!;
+    final current = _calendar?.myReminders[event.id];
+    final choice = await showMyReminderSheet(
+      context,
+      event: event,
+      when: occurrence.isAllDay
+          ? formatLongDate(day)
+          : '${formatLongDate(day)}, ${formatTime(occurrence.startsAt!)}–${formatTime(occurrence.endsAt!)}',
+      current: current,
+    );
+    if (choice == null || !mounted || choice.minutes?.join(',') == current?.join(',')) return;
+    await _setMyReminder(event.id, choice.minutes);
+  }
+
+  Future<void> _setMyReminder(String eventId, List<int>? minutes) async {
+    try {
+      await _api.setMyReminder(_householdId, eventId, minutes);
+      await _load(withDetails: false);
+    } catch (e) {
+      if (mounted) showError(context, e);
+    }
+  }
+
   Future<void> _edit([CalendarEvent? event, CalendarOccurrence? occurrence]) async {
     final details = _details;
     if (details == null) return;
     final result = await showCalendarEventEditor(
       context,
+      householdId: _householdId,
+      canManage: _access.canManage,
+      myReminder: _calendar?.myReminders[event?.id],
       members: details.members,
       day: _selected,
       event: event,
       occurrence: occurrence,
       // No calendário de uma pessoa, um evento novo já é dela.
-      participants: [?_person],
+      participants: [_access.canManage ? _person : _me].nonNulls.toList(),
       me: _me,
       seriesVisibility: _calendar?.events[event?.seriesId]?.visibility ?? EventVisibility.household,
     );
     if (result == null || !mounted) return;
+    if (result is CalendarMyReminderSaved) return _setMyReminder(event!.id, result.minutes);
 
     // Num evento que se repete, pergunta se a alteração é só desta ocorrência, das seguintes ou de todas.
     final repeats = event != null && occurrence != null && event.isRecurring;
@@ -307,17 +356,24 @@ class _CalendarViewState extends State<CalendarView> {
         : RecurringScope.all;
     if (scope == null || !mounted) return;
 
+    Future<void> saved(CalendarEvent saved, CalendarEventSaved result) async {
+      if (result.myReminder case final mine?) await _api.setMyReminder(_householdId, saved.id, mine.minutes);
+      await _afterSave(saved);
+    }
+
     try {
       switch (result) {
+        case CalendarMyReminderSaved():
+          break;
         case CalendarEventSaved(:final draft) when event == null:
-          await _afterSave(await _api.createEvent(_householdId, draft));
+          await saved(await _api.createEvent(_householdId, draft), result);
         case CalendarEventSaved(:final draft) when !repeats || scope == RecurringScope.all:
           final series = repeats ? draftForSeries(draft, event, occurrence) : draft;
-          await _afterSave(await _api.updateEvent(_householdId, event!.id, series));
+          await saved(await _api.updateEvent(_householdId, event!.id, series), result);
         case CalendarEventSaved(:final draft):
           final following = scope == RecurringScope.following;
           final date = occurrence!.occurrenceDate;
-          await _afterSave(await _api.updateOccurrence(_householdId, event!.id, date, draft, following: following));
+          await saved(await _api.updateOccurrence(_householdId, event!.id, date, draft, following: following), result);
         case CalendarEventDeleteRequested() when !repeats || scope == RecurringScope.all:
           await _api.deleteEvent(_householdId, event!.id);
           await _load();
@@ -369,10 +425,8 @@ class _CalendarViewState extends State<CalendarView> {
   @override
   Widget build(BuildContext context) {
     final calendar = _calendar;
-    final canManage = widget.household.accessTo(HouseholdModule.calendar).canManage;
-
     return Scaffold(
-      floatingActionButton: canManage
+      floatingActionButton: _access.canParticipate
           ? FloatingActionButton.extended(
               onPressed: _edit,
               icon: const Icon(Icons.add_rounded),
@@ -614,6 +668,12 @@ class _CalendarViewState extends State<CalendarView> {
       final person when p.isPersonal => person == _me,
       final person => p.responsibleUserId == person || p.responsibleUserId == null && _chosen.wholeHouse,
     };
+    // Uma tarefa é de quem a tem; sem ninguém, é da casa toda.
+    bool due(DueChore c) => switch ((_person, c.assigneeUserId)) {
+      (null, final assignee) => !_hidden.contains(assignee),
+      (_, null) => _chosen.wholeHouse,
+      (final person, final assignee) => assignee == person,
+    };
     bool visible(CalendarOccurrence o) => switch (calendar.events[o.eventId]) {
       final event? => _isVisible(event),
       null => false,
@@ -624,6 +684,12 @@ class _CalendarViewState extends State<CalendarView> {
       occurrences: calendar.occurrences.where(visible).toList(),
       holidays: calendar.holidays,
       payments: calendar.payments.where(shows).toList(),
+      chores: calendar.chores.where(due).toList(),
+      absences: [
+        for (final a in calendar.absences)
+          if (_person == null ? !_hidden.contains(a.userId) : a.userId == _person) a,
+      ],
+      myReminders: calendar.myReminders,
     );
   }
 
@@ -647,7 +713,6 @@ class _CalendarViewState extends State<CalendarView> {
     final calendar = _filtered(all);
     final (first, last) = visibleRange(_mode, _selected);
     if (_mode == CalendarMode.week) {
-      final canManage = widget.household.accessTo(HouseholdModule.calendar).canManage;
       return RefreshIndicator(
         onRefresh: _load,
         child: WeekTimeGrid(
@@ -658,11 +723,10 @@ class _CalendarViewState extends State<CalendarView> {
           unavailable: _unavailable,
           nameOf: _nameOf,
           onOpenDay: (day) => _go(day, CalendarMode.day),
-          onTapEvent: canManage
-              ? (event, occurrence) => event.isRedacted
-                    ? _go(occurrence.startDate ?? occurrence.startsAt!, CalendarMode.day)
-                    : _edit(event, occurrence)
-              : null,
+          extrasOn: (day) => _extrasOn(calendar, day),
+          onTapEvent: (event, occurrence) => event.isRedacted
+              ? _go(occurrence.startDate ?? occurrence.startsAt!, CalendarMode.day)
+              : _open(event, occurrence),
         ),
       );
     }
@@ -738,7 +802,7 @@ class _CalendarViewState extends State<CalendarView> {
     final theme = Theme.of(context);
     final holiday = calendar.holidayOn(day);
     final occurrences = calendar.on(day);
-    final payments = calendar.paymentsOn(day);
+    final extras = _extrasOn(calendar, day);
     return [
       (_) => Padding(
         padding: const EdgeInsets.fromLTRB(8, 16, 8, 4),
@@ -747,7 +811,7 @@ class _CalendarViewState extends State<CalendarView> {
           style: theme.textTheme.titleSmall?.copyWith(color: holiday == null ? null : context.kubico.info),
         ),
       ),
-      if (occurrences.isEmpty && (payments.isEmpty || _hiddenOn(day)))
+      if (occurrences.isEmpty && (extras.isEmpty || _hiddenOn(day)))
         (_) => Padding(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
           child: _hiddenOn(day)
@@ -770,24 +834,55 @@ class _CalendarViewState extends State<CalendarView> {
               : Text('Sem eventos.'.tr, style: TextStyle(color: theme.colorScheme.onSurfaceVariant)),
         ),
       for (final o in occurrences) (_) => _tile(o, calendar.events[o.eventId]!, day),
-      for (final p in payments) (_) => _paymentTile(p),
+      for (final e in extras)
+        (_) => ListTile(
+          leading: Icon(e.icon, color: e.color),
+          title: Text(e.title),
+          subtitle: e.detail.isEmpty ? null : Text(e.detail),
+          onTap: e.onTap,
+        ),
     ];
   }
 
-  /// Um pagamento que vence nesse dia (só se vê: trata-se dele no Dinheiro).
-  Widget _paymentTile(DuePayment p) => ListTile(
-    leading: Icon(
-      p.isPersonal ? Icons.lock_rounded : paymentIcon(p.category),
-      color: context.kubico.area(KubicoArea.money).color,
-    ),
-    title: Text(p.name),
-    subtitle: Text(
-      [
-        describeDue(p, _details?.todayAt(clock.now()) ?? DateUtils.dateOnly(clock.now())),
-        if (p.amountCents != null) PaymentAmounts.text(p.amountCents, estimate: p.isEstimate),
-      ].join(' · '),
-    ),
-  );
+  /// O que também conta nesse dia e não é um evento: quem está fora, as tarefas e os pagamentos. Veem-se aqui; tratam-se
+  /// na área deles, que se abre ao tocar.
+  List<CalendarExtra> _extrasOn(CalendarRange calendar, DateTime day) {
+    void open(HouseholdModule module) =>
+        OpenNotification.open(NotificationTarget(householdId: _householdId, module: module));
+    final today = _details?.todayAt(clock.now()) ?? DateUtils.dateOnly(clock.now());
+    return [
+      for (final a in calendar.absences)
+        if (a.covers(day))
+          CalendarExtra(
+            icon: Icons.luggage_rounded,
+            color: context.kubico.info,
+            title: '${_nameOf(a.userId) ?? 'Alguém'.tr} está fora'.tr,
+            detail: ['até ${formatShortDate(a.endDate)}'.tr, ?a.reason].join(' · '),
+          ),
+      for (final c in calendar.choresOn(day))
+        CalendarExtra(
+          icon: Icons.radio_button_unchecked_rounded,
+          color: context.kubico.area(KubicoArea.chores).color,
+          title: c.title,
+          detail: [
+            if (c.assigneeUserId == null) 'Qualquer pessoa'.tr else ?_nameOf(c.assigneeUserId!),
+            if (day.isBefore(today)) 'em atraso'.tr,
+          ].join(' · '),
+          onTap: () => open(HouseholdModule.chores),
+        ),
+      for (final p in calendar.paymentsOn(day))
+        CalendarExtra(
+          icon: p.isPersonal ? Icons.lock_rounded : paymentIcon(p.category),
+          color: context.kubico.area(KubicoArea.money).color,
+          title: p.name,
+          detail: [
+            describeDue(p, today),
+            if (p.amountCents != null) PaymentAmounts.text(p.amountCents, estimate: p.isEstimate),
+          ].join(' · '),
+          onTap: () => open(HouseholdModule.expenses),
+        ),
+    ];
+  }
 
   Widget _tile(CalendarOccurrence occurrence, CalendarEvent event, DateTime day) {
     return _OccurrenceTile(
@@ -797,9 +892,8 @@ class _CalendarViewState extends State<CalendarView> {
       color: _colorFor(event),
       details: _details,
       conflicts: occurrence.conflictUserIds.isEmpty ? null : _unavailable(occurrence.conflictUserIds),
-      onTap: widget.household.accessTo(HouseholdModule.calendar).canManage && !event.isRedacted
-          ? () => _edit(event, occurrence)
-          : null,
+      myReminder: _calendar?.myReminders[event.id],
+      onTap: event.isRedacted ? null : () => _open(event, occurrence),
     );
   }
 }
@@ -852,6 +946,7 @@ class _MonthGrid extends StatelessWidget {
   Widget _cell(DateTime day, DateTime today) {
     final occurrences = calendar.on(day);
     final payments = calendar.paymentsOn(day);
+    final chores = calendar.choresOn(day);
     return _DayCell(
       key: ValueKey(day),
       day: day,
@@ -869,11 +964,15 @@ class _MonthGrid extends StatelessWidget {
           final n => '$n eventos'.tr,
         },
         for (final o in occurrences.take(3)) eventTitle(calendar.events[o.eventId]!, nameOf),
+        for (final a in calendar.absences)
+          if (a.covers(day)) '${nameOf(a.userId) ?? 'Alguém'.tr} está fora'.tr,
+        for (final c in chores) 'tarefa: ${c.title}'.tr,
         for (final p in payments) 'pagamento: ${p.name}'.tr,
         if (occurrences.any((o) => o.conflictUserIds.isNotEmpty)) 'há um conflito'.tr,
       ].join(', '),
       dots: [for (final o in occurrences.take(3)) colorFor(calendar.events[o.eventId]!)],
       hasPayment: payments.isNotEmpty,
+      hasChore: chores.isNotEmpty,
       more: occurrences.length - 3,
       onTap: () => onSelect(day),
     );
@@ -891,6 +990,7 @@ class _DayCell extends StatelessWidget {
     required this.label,
     required this.dots,
     required this.hasPayment,
+    required this.hasChore,
     required this.more,
     required this.onTap,
   });
@@ -909,6 +1009,9 @@ class _DayCell extends StatelessWidget {
 
   /// Vence um pagamento neste dia.
   final bool hasPayment;
+
+  /// Há uma tarefa para fazer neste dia.
+  final bool hasChore;
 
   /// Quantos eventos há além dos pontos (mostra-se "+N").
   final int more;
@@ -958,10 +1061,14 @@ class _DayCell extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(height: 2),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
+                    // Num telemóvel estreito, num dia cheio, passam para a linha de baixo em vez de transbordar.
+                    Wrap(
+                      alignment: WrapAlignment.center,
+                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
                         for (final color in dots) _Dot(color: color),
+                        if (hasChore)
+                          Icon(Icons.check_rounded, size: 10, color: context.kubico.area(KubicoArea.chores).color),
                         // Um losango, e não um ponto: um pagamento não é um evento.
                         if (hasPayment)
                           Transform.rotate(
@@ -1016,8 +1123,12 @@ class _OccurrenceTile extends StatelessWidget {
     required this.color,
     required this.details,
     required this.conflicts,
+    this.myReminder,
     this.onTap,
   });
+
+  /// O lembrete que escolhi para mim (null: o do evento).
+  final List<int>? myReminder;
 
   final CalendarOccurrence occurrence;
   final CalendarEvent event;
@@ -1055,6 +1166,8 @@ class _OccurrenceTile extends StatelessWidget {
       if (recurrence != null) describeRecurrence(recurrence),
       if (event.dropOffUserId != null) 'Leva: ${_name(event.dropOffUserId)}'.tr,
       if (event.pickUpUserId != null) 'Vai buscar: ${_name(event.pickUpUserId)}'.tr,
+      if (myReminder case final mine?)
+        'O teu lembrete: ${describeReminders(mine, allDay: event.isAllDay).toLowerCase()}'.tr,
     ].join(' · ');
     final participants = [for (final id in event.participantUserIds) details?.member(id)].whereType<Member>();
 

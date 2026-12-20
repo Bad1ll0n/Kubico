@@ -78,11 +78,9 @@ public static class PermissionEndpoints
 
             foreach (var (module, level) in role.Access)
             {
-                if (!Enum.IsDefined(module) || !ModulePermissions.IsAllowed(module, level))
+                if (!Enum.IsDefined(module) || !Enum.IsDefined(level))
                 {
-                    return Invalid(Enum.IsDefined(module)
-                        ? $"Esse acesso não existe em {ModulePermissions.Label(module)}."
-                        : "Essa área não existe.");
+                    return Invalid(Enum.IsDefined(module) ? "Esse acesso não existe." : "Essa área não existe.");
                 }
             }
         }

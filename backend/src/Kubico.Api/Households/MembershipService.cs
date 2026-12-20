@@ -67,6 +67,8 @@ public class MembershipService(
         db.CalendarConnections.RemoveRange(connections);
         db.Notifications.RemoveRange(
             await db.Notifications.Where(n => n.HouseholdId == householdId && n.UserId == userId).ToListAsync(ct));
+        db.EventReminders.RemoveRange(
+            await db.EventReminders.Where(r => r.HouseholdId == householdId && r.UserId == userId).ToListAsync(ct));
         db.MemberAbsences.RemoveRange(
             await db.MemberAbsences.Where(a => a.HouseholdId == householdId && a.UserId == userId).ToListAsync(ct));
         db.Allowances.RemoveRange(

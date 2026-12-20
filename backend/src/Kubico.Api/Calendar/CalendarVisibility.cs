@@ -83,6 +83,8 @@ public static class CalendarVisibility
             (entry.PrivateToUserId, entry.IsOwnerOnly) = (ownerUserId, true);
         }
 
+        db.EventReminders.RemoveRange(await db.EventReminders
+            .Where(r => r.HouseholdId == householdId && r.UserId != ownerUserId && eventIds.Contains(r.EventId)).ToListAsync(ct));
         db.Notifications.RemoveRange(await db.Notifications
             .Where(n => n.HouseholdId == householdId && n.UserId != ownerUserId && n.EntityId != null && eventIds.Contains(n.EntityId.Value))
             .ToListAsync(ct));
