@@ -96,6 +96,34 @@ public class HomeTests(KubicoApiFactory factory) : IClassFixture<KubicoApiFactor
         Assert.True(await db.HomeFiles.AnyAsync(f => f.OwnerId == mine));
     }
 
+    private static async Task<string?> NumberAsync(HttpClient client, string url, Guid document) =>
+        (await client.GetFromJsonAsync<DocumentNumberDto>($"{url}/documents/{document}/number", TestJson.Options))!.Number;
+
+    [Fact]
+    public async Task Two_maintenance_tasks_with_the_same_name_are_refused_and_old_ones_can_still_be_fixed()
+    {
+        var (mum, _, household) = await Fase1.HouseholdAsync(factory);
+        var url = $"/api/households/{household}/home";
+        var boiler = await NotificationTests.Post<ApplianceDto>(mum, $"{url}/appliances",
+            new SaveApplianceRequest("Caldeira", Maintenance: [new("Revisão", 365)]));
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            // Como ficaram os que se gravaram antes de os nomes repetidos serem recusados.
+            var db = scope.ServiceProvider.GetRequiredService<KubicoDbContext>();
+            var stored = await db.Appliances.SingleAsync(a => a.Id == boiler.Id);
+            stored.Maintenance = [.. stored.Maintenance, new MaintenanceTask { Title = "revisão", IntervalDays = 30, NextDue = factory.Today }];
+            await db.SaveChangesAsync();
+        }
+
+        var repeated = await mum.PutAsJsonAsync($"{url}/appliances/{boiler.Id}",
+            new SaveApplianceRequest("Caldeira", Maintenance: [new("Revisão", 365), new(" revisão ", 30)]), TestJson.Options);
+        var corrected = await mum.PutAsJsonAsync($"{url}/appliances/{boiler.Id}",
+            new SaveApplianceRequest("Caldeira", Maintenance: [new("Revisão", 365), new("Purgar", 30)]), TestJson.Options);
+
+        Assert.Equal(HttpStatusCode.BadRequest, repeated.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, corrected.StatusCode);
+    }
+
     private static async Task<Guid> DocumentWithFileAsync(HttpClient client, string url, string name, Guid? owner)
     {
         var document = await NotificationTests.Post<DocumentDto>(client, $"{url}/documents",
@@ -126,9 +154,25 @@ public class HomeTests(KubicoApiFactory factory) : IClassFixture<KubicoApiFactor
         var strangerSees = await stranger.GetAsync(url);
 
         Assert.Equal(HttpStatusCode.Forbidden, guestForOther.StatusCode);
-        Assert.Equal("12345678", Assert.Single(asGuest!.Documents).Number);
+        var his = Assert.Single(asGuest!.Documents);
+        Assert.True(his.HasNumber);
+        Assert.Equal("12345678", await NumberAsync(guest, url, his.Id));
         Assert.Equal(2, asDad!.Documents.Count);
-        Assert.Contains(asDad.Documents, d => d.Name == "Passaporte da Mãe" && d.Number == "P999");
+        var passport = Assert.Single(asDad.Documents, d => d.Name == "Passaporte da Mãe");
+        Assert.Equal("P999", await NumberAsync(dad, url, passport.Id));
+        Assert.Equal(HttpStatusCode.NotFound, (await guest.GetAsync($"{url}/documents/{passport.Id}/number")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await stranger.GetAsync($"{url}/documents/{passport.Id}/number")).StatusCode);
+
+        // O número nunca vem na leitura da Casa (a app guarda-a no aparelho).
+        Assert.DoesNotContain("P999", await dad.GetStringAsync(url));
+
+        // Guardar sem número deixa o que lá está; vazio apaga-o.
+        (await mum.PutAsJsonAsync($"{url}/documents/{passport.Id}",
+            new SaveDocumentRequest(DocumentKind.Passport, "Passaporte", auth.User.Id), TestJson.Options)).EnsureSuccessStatusCode();
+        Assert.Equal("P999", await NumberAsync(mum, url, passport.Id));
+        (await mum.PutAsJsonAsync($"{url}/documents/{passport.Id}",
+            new SaveDocumentRequest(DocumentKind.Passport, "Passaporte", auth.User.Id, ""), TestJson.Options)).EnsureSuccessStatusCode();
+        Assert.Null(await NumberAsync(mum, url, passport.Id));
         Assert.Equal(HttpStatusCode.NotFound, strangerSees.StatusCode);
     }
 

@@ -120,6 +120,9 @@ class MemberColor {
 /// guarda o hex do tom forte; os hex antigos (anteriores a esta paleta, que falhavam o contraste) continuam a
 /// resolver-se para a cor nova mais parecida.
 abstract final class MemberPalette {
+  /// A cor de quem já saiu da casa: neutra, para não se confundir com a de um membro.
+  static const former = '#5B6472';
+
   static const colors = [
     MemberColor('azul', Color(0xFF2F64A8), Color(0xFFA9C7FF), Color(0xFFDCE7FA), Color(0xFF1F3554)),
     MemberColor('laranja', Color(0xFFA9500B), Color(0xFFFFB68A), Color(0xFFFBE2D0), Color(0xFF55290A)),

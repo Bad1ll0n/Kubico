@@ -5,7 +5,8 @@ Versão `6fc194d`, 19/12/2026. Junta os relatórios 01 a 07. Os achados marcados
 ## Estado
 
 - **5A feito** (A1 a A5), mais o B9 do relatório 02: dois avisos da Casa no mesmo dia já não se engolem.
-- 5B a 5H por fazer.
+- **5B feito** (A6 a A13, A26, B7 e B8). A versão do Flutter no CI ficou fixa: a mais recente trouxe avisos novos que o punham vermelho sem o código mudar.
+- 5C a 5H por fazer.
 
 ## Veredicto
 

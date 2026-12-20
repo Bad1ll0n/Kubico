@@ -227,7 +227,27 @@ class _HouseholdScreenState extends State<HouseholdScreen> {
     );
   }
 
+  /// O saldo de alguém nas despesas da casa, em cêntimos; 0 se quem pergunta não as vê ou não se conseguiu saber.
+  Future<int> _balanceOf(String? userId) async {
+    final household = context.read<SessionController>().households.where((h) => h.id == widget.householdId).firstOrNull;
+    if (household == null || !household.accessTo(HouseholdModule.expenses).canView) return 0;
+    try {
+      return (await _api.getExpenses(widget.householdId)).balanceOf(userId);
+    } catch (_) {
+      return 0;
+    }
+  }
+
   Future<void> _remove(Member member) async {
+    final balance = member.isChildProfile ? 0 : await _balanceOf(member.userId);
+    if (!mounted) return;
+    final debt = switch (balance) {
+      0 => '',
+      > 0 =>
+        '\n\n${'Nas despesas, ${member.displayName} ainda tem ${formatEuros(balance)} a receber. O saldo continua lá, para poderem acertar.'.tr}',
+      _ =>
+        '\n\n${'Nas despesas, ${member.displayName} ainda deve ${formatEuros(-balance)}. O saldo continua lá, para poderem acertar.'.tr}',
+    };
     final confirmed = member.isChildProfile
         ? await _confirm(
             'Apagar o perfil de ${member.displayName}?'.tr,
@@ -239,9 +259,10 @@ class _HouseholdScreenState extends State<HouseholdScreen> {
         : await _confirm(
             'Tirar ${member.displayName} da casa?'.tr,
             '${member.displayName} deixa de ver a casa. As tarefas que eram suas passam a quem vem a seguir na '
-                    'rotação, e deixa de estar nos eventos. Os documentos dessa pessoa na Casa são apagados. '
-                    'As tarefas feitas ficam no histórico.'
-                .tr,
+                        'rotação, e deixa de estar nos eventos (os que eram só dessa pessoa apagam-se). '
+                        'Os documentos dessa pessoa na Casa são apagados. As tarefas feitas ficam no histórico.'
+                    .tr +
+                debt,
             'Tirar da casa'.tr,
           );
     if (!confirmed) return;
@@ -379,6 +400,15 @@ class _HouseholdScreenState extends State<HouseholdScreen> {
       return;
     }
 
+    final balance = others.isEmpty ? 0 : await _balanceOf(me);
+    if (!mounted) return;
+    final debt = switch (balance) {
+      0 => '',
+      > 0 =>
+        '\n\n${'Nas despesas, ainda tens ${formatEuros(balance)} a receber. Depois de saíres deixas de as ver: combina antes com os outros.'.tr}',
+      _ =>
+        '\n\n${'Nas despesas, ainda deves ${formatEuros(-balance)}. Depois de saíres deixas de as ver: combina antes com os outros.'.tr}',
+    };
     final confirmed = others.isEmpty
         ? await _confirm(
             'Sair e apagar ${details.name}?'.tr,
@@ -390,8 +420,9 @@ class _HouseholdScreenState extends State<HouseholdScreen> {
         : await _confirm(
             'Sair de ${details.name}?'.tr,
             'Deixas de ver a casa. As tarefas que eram tuas passam a quem vem a seguir na rotação. '
-                    'Os teus documentos guardados na Casa são apagados.'
-                .tr,
+                        'Os teus documentos guardados na Casa e os eventos em que só tu participavas são apagados.'
+                    .tr +
+                debt,
             'Sair'.tr,
           );
     if (!confirmed || !mounted) return;
@@ -400,7 +431,8 @@ class _HouseholdScreenState extends State<HouseholdScreen> {
     final navigator = Navigator.of(context);
     try {
       await session.leaveHousehold(widget.householdId);
-      navigator.pop();
+      // Até ao início (e não só este ecrã): a raiz da app pode já ter fechado tudo.
+      navigator.popUntil((route) => route.isFirst);
     } catch (e) {
       if (mounted) showError(context, e);
     }

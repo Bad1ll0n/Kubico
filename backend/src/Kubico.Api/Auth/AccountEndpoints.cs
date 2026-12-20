@@ -48,8 +48,10 @@ public record TwoFactorSetupRequest([property: Required] string Password);
 /// O que acontece a cada casa se a conta for apagada: <c>Deleted</c> (mais ninguém tem conta: a casa é apagada),
 /// <c>AdminPassesTo</c> (a administração passa para <c>SuccessorName</c>), <c>Blocked</c> (é o único administrador e não
 /// há outro adulto: tem de passar a administração antes) ou <c>Leaves</c> (sai, e a casa continua como está).
+/// <c>BalanceCents</c> é o que a pessoa tem por acertar nas despesas (positivo: a receber; negativo: deve).
 /// </summary>
-public record AccountDeletionHouseholdDto(Guid HouseholdId, string HouseholdName, string Outcome, string? SuccessorName);
+public record AccountDeletionHouseholdDto(
+    Guid HouseholdId, string HouseholdName, string Outcome, string? SuccessorName, int BalanceCents = 0);
 
 /// <summary>"pt" ou "en".</summary>
 public record LanguageRequest([property: Required] string Language);
@@ -113,9 +115,14 @@ public static class AccountEndpoints
             .Select(i => new { i.List.HouseholdId, Lista = i.List.Name, i.Name, i.Quantity, i.CreatedAt })
             .ToListAsync(ct);
         var events = await db.CalendarEvents.AsNoTracking()
-            .Where(e => e.CreatedByUserId == userId)
-            .Select(e => new { e.HouseholdId, e.Title, e.StartsAt, e.StartDate, e.CreatedAt })
+            .Where(e => e.CreatedByUserId == userId || e.ParticipantUserIds.Contains(userId)
+                || e.DropOffUserId == userId || e.PickUpUserId == userId)
             .ToListAsync(ct);
+        var expenses = await db.Expenses.AsNoTracking()
+            .Where(e => e.PaidByUserId == userId || e.CreatedByUserId == userId || e.Shares.Any(s => s.UserId == userId))
+            .ToListAsync(ct);
+        var documents = await db.HomeDocuments.AsNoTracking().Where(d => d.OwnerUserId == userId).ToListAsync(ct);
+        var files = await DocumentFilesAsync(db, documents.Select(d => d.Id).ToList(), ct);
 
         var export = new
         {
@@ -160,16 +167,35 @@ public static class AccountEndpoints
                 .Select(p => new { p.HouseholdId, p.Name, p.PurchasedAt })
                 .ToListAsync(ct))
                 .Select(p => new { Casa = Casa(p.HouseholdId), Artigo = p.Name, CompradoEm = p.PurchasedAt }),
-            DespesasPagas = (await db.Expenses.AsNoTracking()
-                .Where(e => e.PaidByUserId == userId || e.CreatedByUserId == userId)
-                .Select(e => new { e.HouseholdId, e.Description, e.AmountCents, e.Date })
+            Despesas = expenses.Select(e => new
+            {
+                Casa = Casa(e.HouseholdId), Despesa = e.Description, Categoria = e.Category, Cents = e.AmountCents, Dia = e.Date,
+                PagaPorMim = e.PaidByUserId == userId, RegistadaPorMim = e.CreatedByUserId == userId,
+                AMinhaParteCents = e.Shares.Where(s => s.UserId == userId).Sum(s => s.AmountCents),
+            }),
+            Acertos = (await db.Settlements.AsNoTracking()
+                .Where(s => s.FromUserId == userId || s.ToUserId == userId || s.CreatedByUserId == userId)
                 .ToListAsync(ct))
-                .Select(e => new { Casa = Casa(e.HouseholdId), Despesa = e.Description, Cents = e.AmountCents, Dia = e.Date }),
-            Documentos = (await db.HomeDocuments.AsNoTracking().Where(d => d.OwnerUserId == userId).ToListAsync(ct))
-                .Select(d => new
+                .Select(s => new
                 {
-                    Casa = Casa(d.HouseholdId), Documento = d.Name, Tipo = d.Kind.ToString(), Validade = d.ExpiresOn,
-                    Numero = Home.HomeEndpoints.UnprotectNumber(protection, d.ProtectedNumber),
+                    Casa = Casa(s.HouseholdId), Cents = s.AmountCents, Dia = s.Date,
+                    PagoPorMim = s.FromUserId == userId, RecebidoPorMim = s.ToUserId == userId,
+                }),
+            Documentos = documents.Select(d => new
+            {
+                Casa = Casa(d.HouseholdId), Documento = d.Name, Tipo = d.Kind.ToString(), Validade = d.ExpiresOn,
+                Numero = Home.HomeEndpoints.UnprotectNumber(protection, d.ProtectedNumber),
+                Ficheiros = files[d.Id],
+            }),
+            CasaInteligente = (await db.SmartHomeConnections.AsNoTracking().Where(c => c.ConnectedByUserId == userId).ToListAsync(ct))
+                .Select(c => new { Casa = Casa(c.HouseholdId), Endereco = c.BaseUrl, LigadaEm = c.ConnectedAt }),
+            RegrasDaCasaInteligente = (await db.SmartHomeRules.AsNoTracking()
+                .Where(r => r.CreatedByUserId == userId || r.AssigneeUserId == userId)
+                .ToListAsync(ct))
+                .Select(r => new
+                {
+                    Casa = Casa(r.HouseholdId), Entidade = r.EntityName ?? r.EntityId, Estado = r.ToState, Tarefa = r.ChoreTitle,
+                    Pontos = r.Points, CriadaPorMim = r.CreatedByUserId == userId, CriadaEm = r.CreatedAt,
                 }),
             Recados = (await db.HouseNotes.AsNoTracking().Where(n => n.CreatedByUserId == userId).ToListAsync(ct))
                 .Select(n => new { Casa = Casa(n.HouseholdId), Recado = n.Text, CriadoEm = n.CreatedAt }),
@@ -178,9 +204,12 @@ public static class AccountEndpoints
                 .Select(r => new { r.HouseholdId, r.Title, r.CreatedAt })
                 .ToListAsync(ct))
                 .Select(r => new { Casa = Casa(r.HouseholdId), Receita = r.Title, CriadaEm = r.CreatedAt }),
-            EventosCriados = events.Select(e => new
+            Eventos = events.Select(e => new
             {
-                Casa = Casa(e.HouseholdId), Evento = e.Title, Comeca = e.StartsAt, Dia = e.StartDate, CriadoEm = e.CreatedAt,
+                Casa = Casa(e.HouseholdId), Evento = e.Title, Notas = e.Notes, Local = e.Location, Comeca = e.StartsAt, Acaba = e.EndsAt,
+                Dia = e.StartDate, UltimoDia = e.EndDate, Repeticao = e.Recurrence, CriadoPorMim = e.CreatedByUserId == userId,
+                Participo = e.ParticipantUserIds.Contains(userId), Levo = e.DropOffUserId == userId, VouBuscar = e.PickUpUserId == userId,
+                CriadoEm = e.CreatedAt,
             }),
             PedidosDeRecompensa = (await db.RewardRedemptions.AsNoTracking()
                 .Where(r => r.UserId == userId)
@@ -215,7 +244,41 @@ public static class AccountEndpoints
         return Results.File(bytes, "application/json", $"kubico-dados-{day}.json");
     }
 
-    /// <summary>A língua da app: os avisos (na app e no telemóvel) passam a chegar nela.</summary>
+    /// <summary>Até aqui os ficheiros do cofre vão dentro da exportação; acima disto, só o nome e o tamanho.</summary>
+    public const long MaxExportedFileBytes = 50 * 1024 * 1024;
+
+    private sealed record ExportedFile(string Nome, string Tipo, long Bytes, string? Base64, string? Nota);
+
+    /// <summary>
+    /// As digitalizações dos documentos da pessoa, em base64. Leem-se uma a uma e só até <see cref="MaxExportedFileBytes"/>
+    /// no total, para uma exportação não esgotar a memória do servidor.
+    /// </summary>
+    private static async Task<ILookup<Guid, ExportedFile>> DocumentFilesAsync(
+        KubicoDbContext db, List<Guid> documentIds, CancellationToken ct)
+    {
+        var listed = await db.HomeFiles.AsNoTracking()
+            .Where(f => documentIds.Contains(f.OwnerId))
+            .OrderBy(f => f.CreatedAt)
+            .Select(f => new { f.Id, f.OwnerId, f.FileName, f.ContentType, Size = f.Content.Length })
+            .ToListAsync(ct);
+        var left = MaxExportedFileBytes;
+        var result = new List<(Guid Document, ExportedFile File)>();
+        foreach (var f in listed)
+        {
+            string? content = null;
+            if (f.Size <= left)
+            {
+                left -= f.Size;
+                content = Convert.ToBase64String(await db.HomeFiles.Where(x => x.Id == f.Id).Select(x => x.Content).SingleAsync(ct));
+            }
+
+            result.Add((f.OwnerId, new ExportedFile(f.FileName, f.ContentType, f.Size, content,
+                content is null ? "Demasiado grande para a exportação: descarrega-o na Casa." : null)));
+        }
+
+        return result.ToLookup(r => r.Document, r => r.File);
+    }
+
     /// <summary>
     /// Muda o nome (o de um perfil de criança muda-o um adulto, em /children). As casas onde a pessoa está ficam a saber
     /// logo (MemberUpserted).
@@ -295,6 +358,7 @@ public static class AccountEndpoints
         && !text.Any(c => char.IsLetterOrDigit(c) || char.IsWhiteSpace(c) || char.IsControl(c))
         && text.Any(c => char.IsSurrogate(c) || c > '\u2000');
 
+    /// <summary>A língua da app: os avisos (na app e no telemóvel) passam a chegar nela.</summary>
     private static async Task<IResult> SetLanguage(
         LanguageRequest request, ClaimsPrincipal principal, KubicoDbContext db, CancellationToken ct)
     {
@@ -493,9 +557,16 @@ public static class AccountEndpoints
     /// </summary>
     private static async Task<IResult> DeletionPreview(ClaimsPrincipal principal, KubicoDbContext db, CancellationToken ct)
     {
-        var plan = await PlanDeletionAsync(db, principal.GetUserId(), ct);
-        return Results.Ok(plan.Select(p => new AccountDeletionHouseholdDto(
-            p.Membership.HouseholdId, p.Membership.Household.Name, p.Outcome, p.Successor?.User.DisplayName)));
+        var userId = principal.GetUserId();
+        var result = new List<AccountDeletionHouseholdDto>();
+        foreach (var (membership, outcome, successor) in await PlanDeletionAsync(db, userId, ct))
+        {
+            var balances = await Expenses.ExpenseEndpoints.BalancesAsync(db, membership.HouseholdId, ct);
+            result.Add(new AccountDeletionHouseholdDto(
+                membership.HouseholdId, membership.Household.Name, outcome, successor?.User.DisplayName, balances.GetValueOrDefault(userId)));
+        }
+
+        return Results.Ok(result);
     }
 
     /// <summary>
@@ -606,7 +677,7 @@ public static class AccountEndpoints
                 await notifier.MemberUpserted(membership.HouseholdId, MemberEndpoints.ToDto(successor), ct);
             }
 
-            await memberships.RemoveAsync(membership, ct);
+            await memberships.RemoveAsync(membership, ct, deletingAccount: true);
         }
 
         // As ligações de tempo real e os telemóveis desta conta deixam de receber já.

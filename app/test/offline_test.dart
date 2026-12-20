@@ -69,7 +69,19 @@ void main() {
 
       await restored.clear();
       expect(restored.read('/api/households/h1'), isNull);
+      expect(await store.read('kubico.offline.responses.v2'), isNull);
+    });
+
+    test('os números dos documentos não se guardam, e a cópia antiga (que os tinha) apaga-se', () async {
+      final store = MemoryKeyValueStore();
+      await store.write('kubico.offline.responses', '{"/api/households/h1/home":"P999"}');
+      final cache = ResponseCache(store: store);
+      await cache.restore();
+
       expect(await store.read('kubico.offline.responses'), isNull);
+      expect(cache.read('/api/households/h1/home'), isNull);
+      expect(ResponseCache.isCacheable('/api/households/h1/home'), isTrue);
+      expect(ResponseCache.isCacheable('/api/households/h1/home/documents/d1/number'), isFalse);
     });
 
     test('guarda no máximo as respostas mais recentes', () {

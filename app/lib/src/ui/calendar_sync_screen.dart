@@ -168,7 +168,21 @@ class _CalendarSyncScreenState extends State<CalendarSyncScreen> {
                             'Os teus outros calendários não são lidos nem alterados.'
                         .tr,
                   ),
-                  const SizedBox(height: 16),
+                  const SizedBox(height: 12),
+                  Card(
+                    color: context.kubico.warningContainer,
+                    child: ListTile(
+                      leading: Icon(Icons.groups_rounded, color: context.kubico.onWarningContainer),
+                      textColor: context.kubico.onWarningContainer,
+                      title: Text('Toda a casa vê o que puseres nesse calendário'.tr),
+                      subtitle: Text(
+                        'Mesmo os eventos que marcares lá como privados. E o que apagares lá desaparece para todos. '
+                                'Para o que é só teu, usa outro calendário da tua conta.'
+                            .tr,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
                   for (final provider in CalendarProvider.values) _card(provider, overview),
                 ],
               ),

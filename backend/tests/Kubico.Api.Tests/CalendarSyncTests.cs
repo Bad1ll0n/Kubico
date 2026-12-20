@@ -186,6 +186,21 @@ public class CalendarSyncTests(CalendarSyncFixture fixture) : IClassFixture<Cale
         await SyncAsync(admin, household.Id);
         var afterDelete = await GetCalendar(admin, household.Id, "2026-10-19", "2026-11-08");
         Assert.DoesNotContain(afterDelete.Events, e => e.Id == dentist.Id);
+
+        // Fica no histórico, em nome de quem ligou a conta, e desfaz-se: volta ao Kubico e daí à cópia.
+        var history = (await admin.GetFromJsonAsync<List<Kubico.Api.Activity.ActivityDto>>(
+            $"/api/households/{household.Id}/activity", TestJson.Options))!;
+        Assert.Contains(history, a => a.Summary == "criou o evento «Jantar dos avós» no Google Calendar");
+        Assert.Contains(history, a => a.Summary == "mudou o evento «Dentista» no Google Calendar");
+        Assert.Contains(history, a => a.Summary == "mudou o evento «Natação» no Google Calendar");
+        var removal = history.Single(a => a.Summary == "apagou o evento «Dentista (Rita)» no Google Calendar");
+        Assert.Equal((auth.User.Id, true), (removal.UserId, removal.CanUndo));
+        fixture.Tick();
+        (await admin.PostAsync($"/api/households/{household.Id}/activity/{removal.Id}/undo", null)).EnsureSuccessStatusCode();
+        await SyncAsync(admin, household.Id);
+        var restored = await GetCalendar(admin, household.Id, "2026-10-19", "2026-11-08");
+        Assert.Contains(restored.Events, e => e.Id == dentist.Id);
+        Assert.Single(calendar.Live, e => e.Data.Title == "Dentista (Rita)");
     }
 
     [Fact]

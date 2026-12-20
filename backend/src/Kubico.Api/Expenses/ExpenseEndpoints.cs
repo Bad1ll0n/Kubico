@@ -42,16 +42,21 @@ public record SettlementDto(Guid Id, Guid FromUserId, Guid ToUserId, int AmountC
 
 public record BalanceDto(Guid UserId, int NetCents);
 
+/// <summary>Alguém que já saiu da casa mas continua nas contas (quem apagou a conta já não tem nome).</summary>
+public record FormerMemberDto(Guid UserId, string DisplayName);
+
 /// <summary>As despesas recentes, os acertos, o saldo de cada um e quem paga a quem para ficarem acertados.</summary>
 public record ExpensesOverviewDto(
     IReadOnlyList<ExpenseDto> Expenses,
     IReadOnlyList<SettlementDto> Settlements,
     IReadOnlyList<BalanceDto> Balances,
-    IReadOnlyList<Transfer> Transfers);
+    IReadOnlyList<Transfer> Transfers,
+    IReadOnlyList<FormerMemberDto> FormerMembers);
 
 /// <summary>
 /// Despesas partilhadas (F4-10): ver é <c>View</c>; registar despesas e acertos é <c>Participate</c> (e mudar ou
-/// apagar as que registou); <c>Manage</c> muda e apaga todas. Os saldos contam tudo, desde sempre.
+/// apagar as que registou); <c>Manage</c> muda e apaga todas. Os saldos contam tudo, desde sempre, também os de quem já
+/// saiu da casa: esses podem acertar-se, e as despesas em que entram podem corrigir-se.
 /// </summary>
 public static class ExpenseEndpoints
 {
@@ -84,12 +89,31 @@ public static class ExpenseEndpoints
         var expenses = await db.Expenses.AsNoTracking().Where(e => e.HouseholdId == householdId).ToListAsync(ct);
         var settlements = await db.Settlements.AsNoTracking().Where(s => s.HouseholdId == householdId).ToListAsync(ct);
         var balances = ExpenseMath.Balances(expenses, settlements);
+        List<ExpenseDto> recentExpenses =
+            [.. expenses.OrderByDescending(e => e.Date).ThenByDescending(e => e.CreatedAt).Take(Recent).Select(ToDto)];
+        List<SettlementDto> recentSettlements =
+            [.. settlements.OrderByDescending(s => s.Date).ThenByDescending(s => s.CreatedAt).Take(Recent).Select(ToDto)];
+        var shown = balances.Where(b => b.Value != 0).Select(b => b.Key)
+            .Concat(recentExpenses.SelectMany(e => e.Shares.Select(s => s.UserId).Append(e.PaidByUserId)))
+            .Concat(recentSettlements.SelectMany(s => new[] { s.FromUserId, s.ToUserId }))
+            .Distinct().ToList();
+        var former = await db.Users.AsNoTracking()
+            .Where(u => shown.Contains(u.Id) && !db.Memberships.Any(m => m.HouseholdId == householdId && m.UserId == u.Id))
+            .Select(u => new FormerMemberDto(u.Id, u.DisplayName))
+            .ToListAsync(ct);
         return Results.Ok(new ExpensesOverviewDto(
-            [.. expenses.OrderByDescending(e => e.Date).ThenByDescending(e => e.CreatedAt).Take(Recent).Select(ToDto)],
-            [.. settlements.OrderByDescending(s => s.Date).ThenByDescending(s => s.CreatedAt).Take(Recent).Select(ToDto)],
+            recentExpenses,
+            recentSettlements,
             [.. balances.Where(b => b.Value != 0).OrderByDescending(b => b.Value).Select(b => new BalanceDto(b.Key, b.Value))],
-            ExpenseMath.Settle(balances)));
+            ExpenseMath.Settle(balances),
+            former));
     }
+
+    /// <summary>O saldo de cada pessoa numa casa (positivo: tem a receber; negativo: deve).</summary>
+    internal static async Task<Dictionary<Guid, int>> BalancesAsync(KubicoDbContext db, Guid householdId, CancellationToken ct) =>
+        ExpenseMath.Balances(
+            await db.Expenses.AsNoTracking().Where(e => e.HouseholdId == householdId).ToListAsync(ct),
+            await db.Settlements.AsNoTracking().Where(s => s.HouseholdId == householdId).ToListAsync(ct));
 
     private static async Task<IResult> CreateExpense(
         Guid householdId,
@@ -109,7 +133,7 @@ public static class ExpenseEndpoints
             return error;
         }
 
-        if (await SharesAsync(db, householdId, request, ct) is not { } shares)
+        if (await SharesAsync(db, householdId, request, new HashSet<Guid>(), ct) is not { } shares)
         {
             return Invalid();
         }
@@ -155,7 +179,9 @@ public static class ExpenseEndpoints
             return Results.Forbid();
         }
 
-        if (await SharesAsync(db, householdId, request, ct) is not { } shares)
+        // Quem já estava na despesa pode continuar nela, mesmo que tenha saído da casa.
+        var already = expense.Shares.Select(s => s.UserId).Append(expense.PaidByUserId).ToHashSet();
+        if (await SharesAsync(db, householdId, request, already, ct) is not { } shares)
         {
             return Invalid();
         }
@@ -222,11 +248,20 @@ public static class ExpenseEndpoints
             return error;
         }
 
-        var people = new[] { request.FromUserId, request.ToUserId };
-        if (request.FromUserId == request.ToUserId || !SupportedDates.IsSupported(request.Date)
-            || await db.Memberships.CountAsync(m => m.HouseholdId == householdId && people.Contains(m.UserId), ct) != 2)
+        if (request.FromUserId == request.ToUserId || !SupportedDates.IsSupported(request.Date))
         {
             return Invalid();
+        }
+
+        // Com quem já saiu só se acertam contas que existam.
+        var outsiders = await OutsidersAsync(db, householdId, [request.FromUserId, request.ToUserId], ct);
+        if (outsiders.Count > 0)
+        {
+            var balances = await BalancesAsync(db, householdId, ct);
+            if (outsiders.Any(id => balances.GetValueOrDefault(id) == 0))
+            {
+                return Invalid();
+            }
         }
 
         var settlement = new Settlement
@@ -283,9 +318,21 @@ public static class ExpenseEndpoints
         return Results.NoContent();
     }
 
-    /// <summary>As partes de cada um, já validadas (membros da casa, somam o total), ou null se o pedido não serve.</summary>
+    /// <summary>Destas pessoas, as que não estão na casa.</summary>
+    private static async Task<List<Guid>> OutsidersAsync(
+        KubicoDbContext db, Guid householdId, IReadOnlyCollection<Guid> people, CancellationToken ct)
+    {
+        var members = await db.Memberships.Where(m => m.HouseholdId == householdId && people.Contains(m.UserId))
+            .Select(m => m.UserId).ToListAsync(ct);
+        return [.. people.Distinct().Except(members)];
+    }
+
+    /// <summary>
+    /// As partes de cada um, já validadas (somam o total e são de membros da casa ou de quem já estava na despesa,
+    /// <paramref name="already"/>), ou null se o pedido não serve.
+    /// </summary>
     private static async Task<List<ExpenseShare>?> SharesAsync(
-        KubicoDbContext db, Guid householdId, SaveExpenseRequest request, CancellationToken ct)
+        KubicoDbContext db, Guid householdId, SaveExpenseRequest request, IReadOnlySet<Guid> already, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(request.Description) || !SupportedDates.IsSupported(request.Date))
         {
@@ -310,8 +357,7 @@ public static class ExpenseEndpoints
         }
 
         var involved = shares.Select(s => s.UserId).Append(request.PaidByUserId).Distinct().ToList();
-        var members = await db.Memberships.CountAsync(m => m.HouseholdId == householdId && involved.Contains(m.UserId), ct);
-        return members == involved.Count ? shares : null;
+        return (await OutsidersAsync(db, householdId, involved, ct)).All(already.Contains) ? shares : null;
     }
 
     private static void Apply(Expense expense, SaveExpenseRequest request, List<ExpenseShare> shares, DateTimeOffset now)

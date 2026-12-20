@@ -54,16 +54,17 @@ public sealed class ReminderTests : IDisposable
                 ParticipantUserIds: [dadId, ritaId], ReminderMinutes: [60]));
 
         _factory.Clock.SetUtcNow(start.AddMinutes(-59));
-        var firstWeek = await RunAsync();
+        // Conta só estes lembretes: a um domingo, sai também o resumo da semana.
+        await RunAsync();
+        var firstWeek = (await RemindersAsync(NotificationKind.EventReminder)).Count;
         // A Rita deixa de ver o calendário: a partir daqui só o Pai é lembrado.
         (await admin.PutAsJsonAsync($"/api/households/{household}/permissions", new SavePermissionsRequest(
             [PermissionTests.Role(HouseholdRole.Child, (HouseholdModule.Calendar, ModuleAccess.None))]), TestJson.Options))
             .EnsureSuccessStatusCode();
         _factory.Clock.SetUtcNow(start.AddDays(7).AddMinutes(-59));
-        var secondWeek = await RunAsync();
+        await RunAsync();
 
         Assert.Equal(2, firstWeek);
-        Assert.Equal(1, secondWeek);
         Assert.Equal(3, (await RemindersAsync(NotificationKind.EventReminder)).Count);
     }
 
@@ -82,10 +83,9 @@ public sealed class ReminderTests : IDisposable
             .EnsureSuccessStatusCode();
 
         _factory.Clock.SetUtcNow(AtLisbon(today, new TimeOnly(20, 2)));
-        var sent = await RunAsync();
+        await RunAsync();
 
         Assert.Equal(new TimeOnly(20, 0), bins.RemindAt);
-        Assert.Equal(1, sent);
         var reminder = Assert.Single(await RemindersAsync(NotificationKind.ChoreReminder));
         Assert.Equal(dadId, reminder.UserId);
         Assert.Equal("Lembrete: Lixo", reminder.Title);

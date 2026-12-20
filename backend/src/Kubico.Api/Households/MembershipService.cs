@@ -1,3 +1,4 @@
+using Kubico.Api.Activity;
 using Kubico.Api.Calendar;
 using Kubico.Api.Calendar.Sync;
 using Kubico.Api.Chores;
@@ -16,28 +17,34 @@ public class MembershipService(
     HouseholdNotifier notifier,
     CalendarSyncService calendarSync,
     CalendarSecrets secrets,
+    ActivityLog activity,
     ILogger<MembershipService> logger,
     TimeProvider clock)
 {
     /// <summary>
     /// Tira o membro da casa e arruma o que estava preso a ele: sai das rotações e as tarefas que eram suas passam a
-    /// quem vem a seguir; deixa de participar nos eventos e de levar ou ir buscar; os pedidos de recompensa à espera
+    /// quem vem a seguir; deixa de participar nos eventos e de levar ou ir buscar, e os que eram só dele apagam-se daqui
+    /// para a frente (<see cref="RemoveOwnEventsAsync"/>); os pedidos de recompensa à espera
     /// são cancelados; a ligação ao Google ou Outlook e os avisos desta casa desaparecem; os documentos do cofre que
     /// são dele apagam-se com os ficheiros (o cartão de cidadão de quem saiu não fica na casa). O histórico (tarefas feitas,
     /// pontos) fica. Um perfil de criança é apagado, porque só existe nesta casa. Nas contas Google, Outlook ou iCloud
     /// ligadas por ele a esta casa, o calendário do Kubico é apagado e o acesso retirado (como no "Desligar").
+    /// <paramref name="actorId"/> é quem o tira (null = sai por si); com <paramref name="deletingAccount"/>, os eventos
+    /// que eram só dele não ficam guardados para desfazer.
     /// </summary>
-    public async Task RemoveAsync(Membership membership, CancellationToken ct)
+    public async Task RemoveAsync(Membership membership, CancellationToken ct, Guid? actorId = null, bool deletingAccount = false)
     {
         var (householdId, userId) = (membership.HouseholdId, membership.UserId);
         var now = clock.GetUtcNow();
 
+        // Antes das outras mudanças: o histórico regista só estas.
+        var allEvents = await db.CalendarEvents.Where(e => e.HouseholdId == householdId).ToListAsync(ct);
+        var goneEvents = await RemoveOwnEventsAsync(allEvents, membership, actorId, deletingAccount, now, ct);
+
         var chores = (await db.Chores.Where(c => c.HouseholdId == householdId).ToListAsync(ct))
             .Where(c => c.RemoveMember(userId, now))
             .ToList();
-        var events = (await db.CalendarEvents.Where(e => e.HouseholdId == householdId).ToListAsync(ct))
-            .Where(e => e.RemoveMember(userId, now))
-            .ToList();
+        var events = allEvents.Where(e => !goneEvents.Contains(e.Id) && e.RemoveMember(userId, now)).ToList();
         var redemptions = await db.RewardRedemptions
             .Where(r => r.HouseholdId == householdId && r.UserId == userId && r.Status == RedemptionStatus.Pending)
             .ToListAsync(ct);
@@ -106,12 +113,62 @@ public class MembershipService(
             await notifier.CalendarEventUpserted(householdId, CalendarEndpoints.ToDto(calendarEvent), ct);
         }
 
+        await notifier.CalendarEventsDeleted(householdId, goneEvents, ct);
+
         foreach (var redemption in redemptions)
         {
             await notifier.RedemptionDeleted(householdId, redemption.Id, ct);
         }
 
         await notifier.MemberDeleted(householdId, userId, ct);
+    }
+
+    /// <summary>
+    /// Os eventos em que só ele participava ("dentista da Ana") não passam a ser da casa toda, com lembretes para todos:
+    /// os que ainda não acabaram apagam-se, e as séries acabam ontem. O que já passou fica. Vai para o histórico, e quem
+    /// gere o calendário pode desfazer. Devolve os ids dos apagados.
+    /// </summary>
+    private async Task<HashSet<Guid>> RemoveOwnEventsAsync(
+        List<CalendarEvent> events, Membership membership, Guid? actorId, bool deletingAccount, DateTimeOffset now, CancellationToken ct)
+    {
+        var userId = membership.UserId;
+        var household = await db.Households.SingleAsync(h => h.Id == membership.HouseholdId, ct);
+        var today = household.Today(now);
+        var gone = new HashSet<Guid>();
+        var changed = new HashSet<object>();
+        foreach (var e in events.Where(e => e.ParticipantUserIds.Count > 0 && e.ParticipantUserIds.All(id => id == userId)))
+        {
+            var over = e.IsRecurring
+                ? e.RecurrenceEndDate < today
+                : e.EndsAt is { } end ? end <= now : e.EndDate < today;
+            if (over)
+            {
+                continue;
+            }
+
+            changed.Add(e);
+            if (!e.IsRecurring || !e.EndBefore(today, household.TimeZone))
+            {
+                gone.Add(e.Id);
+            }
+        }
+
+        // Com uma série saem também os dias alterados dela.
+        gone.UnionWith(events.Where(e => e.SeriesId is { } series && gone.Contains(series)).Select(e => e.Id).ToList());
+        var removed = events.Where(e => gone.Contains(e.Id)).ToList();
+        changed.UnionWith(removed);
+        if (changed.Count == 0)
+        {
+            return gone;
+        }
+
+        db.CalendarEvents.RemoveRange(removed);
+        var summary = actorId is null
+            ? "saiu, e os seus eventos foram apagados"
+            : $"apagou os eventos que eram só de {membership.User.DisplayName}";
+        activity.Capture(membership.HouseholdId, actorId ?? userId, HouseholdModule.Calendar, summary,
+            undoable: !deletingAccount, only: changed.Contains);
+        return gone;
     }
 
     /// <summary>

@@ -393,6 +393,10 @@ class ApiClient {
   Future<void> saveDocument(String householdId, Map<String, dynamic> body, {String? id}) =>
       _send(id == null ? 'POST' : 'PUT', '${_home(householdId)}/documents${id == null ? '' : '/$id'}', body: body);
 
+  /// O número de um documento (só para o dono e quem gere a Casa; não se guarda no aparelho).
+  Future<String?> getDocumentNumber(String householdId, String id) async =>
+      (await _send('GET', '${_home(householdId)}/documents/$id/number') as Map<String, dynamic>)['number'] as String?;
+
   Future<void> deleteDocument(String householdId, String id) => _send('DELETE', '${_home(householdId)}/documents/$id');
 
   Future<void> saveContact(String householdId, Map<String, dynamic> body, {String? id}) =>

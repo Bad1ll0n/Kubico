@@ -117,7 +117,7 @@ public static class MemberEndpoints
         }
 
         activity.Capture(householdId, principal.GetUserId(), null, $"tirou {membership.User.DisplayName} da casa", undoable: false);
-        await memberships.RemoveAsync(membership, ct);
+        await memberships.RemoveAsync(membership, ct, actorId: me);
         return Results.NoContent();
     }
 

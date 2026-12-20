@@ -50,9 +50,15 @@ public record SaveApplianceRequest(
 
 public record HomeFileDto(Guid Id, string FileName, string ContentType, int Size);
 
-/// <summary>Um documento. <c>Number</c> só vai para a própria pessoa e para quem gere a área Casa.</summary>
-public record DocumentDto(Guid Id, DocumentKind Kind, string Name, Guid? OwnerUserId, string? Number, DateOnly? ExpiresOn, IReadOnlyList<HomeFileDto> Files);
+/// <summary>
+/// Um documento. O número não vem aqui (a app guarda esta resposta para abrir sem rede): <c>HasNumber</c> diz, à própria
+/// pessoa e a quem gere a área Casa, que existe, e pede-se à parte (<c>GET /documents/{id}/number</c>).
+/// </summary>
+public record DocumentDto(Guid Id, DocumentKind Kind, string Name, Guid? OwnerUserId, bool HasNumber, DateOnly? ExpiresOn, IReadOnlyList<HomeFileDto> Files);
 
+public record DocumentNumberDto(string? Number);
+
+/// <summary>Guardar um documento. <c>Number</c> null deixa o que lá está; vazio apaga-o.</summary>
 public record SaveDocumentRequest(
     DocumentKind Kind,
     [property: Required, StringLength(200, MinimumLength = 1)] string Name,
@@ -115,6 +121,7 @@ public static class HomeEndpoints
         home.MapPut("/documents/{documentId:guid}", (Guid householdId, Guid documentId, SaveDocumentRequest r, ClaimsPrincipal p, KubicoDbContext db, ActivityLog a, HouseholdAccess x, HouseholdNotifier n, IDataProtectionProvider dp, TimeProvider c, CancellationToken ct)
             => SaveDocument(householdId, documentId, r, p, db, a, x, n, dp, c, ct)).RequireActiveSession();
         home.MapDelete("/documents/{documentId:guid}", DeleteDocument);
+        home.MapGet("/documents/{documentId:guid}/number", GetDocumentNumber).RequireActiveSession();
         home.MapPost("/files", UploadFile).DisableAntiforgery()
             .WithMetadata(new RequestSizeLimitAttribute(MaxFileBytes + 64 * 1024));
         home.MapGet("/files/{fileId:guid}", GetFile).RequireActiveSession();
@@ -134,7 +141,6 @@ public static class HomeEndpoints
         ClaimsPrincipal principal,
         KubicoDbContext db,
         HouseholdAccess access,
-        IDataProtectionProvider protection,
         TimeProvider clock,
         CancellationToken ct)
     {
@@ -159,7 +165,6 @@ public static class HomeEndpoints
             .OrderByDescending(n => n.CreatedAt)
             .ToListAsync(ct);
         var contacts = await db.HouseContacts.AsNoTracking().Where(c => c.HouseholdId == householdId).ToListAsync(ct);
-        var protector = protection.CreateProtector(NumberPurpose);
         var manager = level >= ModuleAccess.Manage;
 
         // Os documentos de outra pessoa só os vê quem gere a área (e os da casa, sem dono, toda a gente que a vê).
@@ -181,7 +186,7 @@ public static class HomeEndpoints
         return Results.Ok(new HomeDto(
             [.. appliances.OrderBy(a => a.Name, StringComparer.CurrentCultureIgnoreCase).Select(a => ToDto(a, files[a.Id], today))],
             [.. visibleDocuments.OrderBy(d => d.ExpiresOn ?? DateOnly.MaxValue).Select(d => ToDto(d, files[d.Id],
-                manager || d.OwnerUserId == userId ? Unprotect(protector, d.ProtectedNumber) : null))],
+                (manager || d.OwnerUserId == userId) && d.ProtectedNumber is not null))],
             [.. notes.Select(ToDto)],
             [.. contacts.OrderBy(c => c.Name, StringComparer.CurrentCultureIgnoreCase).Select(ToDto)],
             [.. birthdays.Select(b => new BirthdayDto(b.Item1, NextBirthday(b.Item2, today))).OrderBy(b => b.Date)],
@@ -231,6 +236,12 @@ public static class HomeEndpoints
             return Invalid("Confirma o nome, as datas e as manutenções (no máximo 20).");
         }
 
+        // O nome é o que liga uma manutenção à que já existia (e guarda quando se fez).
+        if ((request.Maintenance ?? []).GroupBy(m => m.Title.Trim(), StringComparer.OrdinalIgnoreCase).Any(g => g.Count() > 1))
+        {
+            return Invalid("Há duas manutenções com o mesmo nome. Dá um nome diferente a cada uma.");
+        }
+
         var appliance = applianceId is null
             ? null
             : await db.Appliances.SingleOrDefaultAsync(a => a.Id == applianceId && a.HouseholdId == householdId, ct);
@@ -248,7 +259,9 @@ public static class HomeEndpoints
         }
 
         static string? Clean(string? text) => string.IsNullOrWhiteSpace(text) ? null : text.Trim();
-        var previous = appliance.Maintenance.ToDictionary(m => m.Title, StringComparer.OrdinalIgnoreCase);
+        // Podem ter ficado nomes repetidos de antes de serem recusados: conta o primeiro.
+        var previous = appliance.Maintenance.GroupBy(m => m.Title, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
         appliance.Name = request.Name.Trim();
         appliance.Kind = request.Kind;
         appliance.Room = Clean(request.Room);
@@ -369,9 +382,13 @@ public static class HomeEndpoints
         document.Kind = request.Kind;
         document.Name = request.Name.Trim();
         document.OwnerUserId = request.OwnerUserId;
-        document.ProtectedNumber = string.IsNullOrWhiteSpace(request.Number)
-            ? null
-            : protection.CreateProtector(NumberPurpose).Protect(request.Number.Trim());
+        if (request.Number is { } number)
+        {
+            document.ProtectedNumber = string.IsNullOrWhiteSpace(number)
+                ? null
+                : protection.CreateProtector(NumberPurpose).Protect(number.Trim());
+        }
+
         document.ExpiresOn = request.ExpiresOn;
         document.UpdatedAt = clock.GetUtcNow();
         // O histórico não leva o número.
@@ -379,7 +396,29 @@ public static class HomeEndpoints
             access: ModuleAccess.Participate, privateTo: document.OwnerUserId);
         await db.SaveChangesAsync(ct);
         await notifier.HomeChanged(householdId, ct);
-        return Results.Ok(ToDto(document, [], request.Number?.Trim()));
+        return Results.Ok(ToDto(document, [], document.ProtectedNumber is not null));
+    }
+
+    /// <summary>
+    /// O número de um documento, decifrado: só para o dono e para quem gere a área, e só com a sessão ativa. A app não
+    /// o guarda no aparelho.
+    /// </summary>
+    private static async Task<IResult> GetDocumentNumber(
+        Guid householdId, Guid documentId, ClaimsPrincipal principal, KubicoDbContext db, HouseholdAccess access,
+        IDataProtectionProvider protection, CancellationToken ct)
+    {
+        var userId = principal.GetUserId();
+        var (_, level, error) = await access.RequireAsync(userId, householdId, HouseholdModule.Home, ModuleAccess.View, ct);
+        if (error is not null)
+        {
+            return error;
+        }
+
+        var document = await db.HomeDocuments.AsNoTracking()
+            .SingleOrDefaultAsync(d => d.Id == documentId && d.HouseholdId == householdId, ct);
+        return document is null || level < ModuleAccess.Manage && document.OwnerUserId != userId
+            ? Results.NotFound()
+            : Results.Ok(new DocumentNumberDto(UnprotectNumber(protection, document.ProtectedNumber)));
     }
 
     private static async Task<IResult> DeleteDocument(
@@ -699,8 +738,8 @@ public static class HomeEndpoints
         [.. a.Maintenance.OrderBy(m => m.NextDue).Select(m => new MaintenanceDto(m.Id, m.Title, m.IntervalDays, m.LastDone, m.NextDue))],
         [.. files]);
 
-    private static DocumentDto ToDto(HomeDocument d, IEnumerable<HomeFileDto> files, string? number) =>
-        new(d.Id, d.Kind, d.Name, d.OwnerUserId, number, d.ExpiresOn, [.. files]);
+    private static DocumentDto ToDto(HomeDocument d, IEnumerable<HomeFileDto> files, bool hasNumber) =>
+        new(d.Id, d.Kind, d.Name, d.OwnerUserId, hasNumber, d.ExpiresOn, [.. files]);
 
     private static NoteDto ToDto(HouseNote n) => new(n.Id, n.Text, n.Until, n.CreatedByUserId, n.CreatedAt);
 

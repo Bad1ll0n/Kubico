@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text.Json;
+using Kubico.Api.Activity;
 using Kubico.Api.Common;
 using Kubico.Api.Realtime;
 using Kubico.Domain.Calendar;
@@ -22,6 +23,7 @@ public class CalendarSyncService(
     CalendarSyncLocks locks,
     CalendarAccessTokens accessTokens,
     HouseholdNotifier notifier,
+    ActivityLog activity,
     TimeProvider clock,
     ILogger<CalendarSyncService> logger)
 {
@@ -240,7 +242,65 @@ public class CalendarSyncService(
         }
 
         run.Connection.SyncCursor = changes.Cursor;
+        CaptureHistory(run, provider.Kind);
         await db.SaveChangesAsync(ct);
+    }
+
+    /// <summary>A partir de tantos eventos iguais (apagados, mudados ou criados) numa volta, vai um só registo.</summary>
+    private const int MaxHistoryEntries = 10;
+
+    /// <summary>
+    /// O que a pessoa fez no seu calendário muda a casa toda: fica no histórico em nome dela, e pode desfazer-se (um
+    /// evento apagado lá volta ao Kubico, e daí à cópia). Uma série e os seus dias alterados contam como um só.
+    /// </summary>
+    private void CaptureHistory(SyncRun run, CalendarProvider provider)
+    {
+        var service = provider switch
+        {
+            CalendarProvider.Google => "Google Calendar",
+            CalendarProvider.Microsoft => "Outlook",
+            _ => "iCloud",
+        };
+        db.ChangeTracker.DetectChanges();
+        var changes = db.ChangeTracker.Entries<CalendarEvent>()
+            .Where(e => e.State is EntityState.Added or EntityState.Modified or EntityState.Deleted)
+            .GroupBy(e => e.Entity.SeriesId ?? e.Entity.Id)
+            .Select(g =>
+            {
+                var root = g.FirstOrDefault(e => e.Entity.Id == g.Key);
+                return (State: root?.State ?? EntityState.Modified,
+                    Title: Short((root ?? g.First()).Property(e => e.Title).OriginalValue is { Length: > 0 } before ? before : (root ?? g.First()).Entity.Title),
+                    Events: g.Select(e => (object)e.Entity).ToHashSet());
+            })
+            .ToList();
+        foreach (var kind in changes.GroupBy(c => c.State))
+        {
+            var all = kind.ToList();
+            if (all.Count > MaxHistoryEntries)
+            {
+                var events = all.SelectMany(c => c.Events).ToHashSet();
+                Capture(events, kind.Key switch
+                {
+                    EntityState.Added => $"criou {all.Count} eventos no {service}",
+                    EntityState.Deleted => $"apagou {all.Count} eventos no {service}",
+                    _ => $"mudou {all.Count} eventos no {service}",
+                });
+                continue;
+            }
+
+            foreach (var (_, title, events) in all)
+            {
+                Capture(events, kind.Key switch
+                {
+                    EntityState.Added => $"criou o evento «{title}» no {service}",
+                    EntityState.Deleted => $"apagou o evento «{title}» no {service}",
+                    _ => $"mudou o evento «{title}» no {service}",
+                });
+            }
+        }
+
+        void Capture(HashSet<object> events, string summary) => activity.Capture(
+            run.Household.Id, run.Connection.UserId, HouseholdModule.Calendar, summary, only: events.Contains);
     }
 
     private void ApplyEvent(SyncRun run, ExternalEvent change, DateTimeOffset now)

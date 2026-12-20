@@ -81,6 +81,9 @@ class _FakeApi {
 }
 
 Future<(HouseholdRealtime, List<Uri>)> _pump(WidgetTester tester, _FakeApi api) async {
+  tester.view.physicalSize = const Size(600, 1400);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
   final realtime = HouseholdRealtime(baseUrl: 'http://api', accessToken: () => 't');
   final opened = <Uri>[];
   await tester.pumpWidget(
@@ -111,6 +114,7 @@ void main() {
     final api = _FakeApi(connections: [_connection('Google')]);
     final (_, opened) = await _pump(tester, api);
 
+    expect(find.text('Toda a casa vê o que puseres nesse calendário'), findsOneWidget);
     expect(find.text('mae@gmail.com'), findsOneWidget);
     expect(find.textContaining('Sincronizado hoje às'), findsOneWidget);
     expect(find.text('Ligar a conta Google'), findsNothing);

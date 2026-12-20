@@ -35,13 +35,28 @@ public class NotificationService(KubicoDbContext db, IHubContext<HouseholdHub> h
         string title,
         string? body,
         Guid? entityId,
-        CancellationToken ct)
+        CancellationToken ct) =>
+        // Chama-se depois de gravar a alteração: o aviso grava-se e envia-se mesmo que o pedido seja cancelado agora.
+        await PublishAsync(await CreateAsync(householdId, recipients, actorUserId, kind, title, body, entityId));
+
+    /// <summary>
+    /// Grava os avisos sem os mostrar ainda: quem os cria dentro de uma transação chama <see cref="PublishAsync"/>
+    /// depois de a confirmar.
+    /// </summary>
+    public async Task<List<Notification>> CreateAsync(
+        Guid householdId,
+        IEnumerable<Guid> recipients,
+        Guid actorUserId,
+        NotificationKind kind,
+        string title,
+        string? body,
+        Guid? entityId)
     {
         var now = clock.GetUtcNow();
         var ids = recipients.Distinct().Where(userId => userId != actorUserId).ToList();
         if (ids.Count == 0)
         {
-            return;
+            return [];
         }
 
         var languages = await db.Users.Where(u => ids.Contains(u.Id))
@@ -65,9 +80,13 @@ public class NotificationService(KubicoDbContext db, IHubContext<HouseholdHub> h
             .ToList();
 
         db.Notifications.AddRange(created);
-        // Chama-se depois de gravar a alteração: o aviso grava-se e envia-se mesmo que o pedido seja cancelado agora.
         await db.SaveChangesAsync(CancellationToken.None);
+        return created;
+    }
 
+    /// <summary>Mostra logo na app (pelo canal pessoal de cada um) os avisos já gravados.</summary>
+    public async Task PublishAsync(IEnumerable<Notification> created)
+    {
         foreach (var notification in created)
         {
             await hub.Clients.Group(HouseholdHub.UserGroupName(notification.UserId))

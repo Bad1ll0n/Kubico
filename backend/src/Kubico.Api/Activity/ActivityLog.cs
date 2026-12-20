@@ -28,7 +28,8 @@ public sealed class ActivityLog(KubicoDbContext db, TimeProvider clock)
     /// Regista a alteração que está para ser gravada. Com <paramref name="undoable"/>, guarda o necessário para a
     /// desfazer (só as coisas de <see cref="Undoable"/>); grava-se com o próximo <c>SaveChanges</c>.
     /// <paramref name="access"/> é o acesso à área que a alteração pediu (para a desfazer é preciso tê-lo ainda);
-    /// com <paramref name="privateTo"/>, só essa pessoa e quem gere a área a veem.
+    /// com <paramref name="privateTo"/>, só essa pessoa e quem gere a área a veem. Com <paramref name="only"/>, o registo
+    /// leva só essas coisas (numa gravação com várias alterações, cada uma pode ter o seu).
     /// </summary>
     public ActivityEntry Capture(
         Guid householdId,
@@ -37,7 +38,8 @@ public sealed class ActivityLog(KubicoDbContext db, TimeProvider clock)
         string summary,
         bool undoable = true,
         ModuleAccess access = ModuleAccess.Manage,
-        Guid? privateTo = null)
+        Guid? privateTo = null,
+        Func<object, bool>? only = null)
     {
         var entry = new ActivityEntry
         {
@@ -53,6 +55,7 @@ public sealed class ActivityLog(KubicoDbContext db, TimeProvider clock)
         db.ChangeTracker.DetectChanges();
         var changes = db.ChangeTracker.Entries()
             .Where(e => Undoable.Contains(e.Metadata.ClrType) && e.State is EntityState.Added or EntityState.Modified or EntityState.Deleted)
+            .Where(e => only is null || only(e.Entity))
             .ToList();
         // Também se guarda de que coisas dependem as que mudaram (com "^": a lista de um artigo, a tarefa de uma
         // conclusão): pôr um artigo numa lista impede desfazer a criação da lista, mas não o de outros artigos.

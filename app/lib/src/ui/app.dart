@@ -43,9 +43,45 @@ class KubicoApp extends StatelessWidget {
   }
 }
 
-/// Decide o ecrã inicial a partir do estado da sessão.
-class _Root extends StatelessWidget {
+/// Decide o ecrã inicial a partir do estado da sessão. Quando a sessão acaba, ou a pessoa deixa de estar na casa que
+/// tinha aberta, fecha os ecrãs e as janelas que estavam por cima: num tablet partilhado, ninguém fica a ver dados que
+/// já não são seus.
+class _Root extends StatefulWidget {
   const _Root();
+
+  @override
+  State<_Root> createState() => _RootState();
+}
+
+class _RootState extends State<_Root> {
+  late final SessionController _session = context.read<SessionController>();
+  var _wasSignedIn = false;
+  String? _householdId;
+
+  @override
+  void initState() {
+    super.initState();
+    _remember();
+    _session.addListener(_closeWhatIsOver);
+  }
+
+  @override
+  void dispose() {
+    _session.removeListener(_closeWhatIsOver);
+    super.dispose();
+  }
+
+  void _remember() {
+    _wasSignedIn = _session.status == SessionStatus.signedIn;
+    _householdId = _session.currentHousehold?.id;
+  }
+
+  void _closeWhatIsOver() {
+    final ended = _wasSignedIn && _session.status != SessionStatus.signedIn;
+    final lostHousehold = _householdId != null && !_session.households.any((h) => h.id == _householdId);
+    _remember();
+    if (ended || lostHousehold) Navigator.of(context).popUntil((route) => route.isFirst);
+  }
 
   @override
   Widget build(BuildContext context) {

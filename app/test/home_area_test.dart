@@ -72,7 +72,7 @@ class _Server {
             'kind': 'Passport',
             'name': 'Passaporte da Mãe',
             'ownerUserId': 'mae',
-            'number': 'P999',
+            'hasNumber': true,
             'expiresOn': '2028-01-01',
             'files': <Object>[],
           },
@@ -94,6 +94,8 @@ class _Server {
         ],
         'irsReminders': true,
       }),
+      ('GET', '/api/households/h1/home/documents/d1/number') => _json({'number': 'P999'}),
+      ('PUT', '/api/households/h1/home/documents/d1') => _json({}),
       ('GET', '/api/households/h1/home/files/f1') => http.Response.bytes(
         utf8.encode('%PDF-1.4 '),
         200,
@@ -162,7 +164,23 @@ void main() {
 
     await tester.tap(find.text('Documentos'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('P999'), findsOneWidget);
+    // O número não está à vista: pede-se para o ver.
+    expect(find.textContaining('P999'), findsNothing);
+    await tester.tap(find.byTooltip('Ver o número'));
+    await tester.pumpAndSettle();
+    expect(find.text('P999'), findsOneWidget);
+    await tester.tap(find.text('Fechar'));
+    await tester.pumpAndSettle();
+
+    // Ao mudar, o número vem preenchido; vazio, apaga-se.
+    await tester.tap(find.text('Passaporte da Mãe'));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(TextField, 'P999'), findsOneWidget);
+    await tester.enterText(find.widgetWithText(TextField, 'P999'), '');
+    await tester.tap(find.text('Guardar'));
+    await tester.pumpAndSettle();
+    expect(server.requests.last, startsWith('PUT /api/households/h1/home/documents/d1 '));
+    expect(server.requests.last, contains('"number":""'));
 
     await tester.tap(find.text('Contactos'));
     await tester.pumpAndSettle();

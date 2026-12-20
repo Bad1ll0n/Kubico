@@ -237,7 +237,7 @@ class _DeleteAccountDialogState extends State<_DeleteAccountDialog> {
                         '(incluindo os perfis de criança).\n'
                         '• Onde és a única pessoa a administrar, a administração passa para o adulto que lá está há mais tempo.\n'
                         '• O que fizeste nas casas (tarefas feitas, artigos, eventos) fica para os outros, sem o teu nome. '
-                        'Os teus documentos na Casa são apagados.\n'
+                        'Os teus documentos na Casa e os eventos em que só tu participavas são apagados.\n'
                         '• Não se pode desfazer. Se quiseres, descarrega antes os teus dados.'
                     .tr,
               ),
@@ -256,6 +256,19 @@ class _DeleteAccountDialogState extends State<_DeleteAccountDialog> {
                       AccountDeletionOutcome.leaves => '«${h.householdName}»: sais da casa.'.tr,
                     }, style: h.outcome == AccountDeletionOutcome.blocked ? TextStyle(color: error) : null),
                   ),
+                for (final h in widget.plan)
+                  // Numa casa que se apaga não fica ninguém com quem acertar.
+                  if (h.balanceCents != 0 && h.outcome != AccountDeletionOutcome.deleted)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 4),
+                      child: Text(
+                        h.balanceCents > 0
+                            ? 'Nas despesas de «${h.householdName}» ainda tens ${formatEuros(h.balanceCents)} a receber.'
+                                  .tr
+                            : 'Nas despesas de «${h.householdName}» ainda deves ${formatEuros(-h.balanceCents)}.'.tr,
+                        style: TextStyle(color: context.kubico.warning),
+                      ),
+                    ),
               ],
               const SizedBox(height: 16),
               TextField(

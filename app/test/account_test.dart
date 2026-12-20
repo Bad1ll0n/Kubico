@@ -58,7 +58,13 @@ class _Server {
         if (blocked)
           {'householdId': 'h1', 'householdName': 'Casa', 'outcome': 'Blocked', 'successorName': null}
         else
-          {'householdId': 'h1', 'householdName': 'Casa', 'outcome': 'AdminPassesTo', 'successorName': 'Pai'},
+          {
+            'householdId': 'h1',
+            'householdName': 'Casa',
+            'outcome': 'AdminPassesTo',
+            'successorName': 'Pai',
+            'balanceCents': -1250,
+          },
       ]);
     }
     if (path == '/api/account' && request.method == 'DELETE') {
@@ -168,6 +174,7 @@ void main() {
     await tester.tap(find.text('Apagar a minha conta'));
     await tester.pumpAndSettle();
     expect(find.text('«Casa»: a administração passa para Pai.'), findsOneWidget);
+    expect(find.text('Nas despesas de «Casa» ainda deves 12,50 €.'), findsOneWidget);
   });
 
   testWidgets('apagar a conta não deixa uma casa sem administrador adulto', (tester) async {

@@ -1,6 +1,7 @@
 using Kubico.Api.Common;
 using Kubico.Domain.Calendar;
 using Kubico.Domain.Chores;
+using Kubico.Domain.Home;
 using Kubico.Domain.Households;
 using Kubico.Domain.Notifications;
 using Kubico.Domain.Rewards;
@@ -13,9 +14,12 @@ namespace Kubico.Api.Notifications;
 /// <summary>
 /// O que a app diz sem ninguém pedir (F4-11, F4-21, F4-26): lembretes dos eventos (minutos antes) e das tarefas (à
 /// hora escolhida), o resumo da manhã, o resumo da semana para quem gere as tarefas e o aviso de mesada por pagar.
-/// Corre de minuto a minuto (<see cref="ReminderWorker"/>) e trata o que venceu nos últimos <see cref="Window"/>
-/// (apanha um arranque atrasado). Cada envio reserva-se antes numa linha com índice único (<see cref="SentReminder"/>):
-/// nunca sai duas vezes. Os avisos seguem as preferências de cada um (horas de silêncio, resumo diário) no envio.
+/// Corre de minuto a minuto (<see cref="ReminderWorker"/>) e trata o que venceu nos últimos <see cref="Window"/>.
+/// Ao arrancar e de 15 em 15 minutos recupera também o que ficou por enviar (o servidor esteve parado, ou um envio
+/// falhou), enquanto ainda serve: um evento até começar, uma tarefa até ao fim do dia, os avisos da Casa e a mesada
+/// durante <see cref="CatchUpDays"/> dias. Cada envio reserva-se numa linha com índice único (<see cref="SentReminder"/>),
+/// na mesma transação do aviso: nunca sai duas vezes, e uma falha não o dá como enviado. Um evento, uma tarefa ou uma
+/// casa com um problema não calam os outros. Os avisos seguem as preferências de cada um no envio.
 /// </summary>
 public class ReminderService(
     KubicoDbContext db,
@@ -26,6 +30,14 @@ public class ReminderService(
 {
     public static readonly TimeSpan Window = TimeSpan.FromMinutes(10);
 
+    /// <summary>Durante quantos dias se recupera um aviso da Casa ou da mesada que não chegou a sair.</summary>
+    public const int CatchUpDays = 3;
+
+    /// <summary>O resumo da manhã ainda serve até tantas horas depois da hora escolhida.</summary>
+    public static readonly TimeSpan MorningLateness = TimeSpan.FromHours(4);
+
+    private bool _catchUp;
+
     /// <summary>Nos eventos de dia inteiro, os lembretes contam a partir desta hora do primeiro dia.</summary>
     public static readonly TimeOnly AllDayBase = new(9, 0);
 
@@ -35,20 +47,50 @@ public class ReminderService(
     /// <summary>Os avisos da casa (garantias, manutenções, carro, IRS, documentos, aniversários) saem às 9h.</summary>
     public static readonly TimeOnly HomeRemindersAt = new(9, 0);
 
-    public async Task<int> RunAsync(CancellationToken ct)
+    /// <summary>
+    /// Envia o que está na hora; com <paramref name="catchUp"/>, também o que ficou por enviar e ainda serve.
+    /// </summary>
+    public Task<int> RunAsync(CancellationToken ct, bool catchUp = true)
     {
+        _catchUp = catchUp;
         var now = clock.GetUtcNow();
+        Func<DateTimeOffset, CancellationToken, Task<int>>[] kinds =
+        [
+            EventRemindersAsync, ChoreRemindersAsync, MorningSummariesAsync, WeeklySummariesAsync, AllowanceRemindersAsync,
+            HomeRemindersAsync,
+        ];
+        return EachAsync(kinds, kind => kind(now, ct), ct);
+    }
+
+    /// <summary>Soma os envios de cada um; se um falhar, regista-se e segue-se para o próximo.</summary>
+    private async Task<int> EachAsync<T>(IEnumerable<T> items, Func<T, Task<int>> send, CancellationToken ct)
+    {
         var sent = 0;
-        sent += await EventRemindersAsync(now, ct);
-        sent += await ChoreRemindersAsync(now, ct);
-        sent += await MorningSummariesAsync(now, ct);
-        sent += await WeeklySummariesAsync(now, ct);
-        sent += await AllowanceRemindersAsync(now, ct);
-        sent += await HomeRemindersAsync(now, ct);
+        foreach (var item in items)
+        {
+            try
+            {
+                sent += await send(item);
+            }
+            catch (Exception e) when (!ct.IsCancellationRequested)
+            {
+                logger.LogError(e, "Um lembrete falhou; os outros seguem e este volta a tentar-se.");
+                // O que ficou por gravar não pode fazer falhar os seguintes.
+                db.ChangeTracker.Clear();
+            }
+        }
+
         return sent;
     }
 
-    private static bool IsDue(DateTimeOffset dueAt, DateTimeOffset now) => dueAt <= now && dueAt > now - Window;
+    private static bool IsOnTime(DateTimeOffset dueAt, DateTimeOffset now) => dueAt <= now && dueAt > now - Window;
+
+    /// <summary>
+    /// Se é para enviar agora: está na hora, ou (a recuperar) já passou mas ainda serve até <paramref name="until"/>.
+    /// Uma coisa criada ou mudada depois da hora (<paramref name="changedAt"/>) não é um atraso: não se recupera.
+    /// </summary>
+    private bool IsDue(DateTimeOffset dueAt, DateTimeOffset now, DateTimeOffset until, DateTimeOffset? changedAt = null) =>
+        IsOnTime(dueAt, now) || (_catchUp && dueAt <= now && now < until && !(changedAt > dueAt));
 
     private async Task<int> EventRemindersAsync(DateTimeOffset now, CancellationToken ct)
     {
@@ -64,37 +106,37 @@ public class ReminderService(
             return 0;
         }
 
-        var zones = await ZonesAsync(events.Select(e => e.HouseholdId), ct);
-        var sent = 0;
-        foreach (var calendarEvent in events)
+        var households = await HouseholdsAsync(events.Select(e => e.HouseholdId), ct);
+        return await EachAsync(events, async calendarEvent =>
         {
-            var zone = zones[calendarEvent.HouseholdId];
+            var zone = households[calendarEvent.HouseholdId].TimeZone;
+            var sent = 0;
             foreach (var occurrence in calendarEvent.Occurrences(now - Window, horizon, zone))
             {
                 var start = occurrence.IsAllDay
                     ? ZonedTime.ToInstant(occurrence.StartDate!.Value.ToDateTime(AllDayBase), zone)
                     : occurrence.Start;
-                foreach (var minutes in calendarEvent.ReminderMinutes)
+                // Só o lembrete mais recente que já venceu: depois de uma paragem não saem dois iguais de seguida.
+                var dueAt = calendarEvent.ReminderMinutes.Select(m => start.AddMinutes(-m)).Where(d => d <= now)
+                    .DefaultIfEmpty(DateTimeOffset.MaxValue).Max();
+                var until = occurrence.IsAllDay ? ZonedTime.StartOfDay(occurrence.StartDate!.Value.AddDays(1), zone) : start;
+                if (!IsDue(dueAt, now, until, calendarEvent.UpdatedAt))
                 {
-                    var dueAt = start.AddMinutes(-minutes);
-                    if (!IsDue(dueAt, now))
-                    {
-                        continue;
-                    }
-
-                    var recipients = await EventRecipientsAsync(calendarEvent, ct);
-                    var local = TimeZoneInfo.ConvertTime(occurrence.Start, zone);
-                    var title = occurrence.IsAllDay
-                        ? $"Lembrete: {calendarEvent.Title} ({local:dd/MM})"
-                        : $"Lembrete: {calendarEvent.Title} às {local:HH:mm}";
-                    sent += await SendAsync(
-                        calendarEvent.HouseholdId, recipients, NotificationKind.EventReminder, calendarEvent.Id, dueAt,
-                        title, calendarEvent.Location, now, ct);
+                    continue;
                 }
-            }
-        }
 
-        return sent;
+                var recipients = await EventRecipientsAsync(calendarEvent, ct);
+                var local = TimeZoneInfo.ConvertTime(occurrence.Start, zone);
+                var title = occurrence.IsAllDay
+                    ? $"Lembrete: {calendarEvent.Title} ({local:dd/MM})"
+                    : $"Lembrete: {calendarEvent.Title} às {local:HH:mm}";
+                sent += await SendAsync(
+                    calendarEvent.HouseholdId, recipients, NotificationKind.EventReminder, calendarEvent.Id, dueAt,
+                    title, calendarEvent.Location, now, ct);
+            }
+
+            return sent;
+        }, ct);
     }
 
     /// <summary>Quem participa, leva ou vai buscar (ou toda a gente, se o evento não tiver ninguém), e ainda vê o calendário.</summary>
@@ -120,34 +162,34 @@ public class ReminderService(
         }
 
         var households = await HouseholdsAsync(chores.Select(c => c.HouseholdId), ct);
-        var sent = 0;
-        foreach (var chore in chores)
+        return await EachAsync(chores, async chore =>
         {
             var household = households[chore.HouseholdId];
             var today = household.Today(now);
             // Só no dia em que é para fazer (ou depois, se ficou em atraso), e se já se pode fazer.
             if (chore.DueDate is { } due && due > today || !chore.IsAvailableOn(today))
             {
-                continue;
+                return 0;
             }
 
             var dueAt = ZonedTime.ToInstant(today.ToDateTime(chore.RemindAt!.Value), household.TimeZone);
-            if (!IsDue(dueAt, now))
+            if (!IsDue(dueAt, now, EndOf(today, household), chore.UpdatedAt))
             {
-                continue;
+                return 0;
             }
 
             var doers = await access.MembersWithAsync(chore.HouseholdId, HouseholdModule.Chores, ModuleAccess.Participate, ct);
             List<Guid> recipients = chore.AssigneeUserId is { } assignee
                 ? doers.Contains(assignee) ? [assignee] : []
                 : doers;
-            sent += await SendAsync(
+            return await SendAsync(
                 chore.HouseholdId, recipients, NotificationKind.ChoreReminder, chore.Id, dueAt,
                 $"Lembrete: {chore.Title}", null, now, ct);
-        }
-
-        return sent;
+        }, ct);
     }
+
+    private static DateTimeOffset EndOf(DateOnly day, Household household) =>
+        ZonedTime.StartOfDay(day.AddDays(1), household.TimeZone);
 
     private async Task<int> MorningSummariesAsync(DateTimeOffset now, CancellationToken ct)
     {
@@ -157,6 +199,7 @@ public class ReminderService(
             {
                 m.UserId,
                 m.HouseholdId,
+                m.JoinedAt,
                 m.Household.TimeZoneId,
                 m.User.Language,
                 Preferences = db.NotificationPreferences.Where(p => p.UserId == m.UserId)
@@ -165,33 +208,31 @@ public class ReminderService(
             })
             .ToListAsync(ct);
         var defaults = new NotificationPreferences();
-        var sent = 0;
-        foreach (var m in memberships)
+        return await EachAsync(memberships, async m =>
         {
             if (m.Preferences is { MorningSummary: false })
             {
-                continue;
+                return 0;
             }
 
             var household = new Household { Name = "", TimeZoneId = m.TimeZoneId };
             var today = household.Today(now);
             var dueAt = ZonedTime.ToInstant(today.ToDateTime(m.Preferences?.MorningAt ?? defaults.MorningAt), household.TimeZone);
-            if (!IsDue(dueAt, now))
+            if (!IsDue(dueAt, now, dueAt + MorningLateness, m.JoinedAt))
             {
-                continue;
+                return 0;
             }
 
             var summary = await MorningSummaryAsync(m.HouseholdId, m.UserId, household, today, m.Language, ct);
             if (summary is null)
             {
-                continue;
+                return 0;
             }
 
-            sent += await SendAsync(m.HouseholdId, [m.UserId], NotificationKind.MorningSummary, m.HouseholdId, dueAt,
-                "O teu dia", summary, now, ct);
-        }
-
-        return sent;
+            // Reserva-se o dia, e não a hora: mudar a hora do resumo depois de ele sair não dá outro.
+            return await SendAsync(m.HouseholdId, [m.UserId], NotificationKind.MorningSummary, m.HouseholdId,
+                ZonedTime.StartOfDay(today, household.TimeZone), "O teu dia", summary, now, ct);
+        }, ct);
     }
 
     /// <summary>"Natação às 17:30 · 3 tarefas · 5 coisas por comprar", só com o que a pessoa vê; null se não houver nada.</summary>
@@ -257,26 +298,25 @@ public class ReminderService(
     private async Task<int> WeeklySummariesAsync(DateTimeOffset now, CancellationToken ct)
     {
         var households = await db.Households.AsNoTracking().ToListAsync(ct);
-        var sent = 0;
-        foreach (var household in households)
+        return await EachAsync(households, async household =>
         {
             var today = household.Today(now);
             if (today.DayOfWeek != DayOfWeek.Sunday)
             {
-                continue;
+                return 0;
             }
 
             var dueAt = ZonedTime.ToInstant(today.ToDateTime(WeeklySummaryAt), household.TimeZone);
-            if (!IsDue(dueAt, now))
+            if (!IsDue(dueAt, now, EndOf(today, household), household.CreatedAt))
             {
-                continue;
+                return 0;
             }
 
             var managers = await access.MembersWithAsync(household.Id, HouseholdModule.Chores, ModuleAccess.Manage, ct);
             var wanting = await WantsAsync(managers, p => p.WeeklySummary, ct);
             if (wanting.Count == 0)
             {
-                continue;
+                return 0;
             }
 
             var from = ZonedTime.StartOfDay(today.AddDays(-6), household.TimeZone);
@@ -289,11 +329,9 @@ public class ReminderService(
             var pending = await db.RewardRedemptions.AsNoTracking()
                 .CountAsync(r => r.HouseholdId == household.Id && r.Status == RedemptionStatus.Pending, ct);
             var body = $"{done} tarefas feitas · {overdue} em atraso · {pending} pedidos à espera";
-            sent += await SendAsync(household.Id, wanting, NotificationKind.WeeklySummary, household.Id, dueAt,
+            return await SendAsync(household.Id, wanting, NotificationKind.WeeklySummary, household.Id, dueAt,
                 "A semana da casa", body, now, ct);
-        }
-
-        return sent;
+        }, ct);
     }
 
     /// <summary>No último dia de cada período, às 18h, avisa quem gere as recompensas se a mesada ainda não foi paga.</summary>
@@ -306,136 +344,164 @@ public class ReminderService(
         }
 
         var households = await HouseholdsAsync(allowances.Select(a => a.HouseholdId), ct);
-        var sent = 0;
-        foreach (var allowance in allowances)
+        return await EachAsync(allowances, async allowance =>
         {
             var household = households[allowance.HouseholdId];
             var today = household.Today(now);
-            var start = Allowance.PeriodStart(today, allowance.Period);
-            if (Allowance.PeriodEnd(start, allowance.Period) != today || start < allowance.StartDate)
+            var sent = 0;
+            for (var back = _catchUp ? CatchUpDays : 0; back >= 0; back--)
             {
-                continue;
+                var day = today.AddDays(-back);
+                var start = Allowance.PeriodStart(day, allowance.Period);
+                if (Allowance.PeriodEnd(start, allowance.Period) != day || start < allowance.StartDate)
+                {
+                    continue;
+                }
+
+                var dueAt = ZonedTime.ToInstant(day.ToDateTime(AllowanceReminderAt), household.TimeZone);
+                if (!IsDue(dueAt, now, dueAt.AddDays(CatchUpDays))
+                    || await db.AllowancePayments.AnyAsync(p => p.HouseholdId == allowance.HouseholdId
+                        && p.UserId == allowance.UserId && p.PeriodStart == start, ct))
+                {
+                    continue;
+                }
+
+                var name = await db.Users.Where(u => u.Id == allowance.UserId).Select(u => u.DisplayName).SingleOrDefaultAsync(ct);
+                if (name is null)
+                {
+                    continue;
+                }
+
+                var managers = await access.MembersWithAsync(allowance.HouseholdId, HouseholdModule.Rewards, ModuleAccess.Manage, ct);
+                sent += await SendAsync(allowance.HouseholdId, managers, NotificationKind.AllowanceDue, allowance.UserId, dueAt,
+                    $"Mesada de {name} por pagar", null, now, ct);
             }
 
-            var dueAt = ZonedTime.ToInstant(today.ToDateTime(AllowanceReminderAt), household.TimeZone);
-            if (!IsDue(dueAt, now)
-                || await db.AllowancePayments.AnyAsync(p => p.HouseholdId == allowance.HouseholdId
-                    && p.UserId == allowance.UserId && p.PeriodStart == start, ct))
-            {
-                continue;
-            }
-
-            var name = await db.Users.Where(u => u.Id == allowance.UserId).Select(u => u.DisplayName).SingleOrDefaultAsync(ct);
-            if (name is null)
-            {
-                continue;
-            }
-
-            var managers = await access.MembersWithAsync(allowance.HouseholdId, HouseholdModule.Rewards, ModuleAccess.Manage, ct);
-            sent += await SendAsync(allowance.HouseholdId, managers, NotificationKind.AllowanceDue, allowance.UserId, dueAt,
-                $"Mesada de {name} por pagar", null, now, ct);
-        }
-
-        return sent;
+            return sent;
+        }, ct);
     }
 
     /// <summary>
     /// A área Casa (F4-07, F4-08, F4-12, F4-13), às 9h no fuso da casa: garantia a acabar daqui a 30 dias, manutenção
     /// que vence hoje, IUC no primeiro dia dos meses de pagamento, inspeção daqui a 30 dias, as datas do IRS (se a casa
-    /// os quiser), documentos que caducam daqui a 60 e 30 dias (ao dono e a quem gere) e aniversários amanhã.
+    /// os quiser), documentos que caducam daqui a 60 e 30 dias (ao dono e a quem gere) e aniversários amanhã. O que
+    /// não saiu no seu dia sai até <see cref="CatchUpDays"/> dias depois, com os dias que faltam a contar de hoje.
     /// </summary>
     private async Task<int> HomeRemindersAsync(DateTimeOffset now, CancellationToken ct)
     {
         var households = await db.Households.AsNoTracking().ToListAsync(ct);
-        var sent = 0;
-        foreach (var household in households)
+        return await EachAsync(households, async household =>
         {
             var today = household.Today(now);
-            var dueAt = ZonedTime.ToInstant(today.ToDateTime(HomeRemindersAt), household.TimeZone);
-            if (!IsDue(dueAt, now))
+            var days = Enumerable.Range(0, _catchUp ? CatchUpDays + 1 : 1)
+                .Select(late => (On: today.AddDays(-late), Late: late))
+                .Select(d => (d.On, d.Late, DueAt: ZonedTime.ToInstant(d.On.ToDateTime(HomeRemindersAt), household.TimeZone)))
+                .Where(d => IsDue(d.DueAt, now, now.AddTicks(1)))
+                .OrderBy(d => d.On)
+                .ToList();
+            if (days.Count == 0)
             {
-                continue;
+                return 0;
             }
 
-            var reminders = new List<(Guid Entity, string Title, Guid? Owner, bool Everyone)>();
-            var paysRoadTax = false;
-            foreach (var a in await db.Appliances.AsNoTracking().Where(a => a.HouseholdId == household.Id).ToListAsync(ct))
-            {
-                if (a.WarrantyUntil == today.AddDays(30))
-                {
-                    reminders.Add((a.Id, $"A garantia de «{a.Name}» acaba daqui a 30 dias", null, false));
-                }
-
-                foreach (var task in a.Maintenance.Where(m => m.NextDue == today))
-                {
-                    reminders.Add((task.Id, $"Manutenção: {task.Title} ({a.Name})", null, false));
-                }
-
-                if (a.FirstRegistration is { } first)
-                {
-                    // No ano da matrícula o imposto paga-se no registo: o carro só conta a partir do ano seguinte.
-                    paysRoadTax |= first.Year < today.Year;
-                    if (Domain.Home.PortugalCalendar.NextInspection(first, today) == today.AddDays(30))
-                    {
-                        reminders.Add((a.Id, $"Inspeção de «{a.Name}» daqui a 30 dias", null, false));
-                    }
-                }
-            }
-
-            // Um só aviso por casa, e não um por carro: o IUC é um pagamento único por pessoa.
-            if (paysRoadTax)
-            {
-                reminders.AddRange(Domain.Home.PortugalCalendar.IucDates(today.Year)
-                    .Where(d => d.Date == today)
-                    .Select(d => (household.Id, d.Title, (Guid?)null, false)));
-            }
-
-            if (household.IrsReminders)
-            {
-                reminders.AddRange(Domain.Home.PortugalCalendar.IrsDates(today.Year)
-                    .Where(d => d.Date == today)
-                    .Select(d => (household.Id, d.Title, (Guid?)null, false)));
-            }
-
-            foreach (var d in await db.HomeDocuments.AsNoTracking()
-                         .Where(d => d.HouseholdId == household.Id && d.ExpiresOn != null).ToListAsync(ct))
-            {
-                if (d.ExpiresOn == today.AddDays(60) || d.ExpiresOn == today.AddDays(30))
-                {
-                    var days = d.ExpiresOn!.Value.DayNumber - today.DayNumber;
-                    reminders.Add((d.Id, $"«{d.Name}» caduca daqui a {days} dias", d.OwnerUserId, false));
-                }
-            }
-
-            foreach (var c in await db.HouseContacts.AsNoTracking()
-                         .Where(c => c.HouseholdId == household.Id && c.Birthday != null).ToListAsync(ct))
-            {
-                if (Home.HomeEndpoints.NextBirthday(c.Birthday!.Value, today) == today.AddDays(1))
-                {
-                    reminders.Add((c.Id, $"Amanhã faz anos: {c.Name}", null, true));
-                }
-            }
-
+            var appliances = await db.Appliances.AsNoTracking().Where(a => a.HouseholdId == household.Id).ToListAsync(ct);
+            var documents = await db.HomeDocuments.AsNoTracking()
+                .Where(d => d.HouseholdId == household.Id && d.ExpiresOn != null).ToListAsync(ct);
+            var contacts = await db.HouseContacts.AsNoTracking()
+                .Where(c => c.HouseholdId == household.Id && c.Birthday != null).ToListAsync(ct);
+            var reminders = days.SelectMany(d => HomeRemindersOf(household, d.On, d.Late, appliances, documents, contacts)
+                    .Where(r => IsOnTime(d.DueAt, now) || !(r.ChangedAt > d.DueAt))
+                    .Select(r => (Reminder: r, d.DueAt)))
+                .ToList();
             if (reminders.Count == 0)
             {
-                continue;
+                return 0;
             }
 
             var managers = await access.MembersWithAsync(household.Id, HouseholdModule.Home, ModuleAccess.Manage, ct);
             var viewers = await access.MembersWithAsync(household.Id, HouseholdModule.Home, ModuleAccess.View, ct);
-            foreach (var (entity, title, owner, everyone) in reminders)
+            return await EachAsync(reminders, r =>
             {
                 // Os documentos vão ao dono (se ainda vir a área) e a quem gere; os aniversários a quem vê a área; o
                 // resto a quem gere.
-                List<Guid> recipients = owner is { } who
+                List<Guid> recipients = r.Reminder.Owner is { } who
                     ? [.. managers.Append(who).Where(viewers.Contains).Distinct()]
-                    : everyone ? viewers : managers;
-                sent += await SendAsync(
-                    household.Id, recipients, NotificationKind.HomeReminder, entity, dueAt, title, null, now, ct, ReasonKey(entity, title));
+                    : r.Reminder.Everyone ? viewers : managers;
+                return SendAsync(household.Id, recipients, NotificationKind.HomeReminder, r.Reminder.Entity, r.DueAt,
+                    r.Reminder.Title, null, now, ct, ReasonKey(r.Reminder.Entity, r.Reminder.Reason));
+            }, ct);
+        }, ct);
+    }
+
+    /// <summary>
+    /// Um aviso da Casa. <c>Reason</c> é o texto do próprio dia: identifica o aviso, mesmo que saia depois com outro
+    /// número de dias em <c>Title</c>.
+    /// </summary>
+    private sealed record HomeReminder(
+        Guid Entity, string Reason, string Title, Guid? Owner = null, bool Everyone = false, DateTimeOffset? ChangedAt = null);
+
+    /// <summary>Os avisos do dia <paramref name="on"/>, escritos <paramref name="late"/> dias depois.</summary>
+    private static IEnumerable<HomeReminder> HomeRemindersOf(
+        Household household, DateOnly on, int late, List<Appliance> appliances, List<HomeDocument> documents, List<HouseContact> contacts)
+    {
+        foreach (var a in appliances)
+        {
+            if (a.WarrantyUntil == on.AddDays(30))
+            {
+                string Title(int days) => $"A garantia de «{a.Name}» acaba daqui a {days} dias";
+                yield return new(a.Id, Title(30), Title(30 - late), ChangedAt: a.UpdatedAt);
+            }
+
+            foreach (var task in a.Maintenance.Where(m => m.NextDue == on))
+            {
+                var title = $"Manutenção: {task.Title} ({a.Name})";
+                yield return new(task.Id, title, title, ChangedAt: a.UpdatedAt);
+            }
+
+            if (a.FirstRegistration is { } first && PortugalCalendar.NextInspection(first, on) == on.AddDays(30))
+            {
+                string Title(int days) => $"Inspeção de «{a.Name}» daqui a {days} dias";
+                yield return new(a.Id, Title(30), Title(30 - late), ChangedAt: a.UpdatedAt);
             }
         }
 
-        return sent;
+        // Um só aviso por casa, e não um por carro: o IUC é um pagamento único por pessoa. No ano da matrícula o imposto
+        // paga-se no registo: o carro só conta a partir do ano seguinte.
+        if (appliances.Any(a => a.FirstRegistration is { } first && first.Year < on.Year))
+        {
+            foreach (var (_, title) in PortugalCalendar.IucDates(on.Year).Where(d => d.Date == on))
+            {
+                yield return new(household.Id, title, title);
+            }
+        }
+
+        if (household.IrsReminders)
+        {
+            foreach (var ((date, reason), (_, title)) in PortugalCalendar.IrsDates(on.Year).Zip(PortugalCalendar.IrsDates(on.Year, late)))
+            {
+                if (date == on)
+                {
+                    yield return new(household.Id, reason, title);
+                }
+            }
+        }
+
+        foreach (var d in documents)
+        {
+            var days = d.ExpiresOn!.Value.DayNumber - on.DayNumber;
+            if (days is 60 or 30)
+            {
+                string Title(int left) => $"«{d.Name}» caduca daqui a {left} dias";
+                yield return new(d.Id, Title(days), Title(days - late), d.OwnerUserId, ChangedAt: d.UpdatedAt);
+            }
+        }
+
+        // Depois do dia de anos já não serve.
+        foreach (var c in contacts.Where(c => late <= 1 && Home.HomeEndpoints.NextBirthday(c.Birthday!.Value, on) == on.AddDays(1)))
+        {
+            var reason = $"Amanhã faz anos: {c.Name}";
+            yield return new(c.Id, reason, late == 0 ? reason : $"Hoje faz anos: {c.Name}", Everyone: true);
+        }
     }
 
     private async Task<bool> CanAsync(Guid userId, Guid householdId, HouseholdModule module, ModuleAccess needed, CancellationToken ct) =>
@@ -449,9 +515,6 @@ public class ReminderService(
         var defaults = new NotificationPreferences();
         return [.. users.Where(u => wants(preferences.GetValueOrDefault(u) ?? defaults))];
     }
-
-    private async Task<Dictionary<Guid, TimeZoneInfo>> ZonesAsync(IEnumerable<Guid> householdIds, CancellationToken ct) =>
-        (await HouseholdsAsync(householdIds, ct)).ToDictionary(h => h.Key, h => h.Value.TimeZone);
 
     private async Task<Dictionary<Guid, Household>> HouseholdsAsync(IEnumerable<Guid> householdIds, CancellationToken ct)
     {
@@ -468,7 +531,8 @@ public class ReminderService(
 
     /// <summary>
     /// Reserva o envio a cada pessoa (uma linha com índice único) e só a quem conseguiu reservar manda o aviso. Uma
-    /// reserva que já existe (outra volta, outro processo) salta-se sem erro.
+    /// reserva que já existe (outra volta, outro processo) salta-se sem erro. A reserva e o aviso gravam-se juntos: se
+    /// algo falhar a meio, nada fica reservado e a volta seguinte tenta outra vez.
     /// </summary>
     private async Task<int> SendAsync(
         Guid householdId,
@@ -482,51 +546,83 @@ public class ReminderService(
         CancellationToken ct,
         Guid? reservationKey = null)
     {
-        var reserved = new List<Guid>();
-        foreach (var userId in recipients.Distinct())
-        {
-            var reservation = new SentReminder { UserId = userId, Kind = kind, EntityId = reservationKey ?? entityId, DueAt = dueAt, SentAt = now };
-            db.SentReminders.Add(reservation);
-            try
-            {
-                await db.SaveChangesAsync(ct);
-                reserved.Add(userId);
-            }
-            catch (DbUpdateException e) when (ApiExceptionHandler.IsUniqueViolation(e))
-            {
-                db.Entry(reservation).State = EntityState.Detached;
-            }
-        }
-
-        if (reserved.Count == 0)
+        var key = reservationKey ?? entityId;
+        var done = await db.SentReminders.AsNoTracking()
+            .Where(r => r.Kind == kind && r.EntityId == key && r.DueAt == dueAt && recipients.Contains(r.UserId))
+            .Select(r => r.UserId)
+            .ToListAsync(ct);
+        // Sempre pela mesma ordem: dois processos ao mesmo tempo esperam um pelo outro em vez de se trancarem.
+        var missing = recipients.Distinct().Except(done).Order().ToList();
+        if (missing.Count == 0)
         {
             return 0;
         }
 
-        await notifications.NotifyAsync(householdId, reserved, Guid.Empty, kind, title, body, entityId, ct);
+        var reserved = new List<Guid>();
+        List<Notification> created;
+        await using (var transaction = await db.Database.BeginTransactionAsync(ct))
+        {
+            foreach (var userId in missing)
+            {
+                var reservation = new SentReminder { UserId = userId, Kind = kind, EntityId = key, DueAt = dueAt, SentAt = now };
+                db.SentReminders.Add(reservation);
+                try
+                {
+                    await db.SaveChangesAsync(ct);
+                    reserved.Add(userId);
+                }
+                catch (DbUpdateException e) when (ApiExceptionHandler.IsUniqueViolation(e))
+                {
+                    db.Entry(reservation).State = EntityState.Detached;
+                }
+            }
+
+            if (reserved.Count == 0)
+            {
+                return 0;
+            }
+
+            created = await notifications.CreateAsync(householdId, reserved, Guid.Empty, kind, title, body, entityId);
+            await transaction.CommitAsync(ct);
+        }
+
+        await notifications.PublishAsync(created);
         logger.LogDebug("{Kind}: {Count} avisos para {Entity}", kind, reserved.Count, entityId);
         return reserved.Count;
     }
 }
 
-/// <summary>Corre o <see cref="ReminderService"/> de minuto a minuto (<c>Reminders:Enabled=false</c> desliga-o, como nos testes).</summary>
+/// <summary>
+/// Corre o <see cref="ReminderService"/> de minuto a minuto (<c>Reminders:Enabled=false</c> desliga-o, como nos testes),
+/// e ao arrancar e de 15 em 15 minutos recupera o que ficou para trás. Os artigos recorrentes das compras correm à parte:
+/// uma falha nos lembretes não os para.
+/// </summary>
 public class ReminderWorker(IServiceScopeFactory scopes, ILogger<ReminderWorker> logger) : BackgroundService
 {
+    private const int CatchUpEvery = 15;
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         using var timer = new PeriodicTimer(TimeSpan.FromMinutes(1));
-        while (await timer.WaitForNextTickAsync(stoppingToken))
+        for (var turn = 0; await timer.WaitForNextTickAsync(stoppingToken); turn++)
         {
-            try
-            {
-                await using var scope = scopes.CreateAsyncScope();
-                await scope.ServiceProvider.GetRequiredService<ReminderService>().RunAsync(stoppingToken);
-                await scope.ServiceProvider.GetRequiredService<Shopping.RecurringItemsService>().RunAsync(stoppingToken);
-            }
-            catch (Exception e) when (e is not OperationCanceledException)
-            {
-                logger.LogError(e, "Falha nos lembretes; volta a tentar daqui a um minuto.");
-            }
+            var catchUp = turn % CatchUpEvery == 0;
+            await RunAsync<ReminderService>(s => s.RunAsync(stoppingToken, catchUp), stoppingToken);
+            await RunAsync<Shopping.RecurringItemsService>(s => s.RunAsync(stoppingToken), stoppingToken);
+        }
+    }
+
+    private async Task RunAsync<T>(Func<T, Task> run, CancellationToken stoppingToken)
+        where T : notnull
+    {
+        try
+        {
+            await using var scope = scopes.CreateAsyncScope();
+            await run(scope.ServiceProvider.GetRequiredService<T>());
+        }
+        catch (Exception e) when (!stoppingToken.IsCancellationRequested)
+        {
+            logger.LogError(e, "Falha em {Service}; volta a tentar daqui a um minuto.", typeof(T).Name);
         }
     }
 }

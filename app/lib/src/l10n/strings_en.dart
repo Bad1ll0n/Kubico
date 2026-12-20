@@ -620,7 +620,7 @@ const englishTexts = <String, String>{
   'O perfil deixa de existir e {0} deixa de conseguir entrar. Os documentos deste perfil na Casa são apagados. As tarefas feitas ficam no histórico.': 'The profile stops existing and {0} can no longer sign in. Their documents in Home are deleted. Chores done stay in the history.',
   'Apagar perfil': 'Delete profile',
   'Tirar {0} da casa?': 'Remove {0} from the household?',
-  '{0} deixa de ver a casa. As tarefas que eram suas passam a quem vem a seguir na rotação, e deixa de estar nos eventos. Os documentos dessa pessoa na Casa são apagados. As tarefas feitas ficam no histórico.': '{0} will no longer see the household. Their chores go to whoever is next in the rotation, and they are taken off events. Their documents in Home are deleted. Chores done stay in the history.',
+  '{0} deixa de ver a casa. As tarefas que eram suas passam a quem vem a seguir na rotação, e deixa de estar nos eventos (os que eram só dessa pessoa apagam-se). Os documentos dessa pessoa na Casa são apagados. As tarefas feitas ficam no histórico.': '{0} will no longer see the household. Their chores go to whoever is next in the rotation, and they are taken off events (events that were only theirs are deleted). Their documents in Home are deleted. Chores done stay in the history.',
   'Tirar da casa': 'Remove from household',
   'Perfil de {0} apagado.': '{0}\'s profile deleted.',
   '{0} já não está na casa.': '{0} is no longer in the household.',
@@ -638,7 +638,7 @@ const englishTexts = <String, String>{
   'És o último membro com conta. A casa é apagada com tudo o que tem: listas, tarefas, calendário, recompensas e os perfis das crianças.': 'You\'re the last member with an account. The household is deleted with everything in it: lists, chores, calendar, rewards and the children\'s profiles.',
   'Sair e apagar': 'Leave and delete',
   'Sair de {0}?': 'Leave {0}?',
-  'Deixas de ver a casa. As tarefas que eram tuas passam a quem vem a seguir na rotação. Os teus documentos guardados na Casa são apagados.': 'You will no longer see the household. Your chores go to whoever is next in the rotation. Your documents stored in Home are deleted.',
+  'Deixas de ver a casa. As tarefas que eram tuas passam a quem vem a seguir na rotação. Os teus documentos guardados na Casa e os eventos em que só tu participavas são apagados.': 'You will no longer see the household. Your chores go to whoever is next in the rotation. Your documents stored in Home and the events that were only yours are deleted.',
   'Sair': 'Leave',
   'Casa': 'Household',
   'Convidar': 'Invite',
@@ -852,7 +852,7 @@ const englishTexts = <String, String>{
   'Os calendários que o subscreveram deixam de receber os eventos.':
       'Calendars that subscribed to it stop getting the events.',
   'Marca a ausência no menu ao lado do nome (as das crianças, marca-as um adulto). Enquanto estiver fora, as rotações saltam essa pessoa e as tarefas que lhe cabiam passam a quem vem a seguir; as que não têm a quem passar ficam em pausa até ela voltar.': 'Set the absence in the menu next to their name (an adult sets the children\'s). While they are away, rotations skip that person and their chores go to whoever is next; those nobody can take are paused until they\'re back.',
-  '• Sais de todas as casas. As casas onde mais ninguém tem conta são apagadas, com tudo o que têm (incluindo os perfis de criança).\n• Onde és a única pessoa a administrar, a administração passa para o adulto que lá está há mais tempo.\n• O que fizeste nas casas (tarefas feitas, artigos, eventos) fica para os outros, sem o teu nome. Os teus documentos na Casa são apagados.\n• Não se pode desfazer. Se quiseres, descarrega antes os teus dados.': '• You leave every household. Households where nobody else has an account are deleted, with everything in them (including child profiles).\n• Where you are the only admin, administration passes to the adult who has been there longest.\n• What you did in the households (chores done, items, events) stays for the others, without your name. Your documents in Home are deleted.\n• This can\'t be undone. If you like, download your data first.',
+  '• Sais de todas as casas. As casas onde mais ninguém tem conta são apagadas, com tudo o que têm (incluindo os perfis de criança).\n• Onde és a única pessoa a administrar, a administração passa para o adulto que lá está há mais tempo.\n• O que fizeste nas casas (tarefas feitas, artigos, eventos) fica para os outros, sem o teu nome. Os teus documentos na Casa e os eventos em que só tu participavas são apagados.\n• Não se pode desfazer. Se quiseres, descarrega antes os teus dados.': '• You leave every household. Households where nobody else has an account are deleted, with everything in them (including child profiles).\n• Where you are the only admin, administration passes to the adult who has been there longest.\n• What you did in the households (chores done, items, events) stays for the others, without your name. Your documents in Home and the events that were only yours are deleted.\n• This can\'t be undone. If you like, download your data first.',
   'Quem és?': 'Who are you?',
   'Sou {0}': 'I am {0}',
   '{0} está a usar o painel': '{0} is using the panel',
@@ -925,6 +925,18 @@ const englishTexts = <String, String>{
   'Guardar no dispositivo': 'Save to device',
   'Abre-se no visualizador de PDF do aparelho.': "It opens in the device's PDF viewer.",
   'Abrir o PDF': "Open the PDF",
+  // Contas com quem sai (fase 5B).
+  'Nas despesas de «{0}» ainda tens {1} a receber.': 'In the expenses of “{0}” you are still owed {1}.',
+  'Nas despesas de «{0}» ainda deves {1}.': 'In the expenses of “{0}” you still owe {1}.',
+  'Nas despesas, ainda tens {0} a receber. Depois de saíres deixas de as ver: combina antes com os outros.': 'In the expenses you are still owed {0}. After you leave you will no longer see them: sort it out with the others first.',
+  'Nas despesas, ainda deves {0}. Depois de saíres deixas de as ver: combina antes com os outros.': 'In the expenses you still owe {0}. After you leave you will no longer see them: sort it out with the others first.',
+  'Nas despesas, {0} ainda tem {1} a receber. O saldo continua lá, para poderem acertar.':
+      'In the expenses, {0} is still owed {1}. The balance stays there so you can settle up.',
+  'Nas despesas, {0} ainda deve {1}. O saldo continua lá, para poderem acertar.':
+      'In the expenses, {0} still owes {1}. The balance stays there so you can settle up.',
+  'Ver o número': 'Show the number',
+  'Toda a casa vê o que puseres nesse calendário': 'The whole household sees what you put in that calendar',
+  'Mesmo os eventos que marcares lá como privados. E o que apagares lá desaparece para todos. Para o que é só teu, usa outro calendário da tua conta.': 'Even events you mark as private there. And what you delete there disappears for everyone. For things that are only yours, use another calendar in your account.',
   // Casa inteligente.
   'Casa inteligente': 'Smart home',
   'Liga o Home Assistant da casa': 'Connect the household’s Home Assistant',

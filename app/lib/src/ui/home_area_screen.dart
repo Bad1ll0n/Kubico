@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../api/api_client.dart';
@@ -262,25 +263,71 @@ class _HomeAreaScreenState extends State<HomeAreaScreen> {
               [
                 d.kind.label,
                 if (d.ownerUserId != null) _details?.member(d.ownerUserId)?.displayName ?? '',
-                if (d.number != null) d.number!,
                 if (d.expiresOn != null) 'Válido até ${_date(d.expiresOn)}'.tr,
               ].where((s) => s.isNotEmpty).join(' · '),
             ),
+            trailing: d.hasNumber
+                ? IconButton(
+                    tooltip: 'Ver o número'.tr,
+                    icon: const Icon(Icons.visibility_rounded),
+                    onPressed: () => _showNumber(d),
+                  )
+                : null,
             onTap: _access.canManage || d.ownerUserId == _me ? () => _editDocument(d) : null,
           ),
         ),
     ],
   );
 
+  /// O número pede-se só quando se quer ver: não fica na cópia sem rede nem à vista na lista.
+  Future<void> _showNumber(HomeDocument d) async {
+    final String? number;
+    try {
+      number = await _api.getDocumentNumber(_householdId, d.id);
+    } catch (e) {
+      if (mounted) showError(context, e);
+      return;
+    }
+    if (number == null || !mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(d.name),
+        content: SelectableText(number!, style: Theme.of(context).textTheme.titleLarge),
+        actions: [
+          TextButton(
+            onPressed: () {
+              unawaited(Clipboard.setData(ClipboardData(text: number!)));
+              Navigator.pop(context);
+            },
+            child: Text('Copiar'.tr),
+          ),
+          FilledButton(onPressed: () => Navigator.pop(context), child: Text('Fechar'.tr)),
+        ],
+      ),
+    );
+  }
+
   Future<void> _editDocument([HomeDocument? d]) async {
     final details = _details;
     if (details == null) return;
+    String? number;
+    if (d != null && d.hasNumber) {
+      try {
+        number = await _api.getDocumentNumber(_householdId, d.id);
+      } catch (e) {
+        if (mounted) showError(context, e);
+        return;
+      }
+      if (!mounted) return;
+    }
     final body = await showModalBottomSheet<Map<String, dynamic>>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
       builder: (_) => _DocumentEditor(
         document: d,
+        number: number,
         me: _me,
         members: _access.canManage
             ? details.members
@@ -568,11 +615,12 @@ class _ApplianceEditorState extends State<_ApplianceEditor> {
 }
 
 class _DocumentEditor extends StatefulWidget {
-  const _DocumentEditor({required this.members, required this.me, this.document});
+  const _DocumentEditor({required this.members, required this.me, this.document, this.number});
 
   final List<Member> members;
   final String? me;
   final HomeDocument? document;
+  final String? number;
 
   @override
   State<_DocumentEditor> createState() => _DocumentEditorState();
@@ -580,7 +628,7 @@ class _DocumentEditor extends StatefulWidget {
 
 class _DocumentEditorState extends State<_DocumentEditor> {
   late final _name = TextEditingController(text: widget.document?.name ?? '');
-  late final _number = TextEditingController(text: widget.document?.number ?? '');
+  late final _number = TextEditingController(text: widget.number ?? '');
   late DocumentKind _kind = widget.document?.kind ?? DocumentKind.citizenCard;
   late String? _owner = widget.document == null ? widget.me : widget.document!.ownerUserId;
   late DateTime? _expires = widget.document?.expiresOn;
@@ -635,7 +683,8 @@ class _DocumentEditorState extends State<_DocumentEditor> {
                 'kind': _kind.apiValue,
                 'name': _name.text.trim(),
                 'ownerUserId': _owner,
-                if (_number.text.trim().isNotEmpty) 'number': _number.text.trim(),
+                // Vazio apaga o número.
+                'number': _number.text.trim(),
                 if (_expires != null) 'expiresOn': apiDate(_expires!),
               });
             },

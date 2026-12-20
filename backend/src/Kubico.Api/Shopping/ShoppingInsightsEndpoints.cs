@@ -230,8 +230,12 @@ public static class ShoppingInsightsEndpoints
         new(r.Id, r.ListId, r.Name, r.Quantity, r.Category, r.IntervalDays, r.NextDate);
 }
 
-/// <summary>Põe na lista os artigos recorrentes cujo dia chegou (chamado de minuto a minuto pelo ReminderWorker).</summary>
-public class RecurringItemsService(KubicoDbContext db, HouseholdNotifier notifier, TimeProvider clock)
+/// <summary>
+/// Põe na lista os artigos recorrentes cujo dia chegou (chamado de minuto a minuto pelo ReminderWorker). Avançar a data e
+/// pôr o artigo gravam-se juntos, e um artigo que falhe não para os outros.
+/// </summary>
+public class RecurringItemsService(
+    KubicoDbContext db, HouseholdNotifier notifier, TimeProvider clock, ILogger<RecurringItemsService> logger)
 {
     public async Task<int> RunAsync(CancellationToken ct)
     {
@@ -242,35 +246,55 @@ public class RecurringItemsService(KubicoDbContext db, HouseholdNotifier notifie
         var added = 0;
         foreach (var recurring in due)
         {
-            var household = await db.Households.AsNoTracking().SingleAsync(h => h.Id == recurring.HouseholdId, ct);
-            var today = household.Today(now);
-            if (recurring.NextDate > today)
+            try
             {
-                continue;
+                if (await AddAsync(recurring, now, ct) is { } item)
+                {
+                    added++;
+                    await notifier.ShoppingItemUpserted(recurring.HouseholdId, ShoppingEndpoints.ToDto(item), ct);
+                    await ShoppingEndpoints.NotifyCountsAsync(db, notifier, recurring.HouseholdId, recurring.ListId, ct);
+                }
             }
-
-            // Só um processo avança a data (e põe o artigo): o outro vê a data já mudada e não faz nada.
-            var next = recurring.NextAfter(today);
-            var claimed = await db.RecurringItems
-                .Where(r => r.Id == recurring.Id && r.NextDate == recurring.NextDate)
-                .ExecuteUpdateAsync(s => s.SetProperty(r => r.NextDate, next), ct);
-            if (claimed == 0)
+            catch (Exception e) when (!ct.IsCancellationRequested)
             {
-                continue;
+                logger.LogError(e, "O artigo recorrente {Item} falhou; volta a tentar-se daqui a um minuto.", recurring.Id);
+                db.ChangeTracker.Clear();
             }
+        }
 
-            // Se já está na lista por comprar, não se repete.
-            var key = ShoppingInsights.Key(recurring.Name);
-            var pending = await db.ShoppingItems.AsNoTracking()
-                .Where(i => i.ListId == recurring.ListId && !i.IsChecked)
-                .Select(i => i.Name)
-                .ToListAsync(ct);
-            if (pending.Any(name => ShoppingInsights.Key(name) == key))
-            {
-                continue;
-            }
+        return added;
+    }
 
-            var item = new ShoppingItem
+    private async Task<ShoppingItem?> AddAsync(RecurringItem recurring, DateTimeOffset now, CancellationToken ct)
+    {
+        var household = await db.Households.AsNoTracking().SingleAsync(h => h.Id == recurring.HouseholdId, ct);
+        var today = household.Today(now);
+        if (recurring.NextDate > today)
+        {
+            return null;
+        }
+
+        // Só um processo avança a data (e põe o artigo): o outro vê a data já mudada e não faz nada.
+        var next = recurring.NextAfter(today);
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var claimed = await db.RecurringItems
+            .Where(r => r.Id == recurring.Id && r.NextDate == recurring.NextDate)
+            .ExecuteUpdateAsync(s => s.SetProperty(r => r.NextDate, next), ct);
+        if (claimed == 0)
+        {
+            return null;
+        }
+
+        // Se já está na lista por comprar, não se repete.
+        var key = ShoppingInsights.Key(recurring.Name);
+        var pending = await db.ShoppingItems.AsNoTracking()
+            .Where(i => i.ListId == recurring.ListId && !i.IsChecked)
+            .Select(i => i.Name)
+            .ToListAsync(ct);
+        ShoppingItem? item = null;
+        if (pending.All(name => ShoppingInsights.Key(name) != key))
+        {
+            item = new ShoppingItem
             {
                 ListId = recurring.ListId,
                 Name = recurring.Name,
@@ -282,11 +306,9 @@ public class RecurringItemsService(KubicoDbContext db, HouseholdNotifier notifie
             };
             db.ShoppingItems.Add(item);
             await db.SaveChangesAsync(ct);
-            await notifier.ShoppingItemUpserted(recurring.HouseholdId, ShoppingEndpoints.ToDto(item), ct);
-            await ShoppingEndpoints.NotifyCountsAsync(db, notifier, recurring.HouseholdId, recurring.ListId, ct);
-            added++;
         }
 
-        return added;
+        await transaction.CommitAsync(ct);
+        return item;
     }
 }

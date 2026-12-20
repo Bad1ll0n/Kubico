@@ -728,11 +728,22 @@ class ExpenseTransfer {
 
 /// As despesas recentes, o saldo de cada um (positivo: recebe; negativo: deve) e as transferências para acertar.
 class ExpensesOverview {
-  const ExpensesOverview({required this.expenses, required this.balances, required this.transfers});
+  const ExpensesOverview({
+    required this.expenses,
+    required this.balances,
+    required this.transfers,
+    this.formerMembers = const {},
+  });
 
   final List<Expense> expenses;
   final List<({String userId, int netCents})> balances;
   final List<ExpenseTransfer> transfers;
+
+  /// Quem já saiu da casa mas continua nas contas: id → nome. Quem apagou a conta não vem aqui.
+  final Map<String, String> formerMembers;
+
+  /// O saldo de uma pessoa, em cêntimos (positivo: tem a receber; negativo: deve).
+  int balanceOf(String? userId) => balances.where((b) => b.userId == userId).firstOrNull?.netCents ?? 0;
 
   factory ExpensesOverview.fromJson(Map<String, dynamic> json) => ExpensesOverview(
     expenses: [for (final e in json['expenses'] as List) Expense.fromJson(e as Map<String, dynamic>)],
@@ -741,6 +752,10 @@ class ExpensesOverview {
         (userId: (b as Map)['userId'] as String, netCents: b['netCents'] as int),
     ],
     transfers: [for (final t in json['transfers'] as List) ExpenseTransfer.fromJson(t as Map<String, dynamic>)],
+    formerMembers: {
+      for (final m in json['formerMembers'] as List? ?? const [])
+        (m as Map)['userId'] as String: m['displayName'] as String,
+    },
   );
 }
 
@@ -871,7 +886,7 @@ class HomeDocument {
     required this.kind,
     required this.name,
     required this.ownerUserId,
-    required this.number,
+    required this.hasNumber,
     required this.expiresOn,
     required this.files,
   });
@@ -880,7 +895,9 @@ class HomeDocument {
   final DocumentKind kind;
   final String name;
   final String? ownerUserId;
-  final String? number;
+
+  /// Tem número, e quem pede pode vê-lo: pede-se à parte (nunca fica guardado no aparelho).
+  final bool hasNumber;
   final DateTime? expiresOn;
   final List<HomeFile> files;
 
@@ -889,7 +906,7 @@ class HomeDocument {
     kind: DocumentKind.fromApi(json['kind']),
     name: json['name'] as String,
     ownerUserId: json['ownerUserId'] as String?,
-    number: json['number'] as String?,
+    hasNumber: json['hasNumber'] as bool? ?? false,
     expiresOn: _optionalDay(json['expiresOn']),
     files: [for (final f in json['files'] as List) HomeFile.fromJson(f as Map<String, dynamic>)],
   );
@@ -1067,6 +1084,7 @@ class AccountDeletionHousehold {
     required this.householdName,
     required this.outcome,
     this.successorName,
+    this.balanceCents = 0,
   });
 
   final String householdId;
@@ -1074,11 +1092,15 @@ class AccountDeletionHousehold {
   final AccountDeletionOutcome outcome;
   final String? successorName;
 
+  /// O que tens por acertar nas despesas da casa (positivo: a receber; negativo: deves).
+  final int balanceCents;
+
   factory AccountDeletionHousehold.fromJson(Map<String, dynamic> json) => AccountDeletionHousehold(
     householdId: json['householdId'] as String,
     householdName: json['householdName'] as String,
     outcome: AccountDeletionOutcome.fromApi(json['outcome']),
     successorName: json['successorName'] as String?,
+    balanceCents: json['balanceCents'] as int? ?? 0,
   );
 }
 

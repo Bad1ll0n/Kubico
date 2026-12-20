@@ -113,6 +113,16 @@ class _Server {
       households = [];
       return http.Response('', 204);
     }
+    if (path == '/api/households/h1/expenses') {
+      return _json({
+        'expenses': <Object>[],
+        'balances': [
+          {'userId': 'mae', 'netCents': 2000},
+          {'userId': 'pai', 'netCents': -2000},
+        ],
+        'transfers': <Object>[],
+      });
+    }
     if (path.startsWith('/api/households/h1/members/') && request.method == 'DELETE') {
       members.removeWhere((m) => path.endsWith(m['userId'] as String));
       return http.Response('', 204);
@@ -268,6 +278,7 @@ void main() {
     await tester.tap(find.text('Sair desta casa'));
     await tester.pumpAndSettle();
     expect(find.text('Sair de Casa?'), findsOneWidget);
+    expect(find.textContaining('ainda deves 20,00 €'), findsOneWidget);
     await tester.tap(find.widgetWithText(FilledButton, 'Sair'));
     await tester.pumpAndSettle();
 

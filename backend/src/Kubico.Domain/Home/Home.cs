@@ -172,11 +172,16 @@ public static class PortugalCalendar
         return due;
     }
 
-    /// <summary>Os avisos do IRS: validar as faturas no e-Fatura (fevereiro) e a entrega (1 de abril a 30 de junho).</summary>
-    public static IEnumerable<(DateOnly Date, string Title)> IrsDates(int year) =>
+    /// <summary>
+    /// Os avisos do IRS: validar as faturas no e-Fatura (fevereiro) e a entrega (1 de abril a 30 de junho), com o texto
+    /// certo para <paramref name="late"/> dias depois da data.
+    /// </summary>
+    public static IEnumerable<(DateOnly Date, string Title)> IrsDates(int year, int late = 0) =>
     [
         (new DateOnly(year, 2, 1), "IRS: valida as faturas no e-Fatura até 25 de fevereiro"),
-        (new DateOnly(year, 4, 1), "IRS: a entrega da declaração começa hoje (até 30 de junho)"),
-        (new DateOnly(year, 6, 15), "IRS: faltam 15 dias para acabar o prazo de entrega"),
+        (new DateOnly(year, 4, 1), late == 0
+            ? "IRS: a entrega da declaração começa hoje (até 30 de junho)"
+            : "IRS: a entrega da declaração já começou (até 30 de junho)"),
+        (new DateOnly(year, 6, 15), $"IRS: faltam {15 - late} dias para acabar o prazo de entrega"),
     ];
 }

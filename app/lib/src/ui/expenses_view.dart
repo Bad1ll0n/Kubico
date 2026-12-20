@@ -79,19 +79,31 @@ class _ExpensesViewState extends State<ExpensesView> {
           );
   }
 
-  String _name(String userId) => _details?.member(userId)?.displayName ?? 'Antigo membro'.tr;
+  String _name(String userId) =>
+      _details?.member(userId)?.displayName ?? _overview?.formerMembers[userId] ?? 'Antigo membro'.tr;
 
   Future<void> _edit([Expense? expense]) async {
     final details = _details;
     if (details == null) return;
+    final adults = [
+      for (final m in details.members)
+        if (!m.isChildProfile) m,
+    ];
+    // Quem já estava na despesa continua a poder estar, mesmo que tenha saído da casa.
+    final others = {
+      ?expense?.paidByUserId,
+      ...?expense?.shares.map((s) => s.userId),
+    }.difference({for (final m in adults) m.userId});
     final draft = await showModalBottomSheet<ExpenseDraft>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
       builder: (_) => _ExpenseEditor(
         members: [
-          for (final m in details.members)
-            if (!m.isChildProfile) m,
+          ...adults,
+          for (final id in others)
+            details.member(id) ??
+                Member(userId: id, displayName: _name(id), role: HouseholdRole.guest, color: MemberPalette.former),
         ],
         me: _me,
         expense: expense,

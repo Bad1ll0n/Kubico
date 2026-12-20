@@ -395,6 +395,8 @@ public class SmartHomeService(
             catch (Exception e) when (e is not OperationCanceledException)
             {
                 logger.LogWarning(e, "A casa inteligente falhou na casa {HouseholdId}.", householdId);
+                // O que ficou por gravar não pode fazer falhar as casas seguintes.
+                db.ChangeTracker.Clear();
             }
         }
     }
@@ -431,11 +433,13 @@ public class SmartHomeService(
         var created = 0;
         foreach (var rule in rules)
         {
-            if (!byId.TryGetValue(rule.EntityId, out var state) || state == rule.LastState)
+            if (!byId.TryGetValue(rule.EntityId, out var state) || state == rule.LastState || IsUnknown(state, rule))
             {
                 continue;
             }
 
+            // Ver a mudança e criar a tarefa gravam-se juntos: uma falha a meio não perde a tarefa.
+            await using var transaction = await db.Database.BeginTransactionAsync(ct);
             // Só quem muda o estado visto conta a mudança (duas verificações ao mesmo tempo não criam duas tarefas).
             var previous = rule.LastState;
             var claimed = await db.SmartHomeRules
@@ -445,16 +449,29 @@ public class SmartHomeService(
                 && previous is not null
                 && string.Equals(state, rule.ToState, StringComparison.OrdinalIgnoreCase)
                 && (rule.LastTriggeredAt is not { } last || now - last >= SmartHomeRule.Cooldown);
-            if (fires && await CreateChoreAsync(rule, now, ct))
+            var chore = fires ? await CreateChoreAsync(rule, now, ct) : null;
+            await transaction.CommitAsync(ct);
+            if (chore is not null)
             {
                 created++;
+                await notifier.ChoreUpserted(rule.HouseholdId, ChoreEndpoints.ToDto(chore), ct);
+                // Avisos com "ninguém" como autor: vão também para quem criou a regra.
+                await ChoreEndpoints.NotifyAssignee(notifications, chore, null, Guid.Empty, $"Tarefa para ti: {chore.Title}", ct);
             }
         }
 
         return created;
     }
 
-    private async Task<bool> CreateChoreAsync(SmartHomeRule rule, DateTimeOffset now, CancellationToken ct)
+    /// <summary>
+    /// Quando o Home Assistant reinicia ou perde o aparelho, a entidade passa por "unavailable" ou "unknown" e volta. Não
+    /// é uma mudança: sem isto, "off → unavailable → off" criava uma tarefa. Só conta numa regra que espere esse estado.
+    /// </summary>
+    private static bool IsUnknown(string state, SmartHomeRule rule) =>
+        (state.Equals("unavailable", StringComparison.OrdinalIgnoreCase) || state.Equals("unknown", StringComparison.OrdinalIgnoreCase))
+        && !state.Equals(rule.ToState, StringComparison.OrdinalIgnoreCase);
+
+    private async Task<Chore> CreateChoreAsync(SmartHomeRule rule, DateTimeOffset now, CancellationToken ct)
     {
         var household = await db.Households.AsNoTracking().SingleAsync(h => h.Id == rule.HouseholdId, ct);
         var assignee = rule.AssigneeUserId is { } id
@@ -477,11 +494,7 @@ public class SmartHomeService(
             $"a casa inteligente criou a tarefa «{chore.Title}»", undoable: false);
         await db.SaveChangesAsync(ct);
         await db.SmartHomeRules.Where(r => r.Id == rule.Id).ExecuteUpdateAsync(s => s.SetProperty(r => r.LastTriggeredAt, now), ct);
-
-        await notifier.ChoreUpserted(rule.HouseholdId, ChoreEndpoints.ToDto(chore), ct);
-        // Avisos com "ninguém" como autor: vão também para quem criou a regra.
-        await ChoreEndpoints.NotifyAssignee(notifications, chore, null, Guid.Empty, $"Tarefa para ti: {chore.Title}", ct);
-        return true;
+        return chore;
     }
 }
 

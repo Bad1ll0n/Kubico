@@ -15,7 +15,10 @@ class ResponseCache {
   ResponseCache({required KeyValueStore store, this.saveDelay = const Duration(seconds: 1), this.maxEntries = 300})
     : _store = store; // ignore: prefer_initializing_formals
 
-  static const _storageKey = 'kubico.offline.responses';
+  static const _storageKey = 'kubico.offline.responses.v2';
+
+  /// A cópia das versões anteriores podia ter os números dos documentos: apaga-se ao arrancar.
+  static const _oldStorageKey = 'kubico.offline.responses';
 
   final KeyValueStore _store;
   final Duration saveDelay;
@@ -25,14 +28,21 @@ class ResponseCache {
   final _entries = <String, String>{}; // um Map literal mantém a ordem de inserção
   Timer? _save;
 
-  /// As leituras que se guardam: as da casa e dos avisos. Fora ficam a sessão, a conta e as compras.
+  /// As leituras que se guardam: as da casa e dos avisos. Fora ficam a sessão, a conta, as compras e os
+  /// números dos documentos.
   static bool isCacheable(String path) =>
       (path.startsWith('/api/households/') || path.startsWith('/api/notifications')) &&
       !path.contains('/lists') &&
       !path.contains('/photos/') &&
+      !path.endsWith('/number') &&
       !path.contains('/products/');
 
   Future<void> restore() async {
+    try {
+      await _store.write(_oldStorageKey, null);
+    } catch (_) {
+      // Fica até se conseguir apagar.
+    }
     try {
       final saved = await _store.read(_storageKey);
       if (saved == null) return;

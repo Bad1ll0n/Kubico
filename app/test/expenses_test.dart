@@ -20,6 +20,10 @@ http.Response _json(Object body, [int status = 200]) => http.Response.bytes(
 
 /// A Mãe pagou 90 € de supermercado entre os três; o Pai e o Rui devem-lhe 30 € cada.
 class _Server {
+  _Server({this.formerMember = false});
+
+  /// A Ana saiu da casa e deve 10 €.
+  final bool formerMember;
   final requests = <String>[];
 
   late final client = MockClient((request) async {
@@ -56,6 +60,7 @@ class _Server {
               {'userId': 'mae', 'amountCents': 3000},
               {'userId': 'pai', 'amountCents': 3000},
               {'userId': 'rui', 'amountCents': 3000},
+              if (formerMember) {'userId': 'ana', 'amountCents': 0},
             ],
             'createdByUserId': 'mae',
             'updatedAt': '2026-11-10T10:00:00Z',
@@ -66,6 +71,10 @@ class _Server {
           {'userId': 'mae', 'netCents': 6000},
           {'userId': 'pai', 'netCents': -3000},
           {'userId': 'rui', 'netCents': -3000},
+          if (formerMember) {'userId': 'ana', 'netCents': -1000},
+        ],
+        'formerMembers': [
+          if (formerMember) {'userId': 'ana', 'displayName': 'Ana'},
         ],
         'transfers': [
           {'fromUserId': 'pai', 'toUserId': 'mae', 'amountCents': 3000},
@@ -73,9 +82,39 @@ class _Server {
         ],
       }),
       ('POST', _) => _json({}, 201),
+      ('PUT', _) => _json({}),
       _ => http.Response('', 404),
     };
   });
+}
+
+Future<void> _pump(WidgetTester tester, _Server server) async {
+  tester.view.physicalSize = const Size(600, 1600);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  final api = ApiClient(baseUrl: 'http://api', httpClient: server.client)..accessToken = 't';
+  final session = SessionController(api: api, store: MemoryTokenStore());
+  await session.refresh();
+
+  await tester.pumpWidget(
+    MultiProvider(
+      providers: [
+        Provider.value(value: api),
+        ChangeNotifierProvider.value(value: session),
+        Provider.value(
+          value: HouseholdRealtime(baseUrl: 'http://api', accessToken: () => 't'),
+        ),
+      ],
+      child: const MaterialApp(
+        home: Scaffold(
+          body: ExpensesView(
+            household: HouseholdSummary(id: 'h1', name: 'Casa', role: HouseholdRole.admin),
+          ),
+        ),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
 }
 
 void main() {
@@ -86,36 +125,31 @@ void main() {
     expect(parseEuros('abc'), isNull);
   });
 
+  testWidgets('quem já saiu da casa aparece pelo nome e continua na despesa que se corrige', (tester) async {
+    final server = _Server(formerMember: true);
+    await _pump(tester, server);
+    expect(find.text('Ana'), findsOneWidget);
+    expect(find.text('deve 10,00 €'), findsOneWidget);
+
+    await tester.tap(find.text('Supermercado'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<FilterChip>(find.widgetWithText(FilterChip, 'Ana')).selected, isTrue);
+    await tester.tap(find.text('Guardar'));
+    await tester.pumpAndSettle();
+    final body = jsonDecode(server.requests.last.split(' ').skip(2).join(' ')) as Map<String, dynamic>;
+    expect(body['splitWith'], ['mae', 'pai', 'rui', 'ana']);
+
+    // Numa despesa nova já não entra.
+    await tester.tap(find.text('Nova despesa'));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(FilterChip, 'Ana'), findsNothing);
+  });
+
   testWidgets('os saldos dizem quem deve a quem, acerta-se com um toque e regista-se uma despesa (F4-10)', (
     tester,
   ) async {
-    tester.view.physicalSize = const Size(600, 1600);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
     final server = _Server();
-    final api = ApiClient(baseUrl: 'http://api', httpClient: server.client)..accessToken = 't';
-    final session = SessionController(api: api, store: MemoryTokenStore());
-    await session.refresh();
-
-    await tester.pumpWidget(
-      MultiProvider(
-        providers: [
-          Provider.value(value: api),
-          ChangeNotifierProvider.value(value: session),
-          Provider.value(
-            value: HouseholdRealtime(baseUrl: 'http://api', accessToken: () => 't'),
-          ),
-        ],
-        child: const MaterialApp(
-          home: Scaffold(
-            body: ExpensesView(
-              household: HouseholdSummary(id: 'h1', name: 'Casa', role: HouseholdRole.admin),
-            ),
-          ),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
+    await _pump(tester, server);
 
     expect(find.text('recebe 60,00 €'), findsOneWidget);
     expect(find.text('deve 30,00 €'), findsNWidgets(2));
