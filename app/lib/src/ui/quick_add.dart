@@ -92,6 +92,7 @@ Future<void> showQuickAdd(
           members: details.members,
           day: details.todayAt(clock.now()),
           participants: [?me],
+          me: me,
         );
         if (result is! CalendarEventSaved) return;
         final saved = await api.createEvent(household.id, result.draft);

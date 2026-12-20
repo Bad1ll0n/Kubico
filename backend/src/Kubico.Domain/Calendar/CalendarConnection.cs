@@ -32,6 +32,12 @@ public class CalendarConnection
     /// <summary>O email da conta ligada, só para mostrar.</summary>
     public required string AccountEmail { get; set; }
 
+    /// <summary>
+    /// Quem vê o que a pessoa criar lá (no calendário do Kubico). O que lá estiver marcado como privado entra sempre
+    /// privado.
+    /// </summary>
+    public EventVisibility ImportVisibility { get; set; } = EventVisibility.Household;
+
     /// <summary>O calendário criado pelo Kubico na conta externa.</summary>
     public required string ExternalCalendarId { get; set; }
 

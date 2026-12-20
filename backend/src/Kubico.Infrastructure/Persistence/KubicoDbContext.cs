@@ -443,6 +443,13 @@ public class KubicoDbContext(DbContextOptions<KubicoDbContext> options) : DbCont
             e.HasIndex(c => new { c.HouseholdId, c.StartsAt });
             e.HasIndex(c => new { c.HouseholdId, c.StartDate });
             e.HasIndex(c => new { c.SeriesId, c.OriginalDate });
+
+            // Um evento que não é da casa tem sempre dono (senão ninguém o via), e um da casa nunca.
+            e.Property(c => c.Visibility).HasConversion<string>().HasMaxLength(20);
+            e.HasIndex(c => c.OwnerUserId);
+            e.HasOne<User>().WithMany().HasForeignKey(c => c.OwnerUserId).OnDelete(DeleteBehavior.Cascade);
+            e.ToTable(t => t.HasCheckConstraint(
+                "CK_CalendarEvents_Owner", "(\"Visibility\" = 'Household') = (\"OwnerUserId\" IS NULL)"));
             e.HasIndex(c => c.CreatedByUserId);
             e.HasOne(c => c.Household).WithMany().HasForeignKey(c => c.HouseholdId).OnDelete(DeleteBehavior.Cascade);
 
@@ -476,6 +483,8 @@ public class KubicoDbContext(DbContextOptions<KubicoDbContext> options) : DbCont
         {
             e.Property(n => n.Title).HasMaxLength(200);
             e.Property(n => n.Body).HasMaxLength(500);
+            e.Property(n => n.PushTitle).HasMaxLength(200);
+            e.Property(n => n.PushBody).HasMaxLength(500);
             e.Property(n => n.Kind).HasConversion<string>().HasMaxLength(30);
             e.HasIndex(n => new { n.UserId, n.CreatedAt });
 
@@ -563,6 +572,7 @@ public class KubicoDbContext(DbContextOptions<KubicoDbContext> options) : DbCont
         {
             e.Property(c => c.Provider).HasConversion<string>().HasMaxLength(20);
             e.Property(c => c.Status).HasConversion<string>().HasMaxLength(20);
+            e.Property(c => c.ImportVisibility).HasConversion<string>().HasMaxLength(20);
             e.Property(c => c.AccountEmail).HasMaxLength(256);
             e.Property(c => c.ExternalCalendarId).HasMaxLength(512);
             e.Property(c => c.ProtectedRefreshToken).HasMaxLength(4000);

@@ -83,6 +83,13 @@ public class Notification
     public required string Title { get; set; }
     public string? Body { get; set; }
 
+    /// <summary>
+    /// O que vai para o telemóvel (ecrã bloqueado, Firebase) em vez do título e do texto, quando estes falam de um
+    /// evento privado: "Tens um compromisso às 15:00". Null = vão os de cima.
+    /// </summary>
+    public string? PushTitle { get; set; }
+    public string? PushBody { get; set; }
+
     /// <summary>A tarefa, o evento ou o pedido de que fala, para a app o abrir.</summary>
     public Guid? EntityId { get; set; }
 

@@ -170,6 +170,7 @@ public class GoogleCalendarProvider(HttpClient http, IOptions<CalendarSyncOption
             ["summary"] = data.Title,
             ["description"] = data.Description,
             ["location"] = data.Location,
+            ["visibility"] = data.IsPrivate ? "private" : "default",
             ["start"] = data.IsAllDay
                 ? Time(date: ProviderHttp.Day(data.StartDate!.Value))
                 : Time(dateTime: ProviderHttp.Local(data.StartsAt!.Value, zone), timeZone: tzid),
@@ -244,6 +245,7 @@ public class GoogleCalendarProvider(HttpClient http, IOptions<CalendarSyncOption
             data = data with { Recurrence = rule, CancelledDates = cancelled, UnsupportedRecurrence = unsupported };
         }
 
+        data = data with { IsPrivate = item.Str("visibility") is "private" or "confidential" };
         return new ExternalEvent(id, version, updated, data, seriesId, originalDate);
     }
 

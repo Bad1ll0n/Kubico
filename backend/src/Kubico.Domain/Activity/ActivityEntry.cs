@@ -28,6 +28,11 @@ public class ActivityEntry
     /// <summary>Alterações sobre uma pessoa que só ela e quem gere a área podem ver (por exemplo, a mesada).</summary>
     public Guid? PrivateToUserId { get; set; }
 
+    /// <summary>
+    /// Só <see cref="PrivateToUserId"/> a vê e a pode desfazer, nem quem gere a área (os eventos privados).
+    /// </summary>
+    public bool IsOwnerOnly { get; set; }
+
     /// <summary>O que aconteceu, para mostrar depois do nome: "adicionou «Leite» (Supermercado)".</summary>
     public required string Summary { get; set; }
 
@@ -45,6 +50,10 @@ public class ActivityEntry
 
     /// <summary>O histórico guarda este tempo (as versões pagas poderão guardar mais).</summary>
     public static readonly TimeSpan KeepFor = TimeSpan.FromDays(30);
+
+    /// <summary>Se esta pessoa a pode ver, com o acesso que tem à área.</summary>
+    public bool IsVisibleTo(Guid userId, ModuleAccess level) =>
+        PrivateToUserId is null || PrivateToUserId == userId || (!IsOwnerOnly && level >= ModuleAccess.Manage);
 
     public bool CanBeUndone => UndoData is not null && UndoneAt is null;
 }

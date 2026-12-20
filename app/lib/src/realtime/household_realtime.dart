@@ -77,6 +77,12 @@ class CalendarEventsDeleted extends HouseholdEvent {
   final List<String> eventIds;
 }
 
+/// Mudou algo no calendário que não se diz o que é (os eventos de alguém): volta-se a pedir.
+class CalendarChanged extends HouseholdEvent {
+  const CalendarChanged(this.householdId);
+  final String householdId;
+}
+
 /// Mudaram os pontos ganhos (uma tarefa feita, não aceite, desfeita ou apagada): saldos, mesada e estatísticas.
 class PointsChanged extends HouseholdEvent {
   const PointsChanged(this.householdId);
@@ -229,6 +235,7 @@ class HouseholdRealtime {
       'CalendarEventsDeleted',
       (args) => _emit(args, (a) => CalendarEventsDeleted((a[0] as List).cast<String>())),
     );
+    connection.on('CalendarChanged', (args) => _emit(args, (a) => CalendarChanged(a[0] as String)));
     connection.on('PointsChanged', (args) => _emit(args, (a) => PointsChanged(a[0] as String)));
 
     connection.on(

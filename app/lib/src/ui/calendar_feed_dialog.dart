@@ -46,6 +46,12 @@ class _CalendarFeedDialogState extends State<_CalendarFeedDialog> {
     }
   }
 
+  Future<void> _setIncludesPrivate(bool includes) => _load(() async {
+    final api = context.read<ApiClient>();
+    await api.setCalendarFeedIncludesPrivate(widget.householdId, includes);
+    return api.getCalendarFeed(widget.householdId);
+  }());
+
   /// O endereço antigo deixa de funcionar (por exemplo, se foi partilhado por engano).
   Future<void> _renew() => _load(context.read<ApiClient>().renewCalendarFeed(widget.householdId));
 
@@ -109,6 +115,14 @@ class _CalendarFeedDialogState extends State<_CalendarFeedDialog> {
               Text(errorText(_error!), style: TextStyle(color: theme.colorScheme.error))
             else
               const Center(child: CircularProgressIndicator()),
+            if (feed != null)
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text('Levar também os eventos que são só meus'.tr),
+                subtitle: Text('Quem tiver o endereço vê-os com o título.'.tr),
+                value: feed.includesPrivate,
+                onChanged: _busy ? null : _setIncludesPrivate,
+              ),
             const SizedBox(height: 16),
             Text('Como subscrever'.tr, style: theme.textTheme.titleSmall),
             const SizedBox(height: 4),

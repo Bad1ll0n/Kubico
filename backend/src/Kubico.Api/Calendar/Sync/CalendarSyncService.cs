@@ -93,7 +93,7 @@ public class CalendarSyncService(
         var household = await db.Households.AsNoTracking().SingleAsync(h => h.Id == connection.HouseholdId, ct);
         var level = await access.GetAccessAsync(connection.HouseholdId, role.Value, HouseholdModule.Calendar, ct);
         var language = await db.Users.Where(u => u.Id == connection.UserId).Select(u => u.Language).SingleAsync(ct);
-        var run = new SyncRun(connection, household, level >= ModuleAccess.Manage, language);
+        var run = new SyncRun(connection, household, level >= ModuleAccess.Manage, role == HouseholdRole.Child, language);
         if (provider is not { IsConfigured: true })
         {
             connection.LastError = "Este serviço deixou de estar disponível no servidor do Kubico.";
@@ -195,7 +195,10 @@ public class CalendarSyncService(
 
     private async Task SyncOnceAsync(SyncRun run, ICalendarProvider provider, ExternalCalendar calendar, CancellationToken ct)
     {
+        // Só o que quem ligou a conta vê por inteiro: os eventos só dos outros não saem daqui, e os que passam a sê-lo
+        // deixam de estar aqui, e por isso a cópia deles é apagada no envio.
         run.Events = await db.CalendarEvents
+            .OpenTo(run.Connection.UserId)
             .Where(e => e.HouseholdId == run.Household.Id)
             .ToDictionaryAsync(e => e.Id, ct);
         run.Links = new LinkIndex(await db.CalendarEventLinks
@@ -242,6 +245,7 @@ public class CalendarSyncService(
         }
 
         run.Connection.SyncCursor = changes.Cursor;
+        await CalendarVisibility.HideTracesAsync(db, run.Household.Id, run.Connection.UserId, run.NewlyHidden, ct);
         CaptureHistory(run, provider.Kind);
         await db.SaveChangesAsync(ct);
     }
@@ -269,17 +273,20 @@ public class CalendarSyncService(
             {
                 var root = g.FirstOrDefault(e => e.Entity.Id == g.Key);
                 return (State: root?.State ?? EntityState.Modified,
+                    // O que é (ou era) só da pessoa fica num registo que só ela vê.
+                    IsHidden: g.Any(e => e.Entity.IsHidden || e.State != EntityState.Added
+                        && e.Property(x => x.Visibility).OriginalValue != EventVisibility.Household),
                     Title: Short((root ?? g.First()).Property(e => e.Title).OriginalValue is { Length: > 0 } before ? before : (root ?? g.First()).Entity.Title),
                     Events: g.Select(e => (object)e.Entity).ToHashSet());
             })
             .ToList();
-        foreach (var kind in changes.GroupBy(c => c.State))
+        foreach (var kind in changes.GroupBy(c => (c.State, c.IsHidden)))
         {
             var all = kind.ToList();
             if (all.Count > MaxHistoryEntries)
             {
                 var events = all.SelectMany(c => c.Events).ToHashSet();
-                Capture(events, kind.Key switch
+                Capture(events, kind.Key.IsHidden, kind.Key.State switch
                 {
                     EntityState.Added => $"criou {all.Count} eventos no {service}",
                     EntityState.Deleted => $"apagou {all.Count} eventos no {service}",
@@ -288,9 +295,9 @@ public class CalendarSyncService(
                 continue;
             }
 
-            foreach (var (_, title, events) in all)
+            foreach (var (_, _, title, events) in all)
             {
-                Capture(events, kind.Key switch
+                Capture(events, kind.Key.IsHidden, kind.Key.State switch
                 {
                     EntityState.Added => $"criou o evento «{title}» no {service}",
                     EntityState.Deleted => $"apagou o evento «{title}» no {service}",
@@ -299,8 +306,9 @@ public class CalendarSyncService(
             }
         }
 
-        void Capture(HashSet<object> events, string summary) => activity.Capture(
-            run.Household.Id, run.Connection.UserId, HouseholdModule.Calendar, summary, only: events.Contains);
+        void Capture(HashSet<object> events, bool isHidden, string summary) => activity.Capture(
+            run.Household.Id, run.Connection.UserId, HouseholdModule.Calendar, summary, only: events.Contains,
+            onlyFor: isHidden ? run.Connection.UserId : null);
     }
 
     private void ApplyEvent(SyncRun run, ExternalEvent change, DateTimeOffset now)
@@ -342,6 +350,12 @@ public class CalendarSyncService(
                 CreatedAt = now,
             };
             Write(created, data, now);
+            var visibility = run.IsChild ? EventVisibility.Household : data.IsPrivate ? EventVisibility.Private : run.Connection.ImportVisibility;
+            if (visibility != EventVisibility.Household)
+            {
+                created.HideFor(run.Connection.UserId, visibility);
+            }
+
             created.ExcludedDates = [.. data.Cancelled.Distinct().Order()];
             db.CalendarEvents.Add(created);
             run.Events[created.Id] = created;
@@ -435,6 +449,12 @@ public class CalendarSyncService(
         }
 
         Write(exception, change.Data! with { Recurrence = null }, now);
+        if (series.OwnerUserId is { } owner && !exception.IsHidden)
+        {
+            exception.HideFor(owner, series.Visibility);
+        }
+
+        HideIfPrivate(run, exception, change.Data!);
         run.Upserted.Add(exception.Id);
         AddLink(run, exception, change.Id, change.Version, isOccurrence: true);
     }
@@ -481,6 +501,7 @@ public class CalendarSyncService(
             }
         }
 
+        HideIfPrivate(run, calendarEvent, data);
         if (Fingerprint(calendarEvent) == before)
         {
             calendarEvent.UpdatedAt = updatedAt;
@@ -516,6 +537,30 @@ public class CalendarSyncService(
         run.Upserted.Add(series.Id);
     }
 
+    /// <summary>
+    /// A pessoa marcou lá como privado um evento que era da casa: passa a ser só dela, se foi ela que o criou e não tem
+    /// mais ninguém. O contrário (tirar lá a marca) nunca torna público o que no Kubico é privado.
+    /// </summary>
+    private static void HideIfPrivate(SyncRun run, CalendarEvent calendarEvent, ExternalEventData data)
+    {
+        var me = run.Connection.UserId;
+        if (!data.IsPrivate || calendarEvent.IsHidden || run.IsChild || calendarEvent.CreatedByUserId != me
+            || calendarEvent.ParticipantUserIds.Any(id => id != me)
+            || calendarEvent.DropOffUserId is not null || calendarEvent.PickUpUserId is not null)
+        {
+            return;
+        }
+
+        calendarEvent.HideFor(me, EventVisibility.Private);
+        run.NewlyHidden.Add(calendarEvent.Id);
+        foreach (var exception in run.Events.Values.Where(e => e.SeriesId == calendarEvent.Id && !e.IsHidden))
+        {
+            exception.FollowVisibilityOf(calendarEvent, EventVisibility.Household, calendarEvent.UpdatedAt);
+            run.NewlyHidden.Add(exception.Id);
+            run.Upserted.Add(exception.Id);
+        }
+    }
+
     private void RemoveEvent(SyncRun run, CalendarEvent calendarEvent)
     {
         foreach (var exception in run.Events.Values.Where(e => e.SeriesId == calendarEvent.Id).ToList())
@@ -526,7 +571,7 @@ public class CalendarSyncService(
         db.CalendarEvents.Remove(calendarEvent);
         run.Events.Remove(calendarEvent.Id);
         run.Upserted.Remove(calendarEvent.Id);
-        run.Deleted.Add(calendarEvent.Id);
+        run.Deleted.Add(calendarEvent);
         if (run.LinkByEvent(calendarEvent.Id) is { } link)
         {
             RemoveLink(run, link);
@@ -558,7 +603,7 @@ public class CalendarSyncService(
 
     private static string Fingerprint(CalendarEvent e) => string.Join('\u001f',
         e.Title, e.Notes, e.Location, e.StartsAt?.UtcTicks, e.EndsAt?.UtcTicks, e.StartDate, e.EndDate, e.Recurrence,
-        string.Join(',', e.ExcludedDates.Order()));
+        string.Join(',', e.ExcludedDates.Order()), e.Visibility);
 
     // --- De cá para lá ------------------------------------------------------
 
@@ -648,13 +693,14 @@ public class CalendarSyncService(
         e.StartDate,
         e.EndDate,
         e.Recurrence,
-        [.. e.ExcludedDates.Where(d => !replaced.Contains((e.Id, d))).Order()]);
+        [.. e.ExcludedDates.Where(d => !replaced.Contains((e.Id, d))).Order()],
+        IsPrivate: e.IsHidden);
 
     /// <summary>As notas, e depois da marca do Kubico quem participa e as boleias (que lá não têm onde ficar).</summary>
     public static string? Description(CalendarEvent e, IReadOnlyDictionary<Guid, string> names, string language = Texts.Portuguese)
     {
         var lines = new List<string>();
-        if (e.ParticipantUserIds.Count > 0)
+        if (e.ParticipantUserIds.Count > 0 && !e.IsHidden)
         {
             lines.Add(Texts.Format(language, "Participantes: {0}", string.Join(", ", e.ParticipantUserIds.Select(id => names.GetValueOrDefault(id, "?")))));
         }
@@ -724,7 +770,8 @@ public class CalendarSyncService(
         {
             if (run.Events.TryGetValue(id, out var calendarEvent))
             {
-                await notifier.CalendarEventUpserted(run.Household.Id, CalendarEndpoints.ToDto(calendarEvent), ct);
+                await notifier.CalendarEventUpserted(run.Household.Id, CalendarEndpoints.ToDto(calendarEvent), ct,
+                    run.NewlyHidden.Contains(id) ? EventVisibility.Household : null);
             }
         }
 
@@ -738,7 +785,7 @@ public class CalendarSyncService(
     private static string Truncate(string text, int max) => text.Length <= max ? text : text[..max];
 
     /// <summary>O estado de uma sincronização: a ligação, os eventos da casa, as ligações aos eventos e o que mudou.</summary>
-    private sealed class SyncRun(CalendarConnection connection, Household household, bool canEdit, string language)
+    private sealed class SyncRun(CalendarConnection connection, Household household, bool canEdit, bool isChild, string language)
     {
         /// <summary>A língua de quem ligou a conta: as informações que o Kubico escreve nos eventos vão nela.</summary>
         public string Language => language;
@@ -751,6 +798,9 @@ public class CalendarSyncService(
 
         public bool CanEdit => canEdit;
 
+        /// <summary>As crianças não têm eventos privados: os adultos da casa veem-nos.</summary>
+        public bool IsChild => isChild;
+
         public Dictionary<Guid, CalendarEvent> Events { get; set; } = [];
 
         /// <summary>As ligações aos eventos, com índices pelo id do evento e pelo id externo (antes, procuras lineares).</summary>
@@ -758,7 +808,10 @@ public class CalendarSyncService(
 
         public HashSet<Guid> Upserted { get; } = [];
 
-        public HashSet<Guid> Deleted { get; } = [];
+        public HashSet<CalendarEvent> Deleted { get; } = [];
+
+        /// <summary>Os que eram da casa e passaram a ser só de quem ligou a conta.</summary>
+        public HashSet<Guid> NewlyHidden { get; } = [];
 
         public List<string> Warnings { get; } = [];
 

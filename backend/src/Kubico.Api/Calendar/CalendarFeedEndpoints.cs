@@ -9,8 +9,13 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Kubico.Api.Calendar;
 
-/// <summary>Endereço pessoal para subscrever o calendário da casa. <c>WebcalUrl</c> abre logo a app de calendário.</summary>
-public record CalendarFeedDto(string Url, string WebcalUrl);
+/// <summary>
+/// Endereço pessoal para subscrever o calendário da casa. <c>WebcalUrl</c> abre logo a app de calendário.
+/// <c>IncludesPrivate</c>: leva também os eventos que são só de quem o tem.
+/// </summary>
+public record CalendarFeedDto(string Url, string WebcalUrl, bool IncludesPrivate);
+
+public record CalendarFeedOptionsRequest(bool IncludesPrivate);
 
 /// <summary>
 /// Calendário da casa em iCalendar, para ver os eventos no Google Calendar, no Outlook ou no iPhone. Cada membro tem
@@ -26,6 +31,7 @@ public static class CalendarFeedEndpoints
             .RequireAuthorization();
 
         feed.MapPost("/", GetOrCreateFeed);
+        feed.MapPut("/", SetFeedOptions);
         feed.MapDelete("/", RevokeFeed);
 
         // Os calendários externos não sabem iniciar sessão: o segredo vai no endereço.
@@ -70,7 +76,33 @@ public static class CalendarFeedEndpoints
         }
 
         var url = $"{PublicUrls.BaseUrl(http, configuration)}/api/calendar-feeds/{membership.CalendarFeedToken}.ics";
-        return Results.Ok(new CalendarFeedDto(url, "webcal" + url[url.IndexOf("://", StringComparison.Ordinal)..]));
+        return Results.Ok(new CalendarFeedDto(url, "webcal" + url[url.IndexOf("://", StringComparison.Ordinal)..], membership.CalendarFeedIncludesPrivate));
+    }
+
+    /// <summary>
+    /// Se o endereço leva os eventos que são só de quem o tem. Por omissão não leva: quem souber o endereço vê tudo o
+    /// que lá vai. Os dos outros nunca vão, nem como "ocupado".
+    /// </summary>
+    private static async Task<IResult> SetFeedOptions(
+        Guid householdId,
+        CalendarFeedOptionsRequest request,
+        ClaimsPrincipal principal,
+        KubicoDbContext db,
+        HouseholdAccess access,
+        CancellationToken ct)
+    {
+        var userId = principal.GetUserId();
+        var (_, _, error) = await access.RequireAsync(
+            userId, householdId, HouseholdModule.Calendar, ModuleAccess.View, ct);
+        if (error is not null)
+        {
+            return error;
+        }
+
+        var membership = await db.Memberships.SingleAsync(m => m.UserId == userId && m.HouseholdId == householdId, ct);
+        membership.CalendarFeedIncludesPrivate = request.IncludesPrivate;
+        await db.SaveChangesAsync(ct);
+        return Results.NoContent();
     }
 
     /// <summary>O endereço antigo deixa de funcionar; o próximo pedido gera um novo.</summary>
@@ -118,7 +150,9 @@ public static class CalendarFeedEndpoints
         var since = now.AddYears(-1);
         var sinceDate = household.Today(now).AddYears(-1);
         var events = await db.CalendarEvents.AsNoTracking()
+            .OpenTo(membership.UserId)
             .Where(e => e.HouseholdId == household.Id)
+            .Where(e => e.OwnerUserId == null || membership.CalendarFeedIncludesPrivate)
             .Where(e => e.Recurrence != null || e.SeriesId != null || e.EndsAt >= since || e.EndDate >= sinceDate)
             .OrderBy(e => e.CreatedAt)
             .ToListAsync(ct);

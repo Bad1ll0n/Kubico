@@ -12,7 +12,8 @@ namespace Kubico.Api.Calendar.Sync;
 
 /// <summary>O que o Kubico guarda entre o pedido de autorização e o regresso da página do Google ou da Microsoft.</summary>
 public sealed record OAuthState(
-    Guid UserId, Guid HouseholdId, CalendarProvider Provider, string CodeVerifier, DateTimeOffset ExpiresAt);
+    Guid UserId, Guid HouseholdId, CalendarProvider Provider, string CodeVerifier, DateTimeOffset ExpiresAt,
+    EventVisibility? ImportVisibility = null);
 
 /// <summary>
 /// Uma ligação autorizada na página do Google ou da Microsoft, à espera de que a pessoa confirme (no navegador) que é
@@ -25,7 +26,8 @@ public sealed record PendingConnection(
     string AccessToken,
     string RefreshToken,
     string Email,
-    DateTimeOffset ExpiresAt);
+    DateTimeOffset ExpiresAt,
+    EventVisibility? ImportVisibility = null);
 
 /// <summary>Cifra os refresh tokens guardados e o estado OAuth que viaja no endereço (ASP.NET Data Protection).</summary>
 public sealed class CalendarSecrets(IDataProtectionProvider protection)

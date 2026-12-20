@@ -4,6 +4,7 @@ using Kubico.Api.Chores;
 using Kubico.Api.Households;
 using Kubico.Api.Rewards;
 using Kubico.Api.Shopping;
+using Kubico.Domain.Calendar;
 using Kubico.Domain.Households;
 using Microsoft.AspNetCore.SignalR;
 
@@ -32,6 +33,9 @@ public static class HouseholdEvents
 
     /// <summary>Vários eventos saíram de uma vez (uma série e as suas exceções): leva os ids.</summary>
     public const string CalendarEventsDeleted = "CalendarEventsDeleted";
+
+    /// <summary>Mudou algo no calendário que não se diz o que é (eventos de alguém): só leva o id da casa, e a app volta a pedir.</summary>
+    public const string CalendarChanged = "CalendarChanged";
     public const string RewardUpserted = "RewardUpserted";
     public const string RewardDeleted = "RewardDeleted";
     public const string RedemptionUpserted = "RedemptionUpserted";
@@ -133,29 +137,53 @@ public class HouseholdNotifier(IHubContext<HouseholdHub> hub, HouseholdGroups gr
     public Task ChoreDeleted(Guid householdId, Guid choreId, CancellationToken ct) =>
         Area(householdId, HouseholdModule.Chores).SendAsync(HouseholdEvents.ChoreDeleted, choreId, AfterCommit());
 
-    public Task CalendarEventUpserted(Guid householdId, CalendarEventDto calendarEvent, CancellationToken ct)
+    /// <summary>
+    /// Um evento da casa vai para quem vê o calendário; um de alguém vai só para o dono. Os outros recebem um aviso sem
+    /// dados quando muda o que veem: um "ocupado", ou um evento que era da casa (<paramref name="before"/>).
+    /// </summary>
+    public async Task CalendarEventUpserted(
+        Guid householdId, CalendarEventDto calendarEvent, CancellationToken ct, EventVisibility? before = null)
     {
         calendarSync.Request(householdId);
-        return Area(householdId, HouseholdModule.Calendar).SendAsync(HouseholdEvents.CalendarEventUpserted, calendarEvent, AfterCommit());
-    }
-
-    public Task CalendarEventDeleted(Guid householdId, Guid eventId, CancellationToken ct)
-    {
-        calendarSync.Request(householdId);
-        return Area(householdId, HouseholdModule.Calendar).SendAsync(HouseholdEvents.CalendarEventDeleted, eventId, AfterCommit());
-    }
-
-    /// <summary>Uma mensagem só (em vez de uma por evento); com um só, vai o <c>CalendarEventDeleted</c> de sempre.</summary>
-    public Task CalendarEventsDeleted(Guid householdId, IReadOnlyCollection<Guid> eventIds, CancellationToken ct)
-    {
-        if (eventIds.Count <= 1)
+        await (calendarEvent.OwnerUserId is { } owner ? User(owner) : Area(householdId, HouseholdModule.Calendar))
+            .SendAsync(HouseholdEvents.CalendarEventUpserted, calendarEvent, AfterCommit());
+        if (calendarEvent.OwnerUserId is null
+            ? before == EventVisibility.Busy
+            : calendarEvent.Visibility == EventVisibility.Busy || before is EventVisibility.Household or EventVisibility.Busy)
         {
-            return eventIds.Count == 0 ? Task.CompletedTask : CalendarEventDeleted(householdId, eventIds.Single(), ct);
+            await CalendarChanged(householdId);
+        }
+    }
+
+    /// <summary>
+    /// Uma mensagem só (em vez de uma por evento); com um só, vai o <c>CalendarEventDeleted</c> de sempre. Os ids do que
+    /// era de alguém só vão para o dono.
+    /// </summary>
+    public async Task CalendarEventsDeleted(Guid householdId, IReadOnlyCollection<CalendarEvent> events, CancellationToken ct)
+    {
+        if (events.Count == 0)
+        {
+            return;
         }
 
         calendarSync.Request(householdId);
-        return Area(householdId, HouseholdModule.Calendar).SendAsync(HouseholdEvents.CalendarEventsDeleted, eventIds, AfterCommit());
+        foreach (var group in events.GroupBy(e => e.OwnerUserId))
+        {
+            var to = group.Key is { } owner ? User(owner) : Area(householdId, HouseholdModule.Calendar);
+            var ids = group.Select(e => e.Id).Distinct().ToList();
+            await (ids.Count == 1
+                ? to.SendAsync(HouseholdEvents.CalendarEventDeleted, ids[0], AfterCommit())
+                : to.SendAsync(HouseholdEvents.CalendarEventsDeleted, ids, AfterCommit()));
+        }
+
+        if (events.Any(e => e.Visibility == EventVisibility.Busy))
+        {
+            await CalendarChanged(householdId);
+        }
     }
+
+    private Task CalendarChanged(Guid householdId) =>
+        Area(householdId, HouseholdModule.Calendar).SendAsync(HouseholdEvents.CalendarChanged, householdId, AfterCommit());
 
     public Task PointsChanged(Guid householdId, CancellationToken ct) =>
         Group(householdId).SendAsync(HouseholdEvents.PointsChanged, householdId, AfterCommit());

@@ -12,6 +12,7 @@ import '../realtime/household_realtime.dart';
 import '../session/session_controller.dart';
 import 'calendar_event_editor.dart';
 import 'calendar_people.dart';
+import 'calendar_privacy.dart';
 import 'payment_amounts.dart';
 import 'payments_view.dart' show describeDue, paymentIcon;
 import 'calendar_week_grid.dart';
@@ -240,6 +241,8 @@ class _CalendarViewState extends State<CalendarView> {
         _reload.request();
       case CalendarEventsDeleted(:final eventIds) when eventIds.any((id) => _calendar?.events.containsKey(id) ?? false):
         _reload.request();
+      case CalendarChanged(:final householdId) when householdId == _householdId:
+        _reload.request();
       case PaymentsChanged():
         _reload.request();
       // Os nomes e as cores vêm dos membros: só se voltam a pedir quando eles mudam.
@@ -258,8 +261,11 @@ class _CalendarViewState extends State<CalendarView> {
     if (visibleRange(_mode, _selected) != _loadedRange) _load();
   }
 
-  /// A cor de um evento é a do primeiro participante; sem participantes, a da app.
+  String? _nameOf(String userId) => _details?.member(userId)?.displayName;
+
+  /// A cor de um evento é a do primeiro participante; sem participantes, a da app. O tempo ocupado dos outros é cinzento.
   Color _colorFor(CalendarEvent event) {
+    if (event.isRedacted) return Theme.of(context).colorScheme.outline;
     for (final id in event.participantUserIds) {
       final member = _details?.member(id);
       if (member != null) return memberColor(context, member.color);
@@ -285,12 +291,20 @@ class _CalendarViewState extends State<CalendarView> {
       occurrence: occurrence,
       // No calendário de uma pessoa, um evento novo já é dela.
       participants: [?_person],
+      me: _me,
+      seriesVisibility: _calendar?.events[event?.seriesId]?.visibility ?? EventVisibility.household,
     );
     if (result == null || !mounted) return;
 
     // Num evento que se repete, pergunta se a alteração é só desta ocorrência, das seguintes ou de todas.
     final repeats = event != null && occurrence != null && event.isRecurring;
-    final scope = repeats ? await _askScope(deleting: result is CalendarEventDeleteRequested) : RecurringScope.all;
+    final scope = repeats
+        ? await _askScope(
+            deleting: result is CalendarEventDeleteRequested,
+            // Um só dia não pode ficar mais aberto do que a série.
+            onlyThis: result is! CalendarEventSaved || result.draft.visibility.index >= event.visibility.index,
+          )
+        : RecurringScope.all;
     if (scope == null || !mounted) return;
 
     try {
@@ -317,14 +331,15 @@ class _CalendarViewState extends State<CalendarView> {
     }
   }
 
-  Future<RecurringScope?> _askScope({required bool deleting}) {
+  Future<RecurringScope?> _askScope({required bool deleting, required bool onlyThis}) {
     return showDialog<RecurringScope>(
       context: context,
       builder: (context) => SimpleDialog(
         title: Text(deleting ? 'Apagar evento que se repete'.tr : 'Alterar evento que se repete'.tr),
         children: [
           for (final scope in RecurringScope.values)
-            SimpleDialogOption(onPressed: () => Navigator.pop(context, scope), child: Text(scope.label)),
+            if (onlyThis || scope != RecurringScope.onlyThis)
+              SimpleDialogOption(onPressed: () => Navigator.pop(context, scope), child: Text(scope.label)),
         ],
       ),
     );
@@ -641,9 +656,13 @@ class _CalendarViewState extends State<CalendarView> {
           colorFor: _colorFor,
           focusedDay: _selected,
           unavailable: _unavailable,
-          nameOf: (id) => _details?.member(id)?.displayName,
+          nameOf: _nameOf,
           onOpenDay: (day) => _go(day, CalendarMode.day),
-          onTapEvent: canManage ? (event, occurrence) => _edit(event, occurrence) : null,
+          onTapEvent: canManage
+              ? (event, occurrence) => event.isRedacted
+                    ? _go(occurrence.startDate ?? occurrence.startsAt!, CalendarMode.day)
+                    : _edit(event, occurrence)
+              : null,
         ),
       );
     }
@@ -668,6 +687,7 @@ class _CalendarViewState extends State<CalendarView> {
                       selected: _selected,
                       calendar: calendar,
                       colorFor: _colorFor,
+                      nameOf: _nameOf,
                       onSelect: _go,
                     ),
                   ],
@@ -696,6 +716,7 @@ class _CalendarViewState extends State<CalendarView> {
           selected: _selected,
           calendar: calendar,
           colorFor: _colorFor,
+          nameOf: _nameOf,
           onSelect: _go,
         ),
       for (final day in days) ..._daySection(calendar, day),
@@ -776,7 +797,9 @@ class _CalendarViewState extends State<CalendarView> {
       color: _colorFor(event),
       details: _details,
       conflicts: occurrence.conflictUserIds.isEmpty ? null : _unavailable(occurrence.conflictUserIds),
-      onTap: widget.household.accessTo(HouseholdModule.calendar).canManage ? () => _edit(event, occurrence) : null,
+      onTap: widget.household.accessTo(HouseholdModule.calendar).canManage && !event.isRedacted
+          ? () => _edit(event, occurrence)
+          : null,
     );
   }
 }
@@ -788,8 +811,11 @@ class _MonthGrid extends StatelessWidget {
     required this.selected,
     required this.calendar,
     required this.colorFor,
+    required this.nameOf,
     required this.onSelect,
   });
+
+  final String? Function(String userId) nameOf;
 
   /// Segunda-feira da primeira semana mostrada.
   final DateTime start;
@@ -842,7 +868,7 @@ class _MonthGrid extends StatelessWidget {
           1 => '1 evento'.tr,
           final n => '$n eventos'.tr,
         },
-        for (final o in occurrences.take(3)) calendar.events[o.eventId]!.title,
+        for (final o in occurrences.take(3)) eventTitle(calendar.events[o.eventId]!, nameOf),
         for (final p in payments) 'pagamento: ${p.name}'.tr,
         if (occurrences.any((o) => o.conflictUserIds.isNotEmpty)) 'há um conflito'.tr,
       ].join(', '),
@@ -1023,6 +1049,8 @@ class _OccurrenceTile extends StatelessWidget {
     final (from, to) = _times();
     final recurrence = Recurrence.parse(event.recurrence);
     final subtitle = [
+      ?event.privacyText,
+      if (event.isRedacted) _name(event.ownerUserId),
       if (event.location != null) event.location!,
       if (recurrence != null) describeRecurrence(recurrence),
       if (event.dropOffUserId != null) 'Leva: ${_name(event.dropOffUserId)}'.tr,
@@ -1033,84 +1061,98 @@ class _OccurrenceTile extends StatelessWidget {
     // Sem ListTile (que limita a altura do que vai à esquerda): com letra grande, as horas, o título e o conflito
     // crescem em vez de cortar.
     return Card(
+      clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(KubicoRadius.md),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-          child: IntrinsicHeight(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Container(
-                  width: 4,
-                  decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(2)),
-                ),
-                const SizedBox(width: 12),
-                ConstrainedBox(
-                  constraints: const BoxConstraints(minWidth: 52),
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Text(from, style: theme.textTheme.labelLarge?.copyWith(fontFeatures: tabularFigures)),
-                      if (to != null)
-                        Text(
-                          to,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: theme.colorScheme.onSurfaceVariant,
-                            fontFeatures: tabularFigures,
-                          ),
-                        ),
-                    ],
+        child: BusyStripes(
+          enabled: event.isRedacted,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            child: IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Container(
+                    width: 4,
+                    decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(2)),
                   ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Text(event.title, style: theme.textTheme.titleMedium),
-                      if (subtitle.isNotEmpty)
-                        Text(
-                          subtitle,
-                          style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
-                        ),
-                      // O conflito vê-se sempre (não só numa tooltip, que não aparece com toque).
-                      if (conflicts != null)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 2),
-                          child: Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Icon(Icons.error_rounded, size: 18, color: context.kubico.warning),
-                              const SizedBox(width: 4),
-                              Expanded(
-                                child: Text(
-                                  conflicts!,
-                                  style: theme.textTheme.bodySmall?.copyWith(color: context.kubico.onWarningContainer),
-                                ),
-                              ),
-                            ],
+                  const SizedBox(width: 12),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(minWidth: 52),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Text(from, style: theme.textTheme.labelLarge?.copyWith(fontFeatures: tabularFigures)),
+                        if (to != null)
+                          Text(
+                            to,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: theme.colorScheme.onSurfaceVariant,
+                              fontFeatures: tabularFigures,
+                            ),
                           ),
-                        ),
-                    ],
-                  ),
-                ),
-                for (final member in participants.take(3))
-                  Padding(
-                    padding: const EdgeInsets.only(left: 4),
-                    child: Center(
-                      child: MemberAvatar(
-                        name: member.displayName,
-                        color: member.color,
-                        emoji: member.avatar,
-                        photo: member.photo,
-                        size: 24,
-                      ),
+                      ],
                     ),
                   ),
-              ],
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Row(
+                          children: [
+                            if (event.privacyText != null) ...[
+                              Icon(Icons.lock_rounded, size: 16, color: theme.colorScheme.onSurfaceVariant),
+                              const SizedBox(width: 4),
+                            ],
+                            Flexible(child: Text(event.title, style: theme.textTheme.titleMedium)),
+                          ],
+                        ),
+                        if (subtitle.isNotEmpty)
+                          Text(
+                            subtitle,
+                            style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+                          ),
+                        // O conflito vê-se sempre (não só numa tooltip, que não aparece com toque).
+                        if (conflicts != null)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 2),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Icon(Icons.error_rounded, size: 18, color: context.kubico.warning),
+                                const SizedBox(width: 4),
+                                Expanded(
+                                  child: Text(
+                                    conflicts!,
+                                    style: theme.textTheme.bodySmall?.copyWith(
+                                      color: context.kubico.onWarningContainer,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  for (final member in participants.take(3))
+                    Padding(
+                      padding: const EdgeInsets.only(left: 4),
+                      child: Center(
+                        child: MemberAvatar(
+                          name: member.displayName,
+                          color: member.color,
+                          emoji: member.avatar,
+                          photo: member.photo,
+                          size: 24,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
             ),
           ),
         ),

@@ -26,4 +26,7 @@ public class Membership : IVersioned
     /// Segredo do endereço pessoal para subscrever o calendário da casa (Google, Outlook, Apple). Null = sem endereço.
     /// </summary>
     public string? CalendarFeedToken { get; set; }
+
+    /// <summary>Se o endereço subscrito leva também os eventos que são só desta pessoa (por omissão, não).</summary>
+    public bool CalendarFeedIncludesPrivate { get; set; }
 }

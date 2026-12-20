@@ -236,8 +236,11 @@ class ApiClient {
 
   /// O ecrã Hoje num só pedido (F4-19): a casa, as ausências e, das áreas que a pessoa vê, as tarefas, o calendário
   /// de hoje e amanhã, as listas e as recompensas (null nas que não vê).
-  Future<TodayBundle> getToday(String householdId) async {
-    final json = await _send('GET', '/api/households/$householdId/today') as Map<String, dynamic>;
+  ///
+  /// Com [shared] (o painel de cozinha), nem os eventos privados de quem tem a sessão vêm por inteiro.
+  Future<TodayBundle> getToday(String householdId, {bool shared = false}) async {
+    final query = shared ? '?audience=household' : '';
+    final json = await _send('GET', '/api/households/$householdId/today$query') as Map<String, dynamic>;
     final chores = json['chores'];
     final calendar = json['calendar'];
     final lists = json['lists'];
@@ -893,6 +896,10 @@ class ApiClient {
   Future<CalendarFeed> getCalendarFeed(String householdId) async =>
       CalendarFeed.fromJson(await _send('POST', '/api/households/$householdId/calendar-feed'));
 
+  /// Se o endereço leva também os eventos que são só meus.
+  Future<void> setCalendarFeedIncludesPrivate(String householdId, bool includes) =>
+      _send('PUT', '/api/households/$householdId/calendar-feed', body: {'includesPrivate': includes});
+
   /// Desativa o endereço atual e devolve um novo.
   Future<CalendarFeed> renewCalendarFeed(String householdId) async {
     await _send('DELETE', '/api/households/$householdId/calendar-feed');
@@ -906,8 +913,14 @@ class ApiClient {
   );
 
   /// A página onde a pessoa autoriza o Kubico na sua conta (abre-se no navegador).
-  Future<Uri> authorizeCalendarSync(String householdId, CalendarProvider provider) async {
-    final json = await _send('POST', '/api/households/$householdId/calendar-sync/${provider.name}/authorize');
+  /// [importVisibility] é quem vê o que lá se criar; sem ele (voltar a ligar), fica como estava.
+  Future<Uri> authorizeCalendarSync(
+    String householdId,
+    CalendarProvider provider, {
+    EventVisibility? importVisibility,
+  }) async {
+    final query = importVisibility == null ? '' : '?importVisibility=${importVisibility.apiValue}';
+    final json = await _send('POST', '/api/households/$householdId/calendar-sync/${provider.name}/authorize$query');
     return Uri.parse((json as Map<String, dynamic>)['url'] as String);
   }
 
@@ -916,17 +929,27 @@ class ApiClient {
         await _send('POST', '/api/households/$householdId/calendar-sync/$connectionId/sync') as Map<String, dynamic>,
       );
 
-  /// Desliga a conta: o calendário do Kubico é apagado lá; os eventos ficam no Kubico.
-  /// Liga o iCloud com o Apple ID e uma palavra-passe específica da app (a Apple não tem página de autorização).
-  Future<CalendarConnection> connectApple(String householdId, String appleId, String appPassword) async =>
-      CalendarConnection.fromJson(
-        await _send(
-          'POST',
-          '/api/households/$householdId/calendar-sync/apple',
-          body: {'appleId': appleId, 'appPassword': appPassword},
-        ) as Map<String, dynamic>,
-      );
+  Future<void> setCalendarImport(String householdId, String connectionId, EventVisibility visibility) => _send(
+    'PUT',
+    '/api/households/$householdId/calendar-sync/$connectionId',
+    body: {'importVisibility': visibility.apiValue},
+  );
 
+  /// Liga o iCloud com o Apple ID e uma palavra-passe específica da app (a Apple não tem página de autorização).
+  Future<CalendarConnection> connectApple(
+    String householdId,
+    String appleId,
+    String appPassword, {
+    EventVisibility? importVisibility,
+  }) async => CalendarConnection.fromJson(
+    await _send(
+      'POST',
+      '/api/households/$householdId/calendar-sync/apple',
+      body: {'appleId': appleId, 'appPassword': appPassword, 'importVisibility': ?importVisibility?.apiValue},
+    ) as Map<String, dynamic>,
+  );
+
+  /// Desliga a conta: o calendário do Kubico é apagado lá; os eventos ficam no Kubico.
   Future<void> disconnectCalendar(String householdId, String connectionId) =>
       _send('DELETE', '/api/households/$householdId/calendar-sync/$connectionId');
 

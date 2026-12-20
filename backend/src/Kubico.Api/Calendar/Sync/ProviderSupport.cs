@@ -50,9 +50,8 @@ internal static class ProviderHttp
 
         if (!response.IsSuccessStatusCode)
         {
-            var detail = text.Length > 300 ? text[..300] : text;
             throw new CalendarProviderException(
-                $"O {service} respondeu {(int)response.StatusCode} a {method} {url}: {detail}", response.StatusCode);
+                $"O {service} respondeu {(int)response.StatusCode} a {method} ({ErrorCode(text)}).", response.StatusCode);
         }
 
         if (string.IsNullOrWhiteSpace(text))
@@ -62,6 +61,27 @@ internal static class ProviderHttp
 
         using var document = JsonDocument.Parse(text);
         return document.RootElement.Clone();
+    }
+
+    /// <summary>
+    /// Só o código do erro vai para os registos ("rateLimitExceeded", "ErrorInvalidRequest"): o resto da resposta pode
+    /// repetir o título ou as notas do evento.
+    /// </summary>
+    private static string ErrorCode(string text)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(text);
+            var error = document.RootElement.Prop("error");
+            var reason = error.Items("errors").Select(e => e.Str("reason")).FirstOrDefault() ?? error.Str("status") ?? error.Str("code");
+            return reason is { Length: > 0 and <= 60 } && reason.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '.')
+                ? reason
+                : "sem código";
+        }
+        catch (Exception e) when (e is JsonException or InvalidOperationException)
+        {
+            return "sem código";
+        }
     }
 
     public static string Escape(string value) => Uri.EscapeDataString(value);

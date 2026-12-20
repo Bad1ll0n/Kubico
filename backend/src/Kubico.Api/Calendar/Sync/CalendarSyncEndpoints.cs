@@ -19,7 +19,11 @@ public record CalendarConnectionDto(
     string AccountEmail,
     CalendarConnectionStatus Status,
     DateTimeOffset? LastSyncedAt,
-    string? LastError);
+    string? LastError,
+    EventVisibility ImportVisibility = EventVisibility.Household);
+
+/// <summary>Quem vê o que a pessoa criar na conta ligada.</summary>
+public record CalendarImportRequest(EventVisibility ImportVisibility);
 
 /// <summary>Um serviço de calendário e se este servidor tem credenciais para ele.</summary>
 public record CalendarSyncProviderDto(CalendarProvider Provider, bool Available);
@@ -34,7 +38,8 @@ public record CalendarAuthorizationDto(string Url);
 /// <summary>Ligar o iCloud: o Apple ID e uma palavra-passe específica da app (criada em appleid.apple.com).</summary>
 public record AppleSignInRequest(
     [property: Required, StringLength(256)] string AppleId,
-    [property: Required, StringLength(64)] string AppPassword);
+    [property: Required, StringLength(64)] string AppPassword,
+    EventVisibility? ImportVisibility = null);
 
 /// <summary>
 /// Ligar o calendário da casa ao Google Calendar ou ao Outlook de cada membro, nos dois sentidos. A ligação é
@@ -58,6 +63,7 @@ public static class CalendarSyncEndpoints
         sync.MapPost("/{provider}/authorize", Authorize);
         sync.MapPost("/apple", ConnectApple);
         sync.MapPost("/{connectionId:guid}/sync", SyncNow);
+        sync.MapPut("/{connectionId:guid}", SetImport);
         sync.MapDelete("/{connectionId:guid}", Disconnect);
 
         // O navegador volta aqui depois de autorizar: quem é e de que casa vem no estado cifrado, não num token. A
@@ -113,7 +119,8 @@ public static class CalendarSyncEndpoints
         CalendarSyncService sync,
         CalendarSecrets secrets,
         TimeProvider clock,
-        CancellationToken ct)
+        CancellationToken ct,
+        EventVisibility? importVisibility = null)
     {
         var userId = principal.GetUserId();
         var (_, _, error) = await access.RequireAsync(
@@ -138,7 +145,7 @@ public static class CalendarSyncEndpoints
 
         var (verifier, challenge) = CalendarSecrets.NewPkce();
         var state = secrets.ProtectState(
-            new OAuthState(userId, householdId, kind, verifier, clock.GetUtcNow() + AuthorizationLifetime));
+            new OAuthState(userId, householdId, kind, verifier, clock.GetUtcNow() + AuthorizationLifetime, importVisibility));
         var url = service.AuthorizationUrl(RedirectUri(http, configuration, kind), state, challenge);
         return Results.Ok(new CalendarAuthorizationDto(url));
     }
@@ -215,7 +222,8 @@ public static class CalendarSyncEndpoints
         var email = tokens.Email ?? "(conta sem email)";
         var who = await db.Users.Where(u => u.Id == request.UserId).Select(u => u.DisplayName).SingleAsync(ct);
         var pending = secrets.ProtectPending(new PendingConnection(
-            request.UserId, request.HouseholdId, kind, tokens.AccessToken, tokens.RefreshToken, email, now + ConfirmationLifetime));
+            request.UserId, request.HouseholdId, kind, tokens.AccessToken, tokens.RefreshToken, email, now + ConfirmationLifetime,
+            request.ImportVisibility));
         var message = Texts.Format(language,
             "{0} quer mostrar os eventos da casa «{1}» do Kubico no calendário «{2}» da conta {3}, e o que mudar lá muda também no Kubico. Só confirma se foste tu a pedir esta ligação.",
             who, household.Name, CalendarSyncService.CalendarName(household.Name), email);
@@ -279,7 +287,7 @@ public static class CalendarSyncEndpoints
         {
             connection = await SaveConnectionAsync(
                 db, service, secrets, pending.HouseholdId, pending.UserId, household,
-                new OAuthTokens(pending.AccessToken, pending.RefreshToken, pending.Email), now, ct);
+                new OAuthTokens(pending.AccessToken, pending.RefreshToken, pending.Email), now, pending.ImportVisibility, ct);
         }
         catch (Exception e) when (e is CalendarAuthException or CalendarProviderException or HttpRequestException)
         {
@@ -333,7 +341,8 @@ public static class CalendarSyncEndpoints
         try
         {
             var tokens = await service.SignInAsync(request.AppleId, request.AppPassword, ct);
-            connection = await SaveConnectionAsync(db, service, secrets, householdId, userId, household, tokens, clock.GetUtcNow(), ct);
+            connection = await SaveConnectionAsync(db, service, secrets, householdId, userId, household, tokens, clock.GetUtcNow(),
+                request.ImportVisibility, ct);
         }
         catch (CalendarAuthException)
         {
@@ -370,6 +379,7 @@ public static class CalendarSyncEndpoints
         Household household,
         OAuthTokens tokens,
         DateTimeOffset now,
+        EventVisibility? importVisibility,
         CancellationToken ct)
     {
         var email = tokens.Email ?? "";
@@ -401,11 +411,49 @@ public static class CalendarSyncEndpoints
             }
         }
 
+        // Sem escolha (uma app antiga, ou voltar a ligar a mesma conta), fica como estava: o que lá se cria é da casa.
+        connection.ImportVisibility = importVisibility ?? connection.ImportVisibility;
         connection.AccountEmail = email;
         connection.ProtectedRefreshToken = secrets.ProtectToken(tokens.RefreshToken!);
         connection.Status = CalendarConnectionStatus.Active;
         connection.LastError = null;
         return connection;
+    }
+
+    /// <summary>Muda quem vê o que se criar na conta a partir de agora (o que já entrou fica como está).</summary>
+    private static async Task<IResult> SetImport(
+        Guid householdId,
+        Guid connectionId,
+        CalendarImportRequest request,
+        ClaimsPrincipal principal,
+        KubicoDbContext db,
+        HouseholdAccess access,
+        CalendarSyncLocks locks,
+        HouseholdNotifier notifier,
+        HttpContext http,
+        CancellationToken ct)
+    {
+        var userId = principal.GetUserId();
+        var (_, _, error) = await access.RequireAsync(
+            userId, householdId, HouseholdModule.Calendar, ModuleAccess.Manage, ct);
+        if (error is not null)
+        {
+            return error;
+        }
+
+        using var _ = await locks.AcquireAsync(connectionId, ct);
+        var connection = await db.CalendarConnections.SingleOrDefaultAsync(
+            c => c.Id == connectionId && c.HouseholdId == householdId && c.UserId == userId, ct);
+        if (connection is null)
+        {
+            return Results.NotFound();
+        }
+
+        connection.ImportVisibility = request.ImportVisibility;
+        await db.SaveChangesAsync(ct);
+        var dto = ToDto(connection, Texts.LanguageOf(http));
+        await notifier.CalendarConnectionUpserted(userId, dto, ct);
+        return Results.Ok(dto);
     }
 
     private static async Task<IResult> SyncNow(
@@ -502,7 +550,8 @@ public static class CalendarSyncEndpoints
     /// <summary>A ligação, com os avisos da última sincronização (um por linha) na língua de quem a vê.</summary>
     public static CalendarConnectionDto ToDto(CalendarConnection c, string language) => new(
         c.Id, c.HouseholdId, c.Provider, c.AccountEmail, c.Status, c.LastSyncedAt,
-        c.LastError is { } error ? string.Join(" ", error.Split('\n').Select(line => Texts.Translate(line, language))) : null);
+        c.LastError is { } error ? string.Join(" ", error.Split('\n').Select(line => Texts.Translate(line, language))) : null,
+        c.ImportVisibility);
 
     /// <summary>O endereço de regresso, que tem de estar registado na app OAuth do Google ou da Microsoft.</summary>
     public static string RedirectUri(HttpRequest http, IConfiguration configuration, CalendarProvider kind) =>

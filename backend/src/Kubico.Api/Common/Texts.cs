@@ -406,6 +406,16 @@ public static partial class Texts
         ["Lembrete: {0} às {1}"] = "Reminder: {0} at {1}",
         ["Lembrete: {0} ({1})"] = "Reminder: {0} ({1})",
         ["Lembrete: {0}"] = "Reminder: {0}",
+        ["Tens um compromisso às {0}"] = "You have an appointment at {0}",
+        ["Tens um compromisso ({0})"] = "You have an appointment ({0})",
+        ["compromisso às {0}"] = "appointment at {0}",
+        ["compromisso"] = "appointment",
+        ["Ocupado"] = "Busy",
+        ["Os adultos da casa veem os eventos das crianças: este não pode ser privado."] =
+            "The adults in the household can see children's events: this one can't be private.",
+        ["Só quem criou este evento o pode tornar privado."] = "Only the person who created this event can make it private.",
+        ["Esta série é privada. Para partilhar só um dia, cria um evento à parte."] =
+            "This series is private. To share just one day, create a separate event.",
         ["O teu dia"] = "Your day",
         ["{0} às {1}"] = "{0} at {1}",
         ["+{0} eventos"] = "+{0} events",

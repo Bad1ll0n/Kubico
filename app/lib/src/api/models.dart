@@ -1616,6 +1616,27 @@ DateTime? _instant(Object? value) => value == null ? null : DateTime.parse(value
 
 DateTime? _day(Object? value) => value == null ? null : DateTime.parse(value as String);
 
+/// Quem vê um evento (fase 5F), do mais aberto para o mais fechado.
+enum EventVisibility {
+  household('Household', 'Toda a casa'),
+
+  /// Os outros só veem que a pessoa está ocupada, e a que horas.
+  busy('Busy', 'Os outros veem «Ocupado»'),
+
+  /// Nem o administrador sabe que existe.
+  private('Private', 'Só eu');
+
+  const EventVisibility(this.apiValue, this._label);
+
+  final String apiValue;
+  final String _label;
+
+  String get label => _label.tr;
+
+  static EventVisibility fromApi(String? value) =>
+      values.where((v) => v.apiValue == value).firstOrNull ?? EventVisibility.household;
+}
+
 /// Um evento do calendário da casa. Os de dia inteiro têm [startDate] e [endDate] (dias, inclusive);
 /// os outros têm [startsAt] e [endsAt], na hora local do dispositivo.
 class CalendarEvent {
@@ -1638,7 +1659,30 @@ class CalendarEvent {
     this.originalDate,
     required this.updatedAt,
     this.reminderMinutes = const [],
+    this.visibility = EventVisibility.household,
+    this.ownerUserId,
+    this.createdByUserId,
+    this.isRedacted = false,
   });
+
+  final EventVisibility visibility;
+
+  /// De quem é um evento que não é da casa toda.
+  final String? ownerUserId;
+  final String? createdByUserId;
+
+  /// Só se sabe que [ownerUserId] está sem tempo a essa hora: não se abre nem se muda.
+  final bool isRedacted;
+
+  bool get isHidden => visibility != EventVisibility.household;
+
+  /// Nos meus eventos que os outros não veem por inteiro: quem os vê.
+  String? get privacyText => switch (visibility) {
+    _ when isRedacted => null,
+    EventVisibility.household => null,
+    EventVisibility.busy => 'os outros veem «Ocupado»'.tr,
+    EventVisibility.private => 'só tu vês'.tr,
+  };
 
   final String id;
   final String householdId;
@@ -1695,6 +1739,10 @@ class CalendarEvent {
     originalDate: _day(json['originalDate']),
     updatedAt: DateTime.parse(json['updatedAt'] as String),
     reminderMinutes: (json['reminderMinutes'] as List?)?.cast<int>() ?? const [],
+    visibility: EventVisibility.fromApi(json['visibility'] as String?),
+    ownerUserId: json['ownerUserId'] as String?,
+    createdByUserId: json['createdByUserId'] as String?,
+    isRedacted: json['isRedacted'] as bool? ?? false,
   );
 }
 
@@ -1841,7 +1889,10 @@ class CalendarEventDraft {
     this.dropOffUserId,
     this.pickUpUserId,
     this.reminderMinutes = const [],
+    this.visibility = EventVisibility.household,
   });
+
+  final EventVisibility visibility;
 
   final String title;
   final DateTime start;
@@ -1867,6 +1918,7 @@ class CalendarEventDraft {
     dropOffUserId: dropOffUserId,
     pickUpUserId: pickUpUserId,
     reminderMinutes: reminderMinutes,
+    visibility: visibility,
   );
 
   factory CalendarEventDraft.from(CalendarEvent event) => CalendarEventDraft(
@@ -1881,6 +1933,7 @@ class CalendarEventDraft {
     dropOffUserId: event.dropOffUserId,
     pickUpUserId: event.pickUpUserId,
     reminderMinutes: event.reminderMinutes,
+    visibility: event.visibility,
   );
 
   Map<String, dynamic> toJson() => {
@@ -1897,18 +1950,25 @@ class CalendarEventDraft {
     if (dropOffUserId != null) 'dropOffUserId': dropOffUserId,
     if (pickUpUserId != null) 'pickUpUserId': pickUpUserId,
     if (reminderMinutes.isNotEmpty) 'reminderMinutes': reminderMinutes,
+    'visibility': visibility.apiValue,
   };
 }
 
 /// Endereço pessoal (iCalendar) para subscrever o calendário da casa noutras apps.
 class CalendarFeed {
-  const CalendarFeed({required this.url, required this.webcalUrl});
+  const CalendarFeed({required this.url, required this.webcalUrl, this.includesPrivate = false});
+
+  /// Leva também os eventos que são só de quem o tem.
+  final bool includesPrivate;
 
   final String url;
   final String webcalUrl;
 
-  factory CalendarFeed.fromJson(Map<String, dynamic> json) =>
-      CalendarFeed(url: json['url'] as String, webcalUrl: json['webcalUrl'] as String);
+  factory CalendarFeed.fromJson(Map<String, dynamic> json) => CalendarFeed(
+    url: json['url'] as String,
+    webcalUrl: json['webcalUrl'] as String,
+    includesPrivate: json['includesPrivate'] as bool? ?? false,
+  );
 }
 
 /// Um serviço de calendário com que o Kubico sincroniza nos dois sentidos. [name] é o que vai no endereço da API.
@@ -1943,7 +2003,11 @@ class CalendarConnection {
     required this.needsReconnect,
     required this.lastSyncedAt,
     required this.lastError,
+    this.importVisibility = EventVisibility.household,
   });
+
+  /// Quem vê o que a pessoa criar na conta ligada.
+  final EventVisibility importVisibility;
 
   final String id;
   final String householdId;
@@ -1963,6 +2027,7 @@ class CalendarConnection {
     needsReconnect: json['status'] == 'NeedsReconnect',
     lastSyncedAt: _instant(json['lastSyncedAt']),
     lastError: json['lastError'] as String?,
+    importVisibility: EventVisibility.fromApi(json['importVisibility'] as String?),
   );
 }
 

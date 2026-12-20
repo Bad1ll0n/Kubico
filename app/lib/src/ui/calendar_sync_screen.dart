@@ -9,6 +9,7 @@ import '../api/api_client.dart';
 import '../api/models.dart';
 import '../l10n/strings.dart';
 import '../realtime/household_realtime.dart';
+import 'calendar_privacy.dart';
 import 'dates_pt.dart';
 import 'theme.dart';
 
@@ -34,6 +35,9 @@ class _CalendarSyncScreenState extends State<CalendarSyncScreen> {
 
   /// O serviço com um pedido em curso (os botões dele ficam desativados).
   CalendarProvider? _busy;
+
+  /// Quem vê o que se criar numa conta que ainda não está ligada. O habitual: os outros só veem «Ocupado».
+  final _import = <CalendarProvider, EventVisibility>{};
   StreamSubscription<HouseholdEvent>? _events;
   late final AppLifecycleListener _lifecycle;
 
@@ -72,10 +76,30 @@ class _CalendarSyncScreenState extends State<CalendarSyncScreen> {
     }
   }
 
+  EventVisibility _importOf(CalendarProvider provider) => _import[provider] ?? EventVisibility.busy;
+
+  /// Ao voltar a ligar uma conta, fica a escolha que já tinha.
+  EventVisibility? _importFor(CalendarProvider provider) =>
+      _overview?.connectionFor(provider) == null ? _importOf(provider) : null;
+
+  Future<void> _setImport(CalendarConnection connection, EventVisibility visibility) =>
+      _run(connection.provider, () async {
+        try {
+          await _api.setCalendarImport(widget.householdId, connection.id, visibility);
+        } finally {
+          await _load();
+        }
+        _say('Guardado. Conta para o que criares lá a partir de agora.'.tr);
+      });
+
   Future<void> _connect(CalendarProvider provider) async {
     if (provider == CalendarProvider.apple) return _connectApple();
     await _run(provider, () async {
-      final url = await _api.authorizeCalendarSync(widget.householdId, provider);
+      final url = await _api.authorizeCalendarSync(
+        widget.householdId,
+        provider,
+        importVisibility: _importFor(provider),
+      );
       final opened = await widget.openUrl(url);
       _say(
         opened
@@ -90,7 +114,12 @@ class _CalendarSyncScreenState extends State<CalendarSyncScreen> {
     final credentials = await showDialog<(String, String)>(context: context, builder: (_) => const AppleSignInDialog());
     if (credentials == null) return;
     await _run(CalendarProvider.apple, () async {
-      await _api.connectApple(widget.householdId, credentials.$1, credentials.$2);
+      await _api.connectApple(
+        widget.householdId,
+        credentials.$1,
+        credentials.$2,
+        importVisibility: _importFor(CalendarProvider.apple),
+      );
       await _load();
       _say('Calendário ligado.'.tr);
     });
@@ -170,14 +199,14 @@ class _CalendarSyncScreenState extends State<CalendarSyncScreen> {
                   ),
                   const SizedBox(height: 12),
                   Card(
-                    color: context.kubico.warningContainer,
+                    color: context.kubico.infoContainer,
                     child: ListTile(
-                      leading: Icon(Icons.groups_rounded, color: context.kubico.onWarningContainer),
-                      textColor: context.kubico.onWarningContainer,
-                      title: Text('Toda a casa vê o que puseres nesse calendário'.tr),
+                      leading: Icon(Icons.lock_rounded, color: context.kubico.onInfoContainer),
+                      textColor: context.kubico.onInfoContainer,
+                      title: Text('Escolhes quem vê o que criares lá'.tr),
                       subtitle: Text(
-                        'Mesmo os eventos que marcares lá como privados. E o que apagares lá desaparece para todos. '
-                                'Para o que é só teu, usa outro calendário da tua conta.'
+                        'O que criares já marcado como privado fica sempre só para ti. O que apagares lá desaparece '
+                                'também do Kubico, para todos.'
                             .tr,
                       ),
                     ),
@@ -198,6 +227,13 @@ class _CalendarSyncScreenState extends State<CalendarSyncScreen> {
     final busy = _busy == provider;
     final lines = <Widget>[];
     final actions = <Widget>[];
+    Widget? import;
+    Widget importField(EventVisibility value, ValueChanged<EventVisibility> onChanged) => VisibilityField(
+      key: ValueKey('import-${provider.name}-${value.name}'),
+      label: 'Quem vê o que eu criar lá'.tr,
+      value: value,
+      onChanged: busy ? null : onChanged,
+    );
 
     if (connection != null) {
       lines.add(Text(connection.accountEmail));
@@ -211,6 +247,7 @@ class _CalendarSyncScreenState extends State<CalendarSyncScreen> {
       } else {
         lines.add(Text(_syncedText(connection.lastSyncedAt), style: small));
         if (connection.lastError case final problem?) lines.add(Text(problem, style: error));
+        import = importField(connection.importVisibility, (v) => _setImport(connection, v));
         actions.add(TextButton(onPressed: busy ? null : () => _sync(connection), child: Text('Sincronizar agora'.tr)));
       }
       actions.add(TextButton(onPressed: busy ? null : () => _disconnect(connection), child: Text('Desligar'.tr)));
@@ -219,6 +256,7 @@ class _CalendarSyncScreenState extends State<CalendarSyncScreen> {
     } else if (!overview.canConnect) {
       lines.add(Text('Só os adultos da casa podem ligar contas.'.tr, style: small));
     } else {
+      import = importField(_importOf(provider), (v) => setState(() => _import[provider] = v));
       actions.add(
         FilledButton.icon(
           onPressed: busy ? null : () => _connect(provider),
@@ -249,6 +287,7 @@ class _CalendarSyncScreenState extends State<CalendarSyncScreen> {
             ),
             const SizedBox(height: 8),
             for (final line in lines) Padding(padding: const EdgeInsets.only(bottom: 4), child: line),
+            if (import != null) ...[const SizedBox(height: 8), import],
             if (actions.isNotEmpty) ...[const SizedBox(height: 8), Wrap(spacing: 8, runSpacing: 8, children: actions)],
           ],
         ),

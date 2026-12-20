@@ -41,6 +41,9 @@ namespace Kubico.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("HouseholdId")
                         .HasColumnType("uuid");
 
+                    b.Property<bool>("IsOwnerOnly")
+                        .HasColumnType("boolean");
+
                     b.Property<string>("Module")
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)");
@@ -137,6 +140,11 @@ namespace Kubico.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("HouseholdId")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("ImportVisibility")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
                     b.Property<string>("LastError")
                         .HasMaxLength(1000)
                         .HasColumnType("character varying(1000)");
@@ -215,6 +223,9 @@ namespace Kubico.Infrastructure.Persistence.Migrations
                     b.Property<DateOnly?>("OriginalDate")
                         .HasColumnType("date");
 
+                    b.Property<Guid?>("OwnerUserId")
+                        .HasColumnType("uuid");
+
                     b.PrimitiveCollection<List<Guid>>("ParticipantUserIds")
                         .IsRequired()
                         .HasColumnType("uuid[]");
@@ -250,9 +261,16 @@ namespace Kubico.Infrastructure.Persistence.Migrations
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("Visibility")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
                     b.HasKey("Id");
 
                     b.HasIndex("CreatedByUserId");
+
+                    b.HasIndex("OwnerUserId");
 
                     b.HasIndex("HouseholdId", "StartDate");
 
@@ -260,7 +278,10 @@ namespace Kubico.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("SeriesId", "OriginalDate");
 
-                    b.ToTable("CalendarEvents");
+                    b.ToTable("CalendarEvents", t =>
+                        {
+                            t.HasCheckConstraint("CK_CalendarEvents_Owner", "(\"Visibility\" = 'Household') = (\"OwnerUserId\" IS NULL)");
+                        });
                 });
 
             modelBuilder.Entity("Kubico.Domain.Calendar.CalendarEventLink", b =>
@@ -989,6 +1010,9 @@ namespace Kubico.Infrastructure.Persistence.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<bool>("CalendarFeedIncludesPrivate")
+                        .HasColumnType("boolean");
+
                     b.Property<string>("CalendarFeedToken")
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
@@ -1137,6 +1161,14 @@ namespace Kubico.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasMaxLength(30)
                         .HasColumnType("character varying(30)");
+
+                    b.Property<string>("PushBody")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<string>("PushTitle")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
 
                     b.Property<DateTimeOffset?>("PushedAt")
                         .HasColumnType("timestamp with time zone");
@@ -2097,6 +2129,11 @@ namespace Kubico.Infrastructure.Persistence.Migrations
                         .HasForeignKey("HouseholdId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+
+                    b.HasOne("Kubico.Domain.Users.User", null)
+                        .WithMany()
+                        .HasForeignKey("OwnerUserId")
+                        .OnDelete(DeleteBehavior.Cascade);
 
                     b.HasOne("Kubico.Domain.Calendar.CalendarEvent", null)
                         .WithMany()

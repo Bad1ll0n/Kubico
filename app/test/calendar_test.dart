@@ -141,6 +141,10 @@ class _FakeApi {
   /// Alterações a ocorrências: "PUT /caminho?scope=..." ou "DELETE /caminho?scope=...".
   final occurrenceChanges = <String>[];
 
+  /// Eventos (com a sua ocorrência) além dos de sempre.
+  final extra = <(Map<String, dynamic>, Map<String, dynamic>)>[];
+  var feedIncludesPrivate = false;
+
   /// Quantos endereços de subscrição já foram gerados.
   var feeds = 1;
 
@@ -148,12 +152,20 @@ class _FakeApi {
     final path = request.url.path;
     if (path == '/api/households/h1') return _json(_household);
     if (path == '/api/households/h1/calendar-feed') {
+      if (request.method == 'PUT') {
+        feedIncludesPrivate = (jsonDecode(request.body) as Map<String, dynamic>)['includesPrivate'] as bool;
+        return http.Response('', 204);
+      }
       if (request.method == 'DELETE') {
         feeds++;
         return http.Response('', 204);
       }
       final url = 'https://api.kubico.test/api/calendar-feeds/segredo-$feeds.ics';
-      return _json({'url': url, 'webcalUrl': url.replaceFirst('https', 'webcal')});
+      return _json({
+        'url': url,
+        'webcalUrl': url.replaceFirst('https', 'webcal'),
+        'includesPrivate': feedIncludesPrivate,
+      });
     }
     if (path == '/api/households/h1/calendar-sync') {
       return _json({
@@ -177,13 +189,19 @@ class _FakeApi {
     }
     if (path == '/api/households/h1/events') {
       ranges.add(request.url.query);
-      return _json({..._calendar(withDentist: posts.isNotEmpty), 'payments': payments});
+      final calendar = _calendar(withDentist: posts.isNotEmpty);
+      return _json({
+        ...calendar,
+        'events': [...calendar['events'] as List, for (final (event, _) in extra) event],
+        'occurrences': [...calendar['occurrences'] as List, for (final (_, occurrence) in extra) occurrence],
+        'payments': payments,
+      });
     }
     return http.Response('', 404);
   });
 }
 
-Future<void> _pump(
+Future<HouseholdRealtime> _pump(
   WidgetTester tester,
   _FakeApi api,
   HouseholdRole role, {
@@ -197,15 +215,14 @@ Future<void> _pump(
 
   final client = ApiClient(baseUrl: 'http://api', httpClient: api.client)..accessToken = 't';
   final session = SessionController(api: client, store: MemoryTokenStore());
+  final realtime = HouseholdRealtime(baseUrl: 'http://api', accessToken: () => 't');
   if (me != null) session.user = User(id: me, email: null, displayName: me);
   await tester.pumpWidget(
     MultiProvider(
       providers: [
         Provider.value(value: client),
         ChangeNotifierProvider.value(value: session),
-        Provider.value(
-          value: HouseholdRealtime(baseUrl: 'http://api', accessToken: () => 't'),
-        ),
+        Provider.value(value: realtime),
       ],
       child: MaterialApp(
         builder: (context, child) => MediaQuery(
@@ -220,6 +237,7 @@ Future<void> _pump(
     ),
   );
   await tester.pumpAndSettle();
+  return realtime;
 }
 
 void main() {
@@ -447,11 +465,142 @@ void main() {
     expect(find.text('https://api.kubico.test/api/calendar-feeds/segredo-2.ics'), findsOneWidget);
     expect(find.text('https://api.kubico.test/api/calendar-feeds/segredo-1.ics'), findsNothing);
 
+    // Os eventos só da pessoa não vão no endereço, a não ser que ela queira.
+    await tester.tap(find.text('Levar também os eventos que são só meus'));
+    await tester.pumpAndSettle();
+    expect(api.feedIncludesPrivate, isTrue);
+    expect(tester.widget<SwitchListTile>(find.byType(SwitchListTile)).value, isTrue);
+
     // Daqui também se chega às contas ligadas (nos dois sentidos).
     await tester.tap(find.text('Ligar ao Google Calendar, ao Outlook ou ao iCloud'));
     await tester.pumpAndSettle();
     expect(find.text('Google Calendar, Outlook e iCloud'), findsOneWidget);
     expect(find.text('Só os adultos da casa podem ligar contas.'), findsOneWidget);
+  });
+
+  group('eventos privados (fase 5F)', () {
+    Map<String, dynamic> event(String id, {required String owner, required String visibility, bool redacted = false}) =>
+        {
+          ..._dentist,
+          'id': id,
+          'title': redacted ? 'Ocupado' : 'Consulta',
+          'participantUserIds': [owner],
+          'visibility': visibility,
+          'ownerUserId': owner,
+          if (redacted) 'isRedacted': true,
+        };
+    Map<String, dynamic> occurrence(String id) => {
+      ..._dentistOccurrence,
+      'eventId': id,
+      'conflictUserIds': <String>[],
+      'startsAt': _at(11, 10, 14),
+      'endsAt': _at(11, 10, 15),
+    };
+
+    Future<void> choose(WidgetTester tester, String option) async {
+      await tester.tap(find.byType(DropdownButtonFormField<EventVisibility>));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(option).last);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('"Só eu" pergunta antes de tirar quem lá está, e guarda sem participantes nem boleias', (tester) async {
+      final api = _FakeApi();
+      await _pump(tester, api, HouseholdRole.adult, me: 'dad');
+      await tester.tap(find.text('Novo evento'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.widgetWithText(TextField, 'O que é?'), 'Consulta');
+      await tester.ensureVisible(find.widgetWithText(FilterChip, 'Rita').last);
+      await tester.tap(find.widgetWithText(FilterChip, 'Rita').last);
+      await tester.pumpAndSettle();
+
+      await choose(tester, 'Só eu');
+      expect(find.text('Saem deste evento: Rita.'), findsOneWidget);
+      await tester.tap(find.widgetWithText(TextButton, 'Cancelar').last);
+      await tester.pumpAndSettle();
+      expect(find.text('Quem participa'), findsOneWidget, reason: 'desistiu: fica tudo como estava');
+      expect(find.text('Toda a casa'), findsOneWidget);
+
+      await choose(tester, 'Os outros veem «Ocupado»');
+      await tester.tap(find.text('Continuar'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('· Ocupado · Pai'), findsOneWidget, reason: 'mostra o que os outros veem');
+      expect(find.text('Quem participa'), findsNothing);
+      expect(find.text('Quem leva'), findsNothing);
+
+      await choose(tester, 'Só eu');
+      expect(find.text('Ninguém vê nada, nem quem administra a casa.'), findsOneWidget);
+      await tester.tap(find.text('Guardar'));
+      await tester.pumpAndSettle();
+      expect(api.posts.single['visibility'], 'Private');
+      expect(api.posts.single['participantUserIds'], ['dad']);
+      expect(api.posts.single.containsKey('pickUpUserId'), isFalse);
+    });
+
+    testWidgets('as crianças não escolhem, e um evento de outra pessoa não se esconde', (tester) async {
+      await _pump(tester, _FakeApi(), HouseholdRole.adult, me: 'kid');
+      await tester.tap(find.text('Novo evento'));
+      await tester.pumpAndSettle();
+      expect(find.text('Os adultos da casa veem os teus eventos.'), findsOneWidget);
+      expect(find.byType(DropdownButtonFormField<EventVisibility>), findsNothing);
+      await tester.tap(find.text('Cancelar'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Futebol').first);
+      await tester.pumpAndSettle();
+      expect(find.byType(DropdownButtonFormField<EventVisibility>), findsNothing);
+    });
+
+    testWidgets('o tempo ocupado dos outros mostra só de quem é e não se abre; os meus dizem quem os vê', (
+      tester,
+    ) async {
+      final api = _FakeApi()
+        ..extra.addAll([
+          (event('x1', owner: 'mom', visibility: 'Busy', redacted: true), occurrence('x1')),
+          (event('x2', owner: 'dad', visibility: 'Private'), occurrence('x2')),
+        ]);
+      await CalendarPeople.choose('dad', (personId: 'dad', wholeHouse: true));
+      await _pump(tester, api, HouseholdRole.adult, me: 'dad');
+      expect(find.text('Ocupado'), findsNothing, reason: 'em "Eu" só o que me diz respeito');
+      expect(find.text('só tu vês'), findsOneWidget);
+
+      await tester.tap(find.widgetWithText(ChoiceChip, 'Casa'));
+      await tester.pumpAndSettle();
+      expect(find.text('Ocupado'), findsOneWidget);
+      await tester.tap(find.text('Ocupado'));
+      await tester.pumpAndSettle();
+      expect(find.text('Editar evento'), findsNothing);
+
+      await tester.tap(find.text('Semana'));
+      await tester.pumpAndSettle();
+      expect(find.text('Ocupado · Mãe'), findsOneWidget);
+      expect(find.bySemanticsLabel(RegExp('Consulta.*só tu vês')), findsOneWidget);
+      await tester.tap(find.text('Ocupado · Mãe'));
+      await tester.pumpAndSettle();
+      expect(find.text('Editar evento'), findsNothing);
+    });
+
+    testWidgets('um aviso sem dados (mudou o tempo ocupado de alguém) volta a pedir o calendário', (tester) async {
+      final api = _FakeApi();
+      final realtime = await _pump(tester, api, HouseholdRole.adult, me: 'kid');
+      final before = api.ranges.length;
+      realtime.emitForTest(const CalendarChanged('outra-casa'));
+      await tester.pump(const Duration(seconds: 3));
+      expect(api.ranges.length, before);
+      realtime.emitForTest(const CalendarChanged('h1'));
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+      expect(api.ranges.length, before + 1);
+    });
+
+    testWidgets('com a letra a 200 %, o editor e o tempo ocupado não cortam nada', (tester) async {
+      final api = _FakeApi()
+        ..extra.add((event('x1', owner: 'mom', visibility: 'Busy', redacted: true), occurrence('x1')));
+      await _pump(tester, api, HouseholdRole.adult, me: 'kid', textScale: 2, size: const Size(400, 900));
+      await tester.tap(find.text('Novo evento'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    });
   });
 
   testWidgets('um adulto cria um evento e é avisado do conflito', (tester) async {

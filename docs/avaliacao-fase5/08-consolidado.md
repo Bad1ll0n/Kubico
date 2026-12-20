@@ -8,9 +8,11 @@ Versão `6fc194d`, 19/12/2026. Junta os relatórios 01 a 07. Os achados marcados
 - **5B feito** (A6 a A13, A26, B7 e B8). A versão do Flutter no CI ficou fixa: a mais recente trouxe avisos novos que o punham vermelho sem o código mudar.
 - **5C feito** (A14 a A18, A20 a A25 e A27, com a peça comum `LiveLoader`). Ao repetir um pedido de criar, o servidor reconhece o id e não duplica; concluir uma tarefa no Hoje ou nas Tarefas passou a ter "Desfazer".
 - 5D feito (navegação nova, "Eu · Casa · Pessoa" e o Hoje de cada um; E1 decidido: sim).
-- 5E feito (pagamentos e subscrições, com avisos, Hoje, calendário e exportação). Enquanto o dono não decidir, vale a proposta do E2 e do E3: nem o administrador vê os pagamentos só de uma pessoa, e os convidados só veem os que dividem ou de que tratam. Os pagamentos ainda não aparecem na grelha da Semana (fica no 5G) e não há pausa: salta-se uma vez ou termina-se.
+- 5E feito (pagamentos e subscrições, com avisos, Hoje, calendário e exportação). Enquanto o dono não decidir, vale a proposta do E3 (o E2 está decidido): nem o administrador vê os pagamentos só de uma pessoa, e os convidados só veem os que dividem ou de que tratam. Os pagamentos ainda não aparecem na grelha da Semana (fica no 5G) e não há pausa: salta-se uma vez ou termina-se.
 - Tamanho da web: `main.dart.wasm` com 1 417 221 bytes comprimidos; o limite do CI subiu de 1 400 000 para 1 450 000 (o do JavaScript não mudou). Não há bibliotecas a mais, e reduzir a Nunito só compensa (62 KB) sem o cirílico, que faz falta nos nomes: ficou como está.
-- 5F a 5H por fazer.
+- 5F feito (eventos privados): "Quem vê?" no editor (toda a casa; os outros veem «Ocupado»; só eu), a escolha por conta ligada e no endereço subscrito, e testes que procuram um texto secreto em cada saída do servidor, com a sessão de cada pessoa (o administrador incluído). Esses testes encontraram uma fuga que a revisão não tinha: a exportação da conta levava o histórico com o título de um evento que outra pessoa tornara privado. Um evento privado fica só na casa onde foi criado.
+- Tamanho da web depois do 5F: `main.dart.js` com 1 237 058 bytes comprimidos e `main.dart.wasm` com 1 421 573.
+- 5G e 5H por fazer.
 
 ## Veredicto
 
@@ -147,7 +149,7 @@ Hoje · Calendário · Tarefas (com Recompensas) · Compras (com Refeições) ·
 | # | Pergunta | Proposta |
 |---|---|---|
 | E1 | Recompensas passam para dentro das Tarefas, nos adultos, para dar lugar a "Dinheiro"? | **Decidido: sim** (feito no 5D) |
-| E2 | O administrador vê os eventos e pagamentos privados dos outros adultos? | Não. E quem gere vê sempre os das crianças, e a app diz-lho. |
+| E2 | O administrador vê os eventos e pagamentos privados dos outros adultos? | **Decidido: não** (feito no 5E e no 5F). Quem gere vê sempre os das crianças, e a app diz-lho. |
 | E3 | Os convidados veem os pagamentos da casa? | Não; só o que dividem. |
 | E4 | Os documentos do cofre passam a ser só do dono, com partilha por escolha? | Sim |
 

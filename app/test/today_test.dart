@@ -60,6 +60,7 @@ class _Server {
 
   late final client = MockClient((request) async {
     final path = request.url.path;
+    queries.add(request.url.query);
     requests.add('${request.method} $path${request.body.isEmpty ? '' : ' ${request.body}'}');
     if (request.method == 'POST' && path.endsWith('/items')) {
       final item = jsonDecode(request.body) as Map<String, dynamic>;
@@ -74,6 +75,8 @@ class _Server {
     }
     return _respond(path);
   });
+
+  final queries = <String>[];
 
   /// A resposta de uma área, já descodificada (para compor o /today).
   Object? _read(String path) => jsonDecode(utf8.decode(_respond(path).bodyBytes));
@@ -471,6 +474,8 @@ void main() {
       final server = _Server(me: 'mae', role: 'Admin');
       await pumpPanel(tester, server);
       expect(awake, [true], reason: 'o ecrã fica ligado enquanto o painel está aberto');
+
+      expect(server.queries, contains('audience=household'), reason: 'toda a casa vê este ecrã (5F)');
 
       expect(find.text('10:05'), findsOneWidget);
       expect(find.text('Natação'), findsOneWidget);

@@ -931,8 +931,6 @@ const englishTexts = <String, String>{
   'Nas despesas, {0} ainda deve {1}. O saldo continua lá, para poderem acertar.':
       'In the expenses, {0} still owes {1}. The balance stays there so you can settle up.',
   'Ver o número': 'Show the number',
-  'Toda a casa vê o que puseres nesse calendário': 'The whole household sees what you put in that calendar',
-  'Mesmo os eventos que marcares lá como privados. E o que apagares lá desaparece para todos. Para o que é só teu, usa outro calendário da tua conta.': 'Even events you mark as private there. And what you delete there disappears for everyone. For things that are only yours, use another calendar in your account.',
   // Casa inteligente.
   'Casa inteligente': 'Smart home',
   'Liga o Home Assistant da casa': 'Connect the household’s Home Assistant',
@@ -1169,4 +1167,27 @@ const englishTexts = <String, String>{
   'Os teus pagamentos pessoais nesta casa também são apagados.':
       'Your personal payments in this household are deleted too.',
   'Os teus pagamentos pessoais também são apagados.': 'Your personal payments are deleted too.',
+  // Eventos privados (fase 5F).
+  'Quem vê?': 'Who can see it?',
+  'Toda a casa': 'The whole household',
+  'Os outros veem «Ocupado»': 'Others see “Busy”',
+  'Ocupado': 'Busy',
+  'os outros veem «Ocupado»': 'others see “Busy”',
+  'Quem vê o calendário da casa vê o que é, quando e onde.':
+      'Anyone who can see the household calendar sees what, when and where.',
+  'Ninguém vê nada, nem quem administra a casa.': 'Nobody sees anything, not even the household administrator.',
+  'Os outros veem só isto:': 'Others only see this:',
+  'Fica só para ti?': 'Keep it to yourself?',
+  'Saem deste evento: {0}.': 'These people leave this event: {0}.',
+  'As boleias também saem.': 'The rides are removed too.',
+  'Os adultos da casa veem os teus eventos.': 'The adults in the household can see your events.',
+  'Só quem criou este evento o pode tornar privado.': 'Only the person who created this event can make it private.',
+  'No telemóvel, o aviso só diz a que horas tens um compromisso.':
+      'On your phone, the reminder only says what time you have an appointment.',
+  'Escolhes quem vê o que criares lá': 'You choose who sees what you create there',
+  'O que criares já marcado como privado fica sempre só para ti. O que apagares lá desaparece também do Kubico, para todos.': 'Anything you create already marked as private always stays yours alone. What you delete there also disappears from Kubico, for everyone.',
+  'Quem vê o que eu criar lá': 'Who sees what I create there',
+  'Guardado. Conta para o que criares lá a partir de agora.': 'Saved. It applies to what you create there from now on.',
+  'Levar também os eventos que são só meus': 'Also include events that are only mine',
+  'Quem tiver o endereço vê-os com o título.': 'Anyone with the address sees them, title included.',
 };

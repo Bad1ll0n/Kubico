@@ -167,7 +167,8 @@ public class NotificationDispatcher(
         IReadOnlyList<Notification> Notifications, NotificationPreferences Preferences, IReadOnlyList<PushDevice> Devices,
         IReadOnlyList<PushMessage> Messages);
 
-    private static PushMessage ToMessage(Notification n) => new(n.Title, n.Body, Data(n));
+    private static PushMessage ToMessage(Notification n) => new(
+        n.PushTitle ?? n.Title, n.PushTitle is null ? n.Body : n.PushBody, Data(n));
 
     private static PushMessage Digest(IReadOnlyList<Notification> unread, string language)
     {
@@ -176,7 +177,7 @@ public class NotificationDispatcher(
             return ToMessage(unread[0]);
         }
 
-        var titles = string.Join(" · ", unread.Take(DigestTitles).Select(n => n.Title));
+        var titles = string.Join(" · ", unread.Take(DigestTitles).Select(n => n.PushTitle ?? n.Title));
         return new PushMessage(
             Texts.Format(language, "Kubico: {0} novidades", unread.Count),
             unread.Count > DigestTitles ? Texts.Format(language, "{0} e mais {1}", titles, unread.Count - DigestTitles) : titles,

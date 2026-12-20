@@ -12,6 +12,7 @@ import '../offline/chore_queue.dart';
 import '../realtime/coalesced_reload.dart';
 import '../realtime/household_realtime.dart';
 import '../shopping/shopping_repository.dart';
+import 'calendar_privacy.dart' show eventTitle;
 import 'dates_pt.dart';
 import 'design/components.dart';
 import 'design/screen_awake.dart';
@@ -109,7 +110,8 @@ class _KitchenPanelScreenState extends State<KitchenPanelScreen> {
     try {
       // Um só pedido para tudo (F4-19); as compras vêm do repositório (que funciona sem rede).
       final results = await Future.wait<Object?>([
-        api.getToday(id),
+        // Toda a casa vê este ecrã: o que é privado de quem tem aqui a sessão não aparece.
+        api.getToday(id, shared: true),
         _household.accessTo(HouseholdModule.shopping).canView ? shopping.lists(id) : Future.value(),
       ]);
       final bundle = results[0]! as TodayBundle;
@@ -419,7 +421,9 @@ class _Agenda extends StatelessWidget {
                     width: 4,
                     height: 40,
                     decoration: BoxDecoration(
-                      color: event.participantUserIds.isEmpty
+                      color: event.isRedacted
+                          ? theme.colorScheme.outline
+                          : event.participantUserIds.isEmpty
                           ? context.kubico.area(KubicoArea.calendar).color
                           : memberColor(context, details.member(event.participantUserIds.first)?.color ?? ''),
                       borderRadius: BorderRadius.circular(2),
@@ -431,7 +435,12 @@ class _Agenda extends StatelessWidget {
                     style: theme.textTheme.titleMedium?.copyWith(fontFeatures: tabularFigures),
                   ),
                   const SizedBox(width: 12),
-                  Expanded(child: Text(event.title, style: theme.textTheme.titleMedium)),
+                  Expanded(
+                    child: Text(
+                      eventTitle(event, (id) => details.member(id)?.displayName),
+                      style: theme.textTheme.titleMedium,
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -644,7 +653,7 @@ class _NightView extends StatelessWidget {
               ),
               if (event != null)
                 Text(
-                  '${first!.isAllDay ? 'Dia todo'.tr : formatTime(first.startsAt!.toLocal())} · ${event.title}',
+                  '${first!.isAllDay ? 'Dia todo'.tr : formatTime(first.startsAt!.toLocal())} · ${eventTitle(event, (id) => data.details.member(id)?.displayName)}',
                   style: theme.textTheme.titleLarge?.copyWith(color: theme.colorScheme.onSurfaceVariant),
                 ),
             ],

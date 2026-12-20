@@ -57,7 +57,9 @@ public sealed record ExternalEventData(
     DateOnly? EndDate,
     string? Recurrence = null,
     IReadOnlyList<DateOnly>? CancelledDates = null,
-    bool UnsupportedRecurrence = false)
+    bool UnsupportedRecurrence = false,
+    // Só para o dono: a enviar, o que não é da casa toda; a receber, o que lá está marcado como privado.
+    bool IsPrivate = false)
 {
     public bool IsAllDay => StartDate is not null;
 

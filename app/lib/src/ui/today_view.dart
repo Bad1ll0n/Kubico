@@ -11,6 +11,7 @@ import '../offline/chore_queue.dart';
 import '../realtime/household_realtime.dart';
 import '../realtime/live_loader.dart';
 import '../session/session_controller.dart';
+import 'calendar_privacy.dart' show eventTitle;
 import 'complete_chore.dart';
 import 'dates_pt.dart';
 import 'design/components.dart';
@@ -222,11 +223,13 @@ class _TodayViewState extends State<TodayView> {
                 style: Theme.of(context).textTheme.labelLarge?.copyWith(fontFeatures: tabularFigures),
               ),
             ),
-      accent: event.participantUserIds.isEmpty
+      accent: event.isRedacted
+          ? Theme.of(context).colorScheme.outline
+          : event.participantUserIds.isEmpty
           ? context.kubico.area(KubicoArea.calendar).color
           : memberColor(context, data.details.member(event.participantUserIds.first)?.color ?? ''),
-      title: event.title,
-      subtitle: [if (large) _timeOf(o), ?event.location, ?_ride(data, event, me)].join(' · '),
+      title: eventTitle(event, (id) => data.details.member(id)?.displayName),
+      subtitle: [if (large) _timeOf(o), ?event.privacyText, ?event.location, ?_ride(data, event, me)].join(' · '),
       trailing: _Avatars([for (final id in event.participantUserIds) ?data.details.member(id)]),
       warning: o.conflictUserIds.isNotEmpty ? 'Há um conflito neste evento.'.tr : null,
     );

@@ -41,7 +41,8 @@ public static class TodayEndpoints
         HouseholdAccess access,
         TimeProvider clock,
         HttpContext http,
-        CancellationToken ct)
+        CancellationToken ct,
+        string? audience = null)
     {
         // Não-membros recebem 404, como em todos os endpoints da casa.
         var household = await HouseholdEndpoints.GetHousehold(householdId, principal, db, access, clock, ct);
@@ -55,7 +56,7 @@ public static class TodayEndpoints
         var absences = await AbsenceEndpoints.GetAbsences(householdId, principal, db, access, clock, ct);
         var chores = await ChoreEndpoints.GetChores(householdId, null, principal, db, access, ct);
         var calendar = await CalendarEndpoints.GetCalendar(
-            householdId, today, today.AddDays(1), principal, db, access, clock, http, ct);
+            householdId, today, today.AddDays(1), principal, db, access, clock, http, ct, audience);
         var lists = await ShoppingEndpoints.GetLists(householdId, principal, db, access, ct);
         var rewards = await RewardEndpoints.GetRewards(householdId, principal, db, access, ct);
 
@@ -74,6 +75,8 @@ public static class TodayEndpoints
         // Os pagamentos em atraso e os da semana (fase 5E), só os que esta pessoa vê.
         var (viewer, paymentsError) = await Payments.PaymentEndpoints.RequireAsync(
             principal.GetUserId(), householdId, ModuleAccess.View, access, ct);
+        // No painel de cozinha (audience=household) não entram os pessoais de quem lá tem a sessão.
+        viewer = audience == CalendarEndpoints.HouseholdAudience ? viewer with { UserId = Guid.Empty } : viewer;
         var payments = paymentsError is not null
             ? null
             : (await Payments.PaymentQueries.UpToAsync(db, householdId, viewer, today, today.AddDays(7), ct)).Take(20).ToList();

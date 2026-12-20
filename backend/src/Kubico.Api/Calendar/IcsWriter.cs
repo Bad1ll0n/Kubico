@@ -114,6 +114,11 @@ public sealed class IcsWriter
             }
         }
 
+        if (e.IsHidden)
+        {
+            yield return "CLASS:PRIVATE";
+        }
+
         yield return $"SUMMARY:{Text(e.Title)}";
         if (e.Location is { } location)
         {
@@ -181,7 +186,7 @@ public sealed class IcsWriter
             lines.Add(notes);
         }
 
-        if (e.ParticipantUserIds.Count > 0)
+        if (e.ParticipantUserIds.Count > 0 && !e.IsHidden)
         {
             lines.Add(Texts.Format(_language, "Participantes: {0}", string.Join(", ", e.ParticipantUserIds.Select(Name))));
         }

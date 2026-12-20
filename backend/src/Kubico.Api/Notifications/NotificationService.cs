@@ -41,7 +41,8 @@ public class NotificationService(KubicoDbContext db, IHubContext<HouseholdHub> h
 
     /// <summary>
     /// Grava os avisos sem os mostrar ainda: quem os cria dentro de uma transação chama <see cref="PublishAsync"/>
-    /// depois de a confirmar.
+    /// depois de a confirmar. Com <paramref name="pushTitle"/>, é ele (e <paramref name="pushBody"/>) que vai para o
+    /// telemóvel, em vez do título e do texto.
     /// </summary>
     public async Task<List<Notification>> CreateAsync(
         Guid householdId,
@@ -50,7 +51,9 @@ public class NotificationService(KubicoDbContext db, IHubContext<HouseholdHub> h
         NotificationKind kind,
         string title,
         string? body,
-        Guid? entityId)
+        Guid? entityId,
+        string? pushTitle = null,
+        string? pushBody = null)
     {
         var now = clock.GetUtcNow();
         var ids = recipients.Distinct().Where(userId => userId != actorUserId).ToList();
@@ -73,6 +76,8 @@ public class NotificationService(KubicoDbContext db, IHubContext<HouseholdHub> h
                     Kind = kind,
                     Title = Trim(Texts.Translate(title, language), 200),
                     Body = body is null ? null : Trim(Texts.Translate(body, language), 500),
+                    PushTitle = pushTitle is null ? null : Trim(Texts.Translate(pushTitle, language), 200),
+                    PushBody = pushBody is null ? null : Trim(Texts.Translate(pushBody, language), 500),
                     EntityId = entityId,
                     CreatedAt = now,
                 };

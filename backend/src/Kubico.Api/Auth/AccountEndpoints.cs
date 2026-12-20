@@ -3,6 +3,7 @@ using System.Security.Claims;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using Kubico.Api.Calendar;
 using Kubico.Api.Common;
 using Kubico.Api.Households;
 using Kubico.Api.Realtime;
@@ -115,6 +116,7 @@ public static class AccountEndpoints
             .Select(i => new { i.List.HouseholdId, Lista = i.List.Name, i.Name, i.Quantity, i.CreatedAt })
             .ToListAsync(ct);
         var events = await db.CalendarEvents.AsNoTracking()
+            .OpenTo(userId)
             .Where(e => e.CreatedByUserId == userId || e.ParticipantUserIds.Contains(userId)
                 || e.DropOffUserId == userId || e.PickUpUserId == userId)
             .ToListAsync(ct);
@@ -225,7 +227,7 @@ public static class AccountEndpoints
                 Casa = Casa(e.HouseholdId), Evento = e.Title, Notas = e.Notes, Local = e.Location, Comeca = e.StartsAt, Acaba = e.EndsAt,
                 Dia = e.StartDate, UltimoDia = e.EndDate, Repeticao = e.Recurrence, CriadoPorMim = e.CreatedByUserId == userId,
                 Participo = e.ParticipantUserIds.Contains(userId), Levo = e.DropOffUserId == userId, VouBuscar = e.PickUpUserId == userId,
-                CriadoEm = e.CreatedAt,
+                CriadoEm = e.CreatedAt, QuemVe = e.Visibility.ToString(),
             }),
             PedidosDeRecompensa = (await db.RewardRedemptions.AsNoTracking()
                 .Where(r => r.UserId == userId)
@@ -245,7 +247,7 @@ public static class AccountEndpoints
             CalendariosLigados = (await db.CalendarConnections.AsNoTracking().Where(c => c.UserId == userId).ToListAsync(ct))
                 .Select(c => new { Casa = Casa(c.HouseholdId), Servico = c.Provider.ToString(), Conta = c.AccountEmail, LigadoEm = c.CreatedAt }),
             Historico = (await db.ActivityEntries.AsNoTracking()
-                .Where(a => a.UserId == userId)
+                .Where(a => a.UserId == userId && (!a.IsOwnerOnly || a.PrivateToUserId == userId))
                 .Select(a => new { a.HouseholdId, a.Summary, a.CreatedAt, a.UndoneAt })
                 .ToListAsync(ct))
                 .Select(a => new { Casa = Casa(a.HouseholdId), OQueFez = a.Summary, Quando = a.CreatedAt, DesfeitoEm = a.UndoneAt }),

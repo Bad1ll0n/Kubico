@@ -3,9 +3,10 @@ import 'package:flutter/material.dart';
 
 import '../api/models.dart';
 import '../l10n/strings.dart';
+import 'calendar_privacy.dart';
 import 'dates_pt.dart';
 import 'design/components.dart';
-import 'design/tokens.dart';
+import 'theme.dart';
 
 /// Resultado do editor: guardar (com os dados) ou apagar.
 sealed class CalendarEventEditorResult {
@@ -22,7 +23,8 @@ class CalendarEventDeleteRequested extends CalendarEventEditorResult {
 }
 
 /// Abre o editor como folha inferior (telemóvel) ou diálogo (PC). Um evento novo começa em [day]; num evento que
-/// se repete, o editor mostra as datas da [occurrence] escolhida.
+/// se repete, o editor mostra as datas da [occurrence] escolhida. [me] é quem está a usar a app (e, num evento só
+/// dessa pessoa, o dono); num dia alterado de uma série, [seriesVisibility] é o mais aberto que pode ficar.
 Future<CalendarEventEditorResult?> showCalendarEventEditor(
   BuildContext context, {
   required List<Member> members,
@@ -30,6 +32,8 @@ Future<CalendarEventEditorResult?> showCalendarEventEditor(
   CalendarEvent? event,
   CalendarOccurrence? occurrence,
   List<String> participants = const [],
+  String? me,
+  EventVisibility seriesVisibility = EventVisibility.household,
 }) {
   final editor = _CalendarEventEditor(
     members: members,
@@ -37,6 +41,8 @@ Future<CalendarEventEditorResult?> showCalendarEventEditor(
     event: event,
     occurrence: occurrence,
     participants: participants,
+    me: members.where((m) => m.userId == me).firstOrNull,
+    seriesVisibility: seriesVisibility,
   );
   if (MediaQuery.sizeOf(context).width >= 700) {
     return showDialog<CalendarEventEditorResult>(
@@ -61,7 +67,12 @@ class _CalendarEventEditor extends StatefulWidget {
     this.event,
     this.occurrence,
     this.participants = const [],
+    this.me,
+    this.seriesVisibility = EventVisibility.household,
   });
+
+  final Member? me;
+  final EventVisibility seriesVisibility;
 
   final List<Member> members;
   final DateTime day;
@@ -90,6 +101,12 @@ class _CalendarEventEditorState extends State<_CalendarEventEditor> {
   var _participants = <String>[];
   String? _dropOff;
   String? _pickUp;
+  late var _visibility = widget.event?.visibility ?? EventVisibility.household;
+
+  /// Muda quando se desiste da escolha, para o campo voltar a mostrar a anterior.
+  var _visibilityField = 0;
+
+  bool get _isHidden => _visibility != EventVisibility.household;
 
   /// O lembrete, em minutos antes (null: sem lembrete). F4-11.
   int? _reminder;
@@ -238,13 +255,65 @@ class _CalendarEventEditorState extends State<_CalendarEventEditor> {
       location: _location.text.trim(),
       notes: _notes.text.trim(),
       recurrence: _recurrence()?.toRule(),
-      participantUserIds: _participants,
+      // Um evento que não é da casa é só de quem o tem, sem boleias.
+      participantUserIds: _isHidden ? [?widget.event?.ownerUserId ?? widget.me?.userId] : _participants,
       // As boleias só fazem sentido em eventos com hora.
-      dropOffUserId: _allDay ? null : _dropOff,
-      pickUpUserId: _allDay ? null : _pickUp,
+      dropOffUserId: _allDay || _isHidden ? null : _dropOff,
+      pickUpUserId: _allDay || _isHidden ? null : _pickUp,
       reminderMinutes: [?_reminder],
+      visibility: _visibility,
     );
     Navigator.pop(context, CalendarEventSaved(draft));
+  }
+
+  /// Esconder um evento tira-o a quem lá estava: pergunta-se antes, com os nomes.
+  Future<void> _setVisibility(EventVisibility value) async {
+    final rides = !_allDay && (_dropOff != null || _pickUp != null);
+    final others = [
+      for (final m in widget.members)
+        if (m.userId != widget.me?.userId && _participants.contains(m.userId)) m.displayName,
+    ];
+    final names = others.join(', ');
+    if (value != EventVisibility.household && !_isHidden && (others.isNotEmpty || rides)) {
+      final confirmed = await confirmAction(
+        context,
+        'Fica só para ti?'.tr,
+        [if (others.isNotEmpty) 'Saem deste evento: $names.'.tr, if (rides) 'As boleias também saem.'.tr].join(' '),
+        'Continuar'.tr,
+      );
+      if (!mounted) return;
+      if (!confirmed) return setState(() => _visibilityField++);
+    }
+    setState(() => _visibility = value);
+  }
+
+  /// "Quem vê?" (fase 5F). As crianças não escolhem, e um evento da casa só quem o criou o pode esconder.
+  Widget? _visibilitySection(ThemeData theme) {
+    final me = widget.me;
+    final event = widget.event;
+    if (me == null || (widget.members.length < 2 && !_isHidden)) return null;
+    Widget note(String text) =>
+        Text(text, style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant));
+    if (me.role == HouseholdRole.child && !_isHidden) return note('Os adultos da casa veem os teus eventos.'.tr);
+    if (event != null && !event.isHidden && event.createdByUserId != me.userId) {
+      return note('Só quem criou este evento o pode tornar privado.'.tr);
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        VisibilityField(
+          key: ValueKey('visibility-$_visibilityField'),
+          value: _visibility,
+          minimum: widget.seriesVisibility,
+          onChanged: _setVisibility,
+        ),
+        VisibilityPreview(
+          visibility: _visibility,
+          when: _allDay ? 'Dia todo'.tr : '${formatTime(_start)}–${formatTime(_end)}',
+          owner: me.displayName,
+        ),
+      ],
+    );
   }
 
   /// As escolhas do lembrete: nos eventos com hora, minutos antes; nos de dia inteiro, no dia (às 9h) ou na véspera.
@@ -264,6 +333,7 @@ class _CalendarEventEditorState extends State<_CalendarEventEditor> {
     if (value != null && !options.containsKey(value)) options[value] = '$value minutos antes'.tr;
     return DropdownButtonFormField<int?>(
       key: ValueKey('reminder-$_allDay'),
+      isExpanded: true,
       initialValue: value,
       decoration: InputDecoration(labelText: 'Lembrete'.tr, prefixIcon: const Icon(Icons.notifications_active_rounded)),
       items: [for (final e in options.entries) DropdownMenuItem<int?>(value: e.key, child: Text(e.value))],
@@ -276,6 +346,7 @@ class _CalendarEventEditorState extends State<_CalendarEventEditor> {
     final drivers = widget.members.where((m) => m.role != HouseholdRole.child).toList();
     return DropdownButtonFormField<String?>(
       key: ValueKey(label),
+      isExpanded: true,
       initialValue: drivers.any((m) => m.userId == value) ? value : null,
       decoration: InputDecoration(labelText: label, prefixIcon: const Icon(Icons.directions_car_rounded)),
       items: [
@@ -284,6 +355,28 @@ class _CalendarEventEditorState extends State<_CalendarEventEditor> {
       ],
       onChanged: onChanged,
     );
+  }
+
+  /// Apagar à esquerda, cancelar e guardar à direita; com letra grande, passam para baixo em vez de transbordar.
+  Widget _actions(ThemeData theme) {
+    final delete = _isNew
+        ? null
+        : TextButton.icon(
+            onPressed: () => Navigator.pop(context, const CalendarEventDeleteRequested()),
+            icon: Icon(Icons.delete_outline_rounded, color: theme.colorScheme.error),
+            label: Text('Apagar'.tr, style: TextStyle(color: theme.colorScheme.error)),
+          );
+    final cancel = TextButton(onPressed: () => Navigator.pop(context), child: Text('Cancelar'.tr));
+    final save = ValueListenableBuilder(
+      valueListenable: _title,
+      builder: (context, value, _) => FilledButton(
+        onPressed: value.text.trim().isEmpty || _dateError != null ? null : _save,
+        child: Text('Guardar'.tr),
+      ),
+    );
+    return hasLargeText(context)
+        ? Wrap(alignment: WrapAlignment.end, spacing: 8, runSpacing: 8, children: [?delete, cancel, save])
+        : Row(children: [?delete, const Spacer(), cancel, const SizedBox(width: 8), save]);
   }
 
   @override
@@ -332,6 +425,7 @@ class _CalendarEventEditorState extends State<_CalendarEventEditor> {
                 padding: const EdgeInsets.only(top: 8),
                 child: Text(error, style: TextStyle(color: theme.colorScheme.error)),
               ),
+            if (_visibilitySection(theme) case final section?) ...[const SizedBox(height: 16), section],
             const SizedBox(height: 16),
             TextField(
               controller: _location,
@@ -340,9 +434,18 @@ class _CalendarEventEditorState extends State<_CalendarEventEditor> {
             ),
             const SizedBox(height: 12),
             _reminderField(),
+            if (_isHidden && _reminder != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(
+                  'No telemóvel, o aviso só diz a que horas tens um compromisso.'.tr,
+                  style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+                ),
+              ),
             if (_canRepeat) ...[
               const SizedBox(height: 12),
               DropdownButtonFormField<RecurrenceFrequency?>(
+                isExpanded: true,
                 initialValue: _frequency,
                 decoration: InputDecoration(labelText: 'Repetição'.tr),
                 items: [
@@ -387,31 +490,33 @@ class _CalendarEventEditorState extends State<_CalendarEventEditor> {
                     ),
                 ],
               ),
-            const SizedBox(height: 16),
-            Text('Quem participa'.tr, style: theme.textTheme.titleSmall),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                for (final m in widget.members)
-                  FilterChip(
-                    avatar: MemberAvatar(
-                      name: m.displayName,
-                      color: m.color,
-                      emoji: m.avatar,
-                      photo: m.photo,
-                      size: 24,
+            if (!_isHidden) ...[
+              const SizedBox(height: 16),
+              Text('Quem participa'.tr, style: theme.textTheme.titleSmall),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final m in widget.members)
+                    FilterChip(
+                      avatar: MemberAvatar(
+                        name: m.displayName,
+                        color: m.color,
+                        emoji: m.avatar,
+                        photo: m.photo,
+                        size: 24,
+                      ),
+                      label: Text(m.displayName),
+                      selected: _participants.contains(m.userId),
+                      onSelected: (selected) => setState(() {
+                        selected ? _participants.add(m.userId) : _participants.remove(m.userId);
+                      }),
                     ),
-                    label: Text(m.displayName),
-                    selected: _participants.contains(m.userId),
-                    onSelected: (selected) => setState(() {
-                      selected ? _participants.add(m.userId) : _participants.remove(m.userId);
-                    }),
-                  ),
-              ],
-            ),
-            if (!_allDay) ...[
+                ],
+              ),
+            ],
+            if (!_allDay && !_isHidden) ...[
               const SizedBox(height: 16),
               _rideField('Quem leva'.tr, _dropOff, (value) => setState(() => _dropOff = value)),
               const SizedBox(height: 12),
@@ -425,26 +530,7 @@ class _CalendarEventEditorState extends State<_CalendarEventEditor> {
               maxLines: 2,
             ),
             const SizedBox(height: 16),
-            Row(
-              children: [
-                if (!_isNew)
-                  TextButton.icon(
-                    onPressed: () => Navigator.pop(context, const CalendarEventDeleteRequested()),
-                    icon: Icon(Icons.delete_outline_rounded, color: theme.colorScheme.error),
-                    label: Text('Apagar'.tr, style: TextStyle(color: theme.colorScheme.error)),
-                  ),
-                const Spacer(),
-                TextButton(onPressed: () => Navigator.pop(context), child: Text('Cancelar'.tr)),
-                const SizedBox(width: 8),
-                ValueListenableBuilder(
-                  valueListenable: _title,
-                  builder: (context, value, _) => FilledButton(
-                    onPressed: value.text.trim().isEmpty || _dateError != null ? null : _save,
-                    child: Text('Guardar'.tr),
-                  ),
-                ),
-              ],
-            ),
+            _actions(theme),
           ],
         ),
       ),

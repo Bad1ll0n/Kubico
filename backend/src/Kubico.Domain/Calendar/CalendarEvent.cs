@@ -2,6 +2,19 @@ using Kubico.Domain.Households;
 
 namespace Kubico.Domain.Calendar;
 
+/// <summary>Quem vê um evento (fase 5F), do mais aberto para o mais fechado (a ordem conta: ver as exceções de uma série).</summary>
+public enum EventVisibility
+{
+    /// <summary>Toda a gente que vê o calendário da casa.</summary>
+    Household = 0,
+
+    /// <summary>Os outros só veem que a pessoa está ocupada, e a que horas.</summary>
+    Busy = 1,
+
+    /// <summary>Só o dono: os outros, incluindo o administrador, não sabem que existe.</summary>
+    Private = 2,
+}
+
 /// <summary>
 /// Um evento do calendário da casa ("Natação da Rita", "Jantar em casa dos avós"). Ou tem hora
 /// (instantes UTC) ou ocupa dias inteiros (datas no fuso da casa), e pode repetir-se segundo uma RRULE.
@@ -47,6 +60,63 @@ public class CalendarEvent
 
     public Guid? DropOffUserId { get; set; }
     public Guid? PickUpUserId { get; set; }
+
+    /// <summary>Quem vê o evento. Muda-se com <see cref="HideFor"/> e <see cref="ShareWithHousehold"/>.</summary>
+    public EventVisibility Visibility { get; private set; }
+
+    /// <summary>De quem é um evento que não é da casa toda; null nos da casa.</summary>
+    public Guid? OwnerUserId { get; private set; }
+
+    public bool IsHidden => Visibility != EventVisibility.Household;
+
+    /// <summary>
+    /// O evento passa a ser só desta pessoa: é a única participante e não tem boleias (para quem leva ou vai buscar,
+    /// deixava de ser privado).
+    /// </summary>
+    public void HideFor(Guid ownerUserId, EventVisibility visibility)
+    {
+        if (visibility == EventVisibility.Household)
+        {
+            throw new ArgumentOutOfRangeException(nameof(visibility));
+        }
+
+        Visibility = visibility;
+        OwnerUserId = ownerUserId;
+        ParticipantUserIds = [ownerUserId];
+        DropOffUserId = null;
+        PickUpUserId = null;
+    }
+
+    public void ShareWithHousehold()
+    {
+        Visibility = EventVisibility.Household;
+        OwnerUserId = null;
+    }
+
+    /// <summary>
+    /// Um dia alterado acompanha a série quando ela muda de visibilidade (<paramref name="before"/> é a que tinha): nunca
+    /// fica mais aberto do que ela, mas um que já era mais fechado continua. Devolve true se mudou.
+    /// </summary>
+    public bool FollowVisibilityOf(CalendarEvent series, EventVisibility before, DateTimeOffset now)
+    {
+        if (Visibility == series.Visibility || (Visibility != before && Visibility > series.Visibility))
+        {
+            return false;
+        }
+
+        if (series.OwnerUserId is { } owner)
+        {
+            HideFor(owner, series.Visibility);
+        }
+        else
+        {
+            ShareWithHousehold();
+            (ParticipantUserIds, DropOffUserId, PickUpUserId) = ([.. series.ParticipantUserIds], series.DropOffUserId, series.PickUpUserId);
+        }
+
+        UpdatedAt = now;
+        return true;
+    }
 
     public Guid CreatedByUserId { get; set; }
     public DateTimeOffset CreatedAt { get; set; }

@@ -1,3 +1,4 @@
+using Kubico.Api.Calendar;
 using Kubico.Api.Common;
 using Kubico.Domain.Calendar;
 using Kubico.Domain.Chores;
@@ -133,17 +134,28 @@ public class ReminderService(
                     : $"Lembrete: {calendarEvent.Title} às {local:HH:mm}";
                 sent += await SendAsync(
                     calendarEvent.HouseholdId, recipients, NotificationKind.EventReminder, calendarEvent.Id, dueAt,
-                    title, calendarEvent.Location, now, ct);
+                    title, calendarEvent.Location, now, ct,
+                    // Um evento que é só da pessoa não mostra o título no ecrã bloqueado nem passa pelo Firebase.
+                    pushTitle: !calendarEvent.IsHidden ? null
+                        : occurrence.IsAllDay ? $"Tens um compromisso ({local:dd/MM})" : $"Tens um compromisso às {local:HH:mm}");
             }
 
             return sent;
         }, ct);
     }
 
-    /// <summary>Quem participa, leva ou vai buscar (ou toda a gente, se o evento não tiver ninguém), e ainda vê o calendário.</summary>
+    /// <summary>
+    /// Quem participa, leva ou vai buscar (ou toda a gente, se o evento não tiver ninguém), e ainda vê o calendário. Um
+    /// evento que não é da casa só lembra o dono.
+    /// </summary>
     private async Task<List<Guid>> EventRecipientsAsync(CalendarEvent calendarEvent, CancellationToken ct)
     {
         var canSee = await access.MembersWithAsync(calendarEvent.HouseholdId, HouseholdModule.Calendar, ModuleAccess.View, ct);
+        if (calendarEvent.IsHidden)
+        {
+            return [.. canSee.Where(id => id == calendarEvent.OwnerUserId)];
+        }
+
         var people = calendarEvent.ParticipantUserIds
             .Append(calendarEvent.DropOffUserId ?? Guid.Empty)
             .Append(calendarEvent.PickUpUserId ?? Guid.Empty)
@@ -225,22 +237,30 @@ public class ReminderService(
             }
 
             var summary = await MorningSummaryAsync(m.HouseholdId, m.UserId, household, today, m.Language, ct);
-            if (summary is null)
+            if (summary is not var (text, push))
             {
                 return 0;
             }
 
             // Reserva-se o dia, e não a hora: mudar a hora do resumo depois de ele sair não dá outro.
             return await SendAsync(m.HouseholdId, [m.UserId], NotificationKind.MorningSummary, m.HouseholdId,
-                ZonedTime.StartOfDay(today, household.TimeZone), "O teu dia", summary, now, ct);
+                ZonedTime.StartOfDay(today, household.TimeZone), "O teu dia", text, now, ct,
+                pushTitle: push == text ? null : "O teu dia", pushBody: push == text ? null : push);
         }, ct);
     }
 
-    /// <summary>"Natação às 17:30 · 3 tarefas · 5 coisas por comprar", só com o que a pessoa vê; null se não houver nada.</summary>
-    private async Task<string?> MorningSummaryAsync(
+    /// <summary>"Natação às 17:30 · 3 tarefas · 5 coisas por comprar", só com o que a pessoa vê; null se não houver nada. O que vai para o telemóvel não leva os títulos dos privados.</summary>
+    private async Task<(string Text, string Push)?> MorningSummaryAsync(
         Guid householdId, Guid userId, Household household, DateOnly today, string language, CancellationToken ct)
     {
         var parts = new List<string>();
+        var push = new List<string>();
+        void Add(string part, string? onPhone = null)
+        {
+            parts.Add(part);
+            push.Add(onPhone ?? part);
+        }
+
         var zone = household.TimeZone;
 
         if (await CanAsync(userId, householdId, HouseholdModule.Calendar, ModuleAccess.View, ct))
@@ -248,6 +268,7 @@ public class ReminderService(
             var start = ZonedTime.StartOfDay(today, zone);
             var end = ZonedTime.StartOfDay(today.AddDays(1), zone);
             var events = await db.CalendarEvents.AsNoTracking()
+                .OpenTo(userId)
                 .Where(e => e.HouseholdId == householdId)
                 .Where(e => (e.Recurrence != null && (e.RecurrenceEndDate == null || e.RecurrenceEndDate >= today))
                     || (e.StartsAt < end && e.EndsAt > start)
@@ -259,12 +280,15 @@ public class ReminderService(
                     || o.Event.DropOffUserId == userId || o.Event.PickUpUserId == userId)
                 .OrderBy(o => o.Start)
                 .ToList();
-            parts.AddRange(mine.Take(3).Select(o => o.IsAllDay
-                ? o.Event.Title
-                : $"{o.Event.Title} às {TimeZoneInfo.ConvertTime(o.Start, zone):HH:mm}"));
+            foreach (var o in mine.Take(3))
+            {
+                var at = o.IsAllDay ? "" : $" às {TimeZoneInfo.ConvertTime(o.Start, zone):HH:mm}";
+                Add(o.Event.Title + at, o.Event.IsHidden ? "compromisso" + at : null);
+            }
+
             if (mine.Count > 3)
             {
-                parts.Add($"+{mine.Count - 3} eventos");
+                Add($"+{mine.Count - 3} eventos");
             }
         }
 
@@ -278,7 +302,7 @@ public class ReminderService(
             var count = chores.Count(c => c.IsAvailableOn(today));
             if (count > 0)
             {
-                parts.Add(count == 1 ? "1 tarefa" : $"{count} tarefas");
+                Add(count == 1 ? "1 tarefa" : $"{count} tarefas");
             }
         }
 
@@ -288,7 +312,7 @@ public class ReminderService(
                 .CountAsync(i => i.List.HouseholdId == householdId && !i.IsChecked, ct);
             if (missing > 0)
             {
-                parts.Add(missing == 1 ? "1 coisa por comprar" : $"{missing} coisas por comprar");
+                Add(missing == 1 ? "1 coisa por comprar" : $"{missing} coisas por comprar");
             }
         }
 
@@ -300,12 +324,14 @@ public class ReminderService(
                 .Count(p => p.CanPay && !p.IsAutomatic && (p.IsPersonal || p.ResponsibleUserId is null || p.ResponsibleUserId == userId));
             if (count > 0)
             {
-                parts.Add(count == 1 ? "1 pagamento" : $"{count} pagamentos");
+                Add(count == 1 ? "1 pagamento" : $"{count} pagamentos");
             }
         }
 
         // Cada parte traduz-se à parte (a frase toda não tem modelo no catálogo).
-        return parts.Count == 0 ? null : string.Join(" · ", parts.Select(p => Texts.Translate(p, language)));
+        return parts.Count == 0 ? null : (Join(parts), Join(push));
+
+        string Join(List<string> list) => string.Join(" · ", list.Select(p => Texts.Translate(p, language)));
     }
 
     private async Task<int> WeeklySummariesAsync(DateTimeOffset now, CancellationToken ct)
@@ -677,7 +703,9 @@ public class ReminderService(
         string? body,
         DateTimeOffset now,
         CancellationToken ct,
-        Guid? reservationKey = null)
+        Guid? reservationKey = null,
+        string? pushTitle = null,
+        string? pushBody = null)
     {
         var key = reservationKey ?? entityId;
         var done = await db.SentReminders.AsNoTracking()
@@ -715,7 +743,7 @@ public class ReminderService(
                 return 0;
             }
 
-            created = await notifications.CreateAsync(householdId, reserved, Guid.Empty, kind, title, body, entityId);
+            created = await notifications.CreateAsync(householdId, reserved, Guid.Empty, kind, title, body, entityId, pushTitle, pushBody);
             await transaction.CommitAsync(ct);
         }
 

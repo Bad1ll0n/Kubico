@@ -281,8 +281,9 @@ public sealed class AppleCalendarProvider(HttpClient http, IOptions<CalendarSync
             (rule, cancelled, unsupported) = IcsRecurrence.FromLines(lines, firstDate, zone);
         }
 
+        var isPrivate = e.Property("CLASS")?.Value.Trim().ToUpperInvariant() is "PRIVATE" or "CONFIDENTIAL";
         return new ExternalEventData(title, description, location, startsAt, endsAt, startDate, endDate, rule,
-            cancelled, unsupported);
+            cancelled, unsupported, isPrivate);
     }
 
     private static DateTimeOffset? Modified(IcsComponent e) =>
@@ -327,6 +328,11 @@ public sealed class AppleCalendarProvider(HttpClient http, IOptions<CalendarSync
         else if (IcsRecurrence.ToLines(data, zone, tzid) is { } recurrence)
         {
             e.Lines.AddRange(recurrence);
+        }
+
+        if (data.IsPrivate)
+        {
+            e.Lines.Add("CLASS:PRIVATE");
         }
 
         e.Lines.Add($"SUMMARY:{IcsWriter.Text(data.Title)}");
@@ -492,11 +498,10 @@ public sealed class AppleCalendarProvider(HttpClient http, IOptions<CalendarSync
 
             if (!response.IsSuccessStatusCode)
             {
-                var text = await response.Content.ReadAsStringAsync(ct);
+                // O corpo e o endereço não vão para os registos: podem repetir o título ou dizer de quem é a conta.
                 var status = response.StatusCode;
                 response.Dispose();
-                throw new CalendarProviderException(
-                    $"O iCloud respondeu {(int)status} a {method} {url}: {(text.Length > 300 ? text[..300] : text)}", status);
+                throw new CalendarProviderException($"O iCloud respondeu {(int)status} a {method}.", status);
             }
 
             return response;

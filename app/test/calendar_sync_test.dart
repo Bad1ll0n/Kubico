@@ -45,7 +45,7 @@ class _FakeApi {
 
   late final client = MockClient((request) async {
     final path = request.url.path;
-    requests.add('${request.method} $path');
+    requests.add('${request.method} $path${request.url.hasQuery ? '?${request.url.query}' : ''}');
     if (path == '/api/households/h1/calendar-sync') {
       return _json({
         'canConnect': canConnect,
@@ -71,6 +71,12 @@ class _FakeApi {
       return _json(
         _connection('Google', lastError: '«Reunião mensal» repete-se de uma forma que o Kubico ainda não suporta.'),
       );
+    }
+    if (request.method == 'PUT') {
+      final id = path.split('/').last;
+      final connection = connections.firstWhere((c) => c['id'] == id);
+      connection['importVisibility'] = (jsonDecode(request.body) as Map<String, dynamic>)['importVisibility'];
+      return _json(connection);
     }
     if (request.method == 'DELETE') {
       connections.removeWhere((c) => path.endsWith(c['id'] as String));
@@ -114,7 +120,7 @@ void main() {
     final api = _FakeApi(connections: [_connection('Google')]);
     final (_, opened) = await _pump(tester, api);
 
-    expect(find.text('Toda a casa vê o que puseres nesse calendário'), findsOneWidget);
+    expect(find.text('Escolhes quem vê o que criares lá'), findsOneWidget);
     expect(find.text('mae@gmail.com'), findsOneWidget);
     expect(find.textContaining('Sincronizado hoje às'), findsOneWidget);
     expect(find.text('Ligar a conta Google'), findsNothing);
@@ -122,9 +128,36 @@ void main() {
     await tester.tap(find.text('Ligar a conta Microsoft'));
     await tester.pumpAndSettle();
 
-    expect(api.requests, contains('POST /api/households/h1/calendar-sync/microsoft/authorize'));
+    expect(api.requests, contains('POST /api/households/h1/calendar-sync/microsoft/authorize?importVisibility=Busy'));
     expect(opened.single.host, 'accounts.google.com');
     expect(find.text('Autoriza o Kubico na página que abriu e depois volta aqui.'), findsOneWidget);
+  });
+
+  testWidgets('escolhe-se quem vê o que se cria na conta ligada, antes e depois de ligar', (tester) async {
+    final api = _FakeApi(connections: [_connection('Google')], available: ['Google', 'Microsoft']);
+    await _pump(tester, api);
+    // Sugere-se "Ocupado" numa conta nova; a que já estava ligada continua a mostrar tudo à casa.
+    expect(find.text('Os outros veem «Ocupado»'), findsOneWidget);
+    expect(find.text('Toda a casa'), findsOneWidget);
+
+    Future<void> choose(String current, String chosen) async {
+      await tester.tap(find.text(current));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(chosen).last);
+      await tester.pumpAndSettle();
+    }
+
+    await choose('Toda a casa', 'Só eu');
+    expect(api.connections.single['importVisibility'], 'Private');
+    expect(find.text('Só eu'), findsOneWidget);
+
+    await choose('Os outros veem «Ocupado»', 'Toda a casa');
+    await tester.tap(find.text('Ligar a conta Microsoft'));
+    await tester.pumpAndSettle();
+    expect(
+      api.requests,
+      contains('POST /api/households/h1/calendar-sync/microsoft/authorize?importVisibility=Household'),
+    );
   });
 
   testWidgets('sincronizar agora mostra o que ficou de fora, e desligar pede confirmação', (tester) async {
@@ -210,7 +243,11 @@ void main() {
     await tester.tap(find.text('Ligar a conta'));
     await tester.pumpAndSettle();
 
-    expect(api.bodies.last, {'appleId': 'mae@icloud.com', 'appPassword': 'abcd-efgh-ijkl-mnop'});
+    expect(api.bodies.last, {
+      'appleId': 'mae@icloud.com',
+      'appPassword': 'abcd-efgh-ijkl-mnop',
+      'importVisibility': 'Busy',
+    });
     expect(opened, isEmpty);
     expect(find.text('Calendário ligado.'), findsOneWidget);
     expect(find.text('mae@icloud.com'), findsOneWidget);

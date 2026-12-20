@@ -29,7 +29,8 @@ public sealed class ActivityLog(KubicoDbContext db, TimeProvider clock)
     /// desfazer (só as coisas de <see cref="Undoable"/>); grava-se com o próximo <c>SaveChanges</c>.
     /// <paramref name="access"/> é o acesso à área que a alteração pediu (para a desfazer é preciso tê-lo ainda);
     /// com <paramref name="privateTo"/>, só essa pessoa e quem gere a área a veem. Com <paramref name="only"/>, o registo
-    /// leva só essas coisas (numa gravação com várias alterações, cada uma pode ter o seu).
+    /// leva só essas coisas (numa gravação com várias alterações, cada uma pode ter o seu). Com <paramref name="onlyFor"/>,
+    /// só essa pessoa a vê e desfaz, nem quem gere a área (os eventos privados).
     /// </summary>
     public ActivityEntry Capture(
         Guid householdId,
@@ -39,7 +40,8 @@ public sealed class ActivityLog(KubicoDbContext db, TimeProvider clock)
         bool undoable = true,
         ModuleAccess access = ModuleAccess.Manage,
         Guid? privateTo = null,
-        Func<object, bool>? only = null)
+        Func<object, bool>? only = null,
+        Guid? onlyFor = null)
     {
         var entry = new ActivityEntry
         {
@@ -49,7 +51,8 @@ public sealed class ActivityLog(KubicoDbContext db, TimeProvider clock)
             Summary = summary.Length <= 300 ? summary : summary[..300],
             CreatedAt = clock.GetUtcNow(),
             RequiredAccess = access,
-            PrivateToUserId = privateTo,
+            PrivateToUserId = onlyFor ?? privateTo,
+            IsOwnerOnly = onlyFor is not null,
         };
 
         db.ChangeTracker.DetectChanges();
@@ -168,6 +171,13 @@ public sealed class ActivityLog(KubicoDbContext db, TimeProvider clock)
 
             foreach (var calendarEvent in events)
             {
+                // O dia privado de quem entretanto saiu não volta (já não tinha quem o visse).
+                if (calendarEvent.OwnerUserId is { } owner && !members.Contains(owner))
+                {
+                    db.Entry(calendarEvent).State = EntityState.Detached;
+                    continue;
+                }
+
                 var referenced = calendarEvent.ParticipantUserIds
                     .Append(calendarEvent.DropOffUserId ?? Guid.Empty).Append(calendarEvent.PickUpUserId ?? Guid.Empty);
                 foreach (var gone in referenced.Where(id => id != Guid.Empty && !members.Contains(id)).Distinct().ToList())

@@ -15,7 +15,7 @@ public class MicrosoftCalendarProvider(HttpClient http, IOptions<CalendarSyncOpt
 {
     private const string Service = "Outlook";
     private const string Api = "https://graph.microsoft.com/v1.0";
-    private const string EventFields = "id,changeKey,type,subject,body,location,start,end,isAllDay,recurrence,lastModifiedDateTime,isCancelled";
+    private const string EventFields = "id,changeKey,type,subject,body,location,start,end,isAllDay,recurrence,lastModifiedDateTime,isCancelled,sensitivity";
 
     public const string Scopes = "offline_access openid email Calendars.ReadWrite";
 
@@ -238,6 +238,7 @@ public class MicrosoftCalendarProvider(HttpClient http, IOptions<CalendarSyncOpt
             ["body"] = new { contentType = "text", content = data.Description ?? "" },
             ["location"] = new { displayName = data.Location ?? "" },
             ["isAllDay"] = data.IsAllDay,
+            ["sensitivity"] = data.IsPrivate ? "private" : "normal",
 
             // No Outlook um evento de dia inteiro vai da meia-noite do primeiro dia à meia-noite a seguir ao último.
             ["start"] = new
@@ -401,6 +402,7 @@ public class MicrosoftCalendarProvider(HttpClient http, IOptions<CalendarSyncOpt
             data = data with { Recurrence = rule, UnsupportedRecurrence = unsupported };
         }
 
+        data = data with { IsPrivate = item.Str("sensitivity") is "private" or "personal" or "confidential" };
         return new ExternalEvent(id, version, updated, data);
     }
 

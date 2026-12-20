@@ -73,14 +73,14 @@ public static class ActivityEndpoints
             .Take(300)
             .Select(a => new
             {
-                a.Id, a.UserId, a.Module, a.RequiredAccess, a.PrivateToUserId, a.Summary, a.EntityKeys, a.UndoOfId,
+                a.Id, a.UserId, a.Module, a.RequiredAccess, a.PrivateToUserId, a.IsOwnerOnly, a.Summary, a.EntityKeys, a.UndoOfId,
                 a.CreatedAt, a.UndoneAt, a.UndoneByUserId, HasUndoData = a.UndoData != null,
             })
             .ToListAsync(ct))
             .Select(a => new ActivityEntry
             {
                 Id = a.Id, HouseholdId = householdId, UserId = a.UserId, Module = a.Module, RequiredAccess = a.RequiredAccess,
-                PrivateToUserId = a.PrivateToUserId, Summary = a.Summary, EntityKeys = a.EntityKeys, UndoOfId = a.UndoOfId,
+                PrivateToUserId = a.PrivateToUserId, IsOwnerOnly = a.IsOwnerOnly, Summary = a.Summary, EntityKeys = a.EntityKeys, UndoOfId = a.UndoOfId,
                 CreatedAt = a.CreatedAt, UndoneAt = a.UndoneAt, UndoneByUserId = a.UndoneByUserId,
                 UndoData = a.HasUndoData ? string.Empty : null,
             })
@@ -102,9 +102,8 @@ public static class ActivityEndpoints
                 continue;
             }
 
-            // Alterações sobre uma pessoa (a mesada): só ela e quem gere a área as veem.
-            if (entry.PrivateToUserId is { } subject && subject != me
-                && !(entry.Module is { } own && levels[own] >= ModuleAccess.Manage))
+            // Alterações sobre uma pessoa (a mesada): só ela e quem gere a área as veem; as dos eventos privados, só ela.
+            if (!entry.IsVisibleTo(me, entry.Module is { } own ? levels[own] : ModuleAccess.None))
             {
                 continue;
             }
@@ -153,7 +152,7 @@ public static class ActivityEndpoints
         }
 
         var level = entry.Module is { } module ? await access.GetAccessAsync(householdId, role!.Value, module, ct) : ModuleAccess.None;
-        if (level < ModuleAccess.View)
+        if (level < ModuleAccess.View || !entry.IsVisibleTo(me, level))
         {
             return Results.NotFound();
         }
@@ -202,12 +201,44 @@ public static class ActivityEndpoints
             return spent;
         }
 
-        var undo = log.Capture(householdId, me, entry.Module, $"desfez: {entry.Summary}", undoable: false);
+        var events = await HideUndoneAsync(db, householdId, ct);
+        var undo = log.Capture(householdId, me, entry.Module, $"desfez: {entry.Summary}", undoable: false,
+            privateTo: entry.PrivateToUserId, onlyFor: entry.IsOwnerOnly ? entry.PrivateToUserId : null);
         undo.UndoOfId = entry.Id;
         await db.SaveChangesAsync(ct);
 
         await NotifyAsync(db, notifier, householdId, keys, itemLists, ct);
+        foreach (var (calendarEvent, before) in events)
+        {
+            // Depois de gravar, o que saiu já não está a ser seguido.
+            await (db.Entry(calendarEvent).State == EntityState.Detached
+                ? notifier.CalendarEventsDeleted(householdId, [calendarEvent], ct)
+                : notifier.CalendarEventUpserted(householdId, CalendarEndpoints.ToDto(calendarEvent), ct, before));
+        }
+
         return Results.Ok(ToDto(entry, false, Texts.LanguageOf(http)));
+    }
+
+    /// <summary>
+    /// Os eventos que o desfazer (ainda por gravar) toca, com a visibilidade que tinham (null: não existiam). Se um volta
+    /// a ser só de uma pessoa, os outros deixam de o ter também no histórico e nos avisos.
+    /// </summary>
+    private static async Task<List<(CalendarEvent Event, EventVisibility? Before)>> HideUndoneAsync(
+        KubicoDbContext db, Guid householdId, CancellationToken ct)
+    {
+        db.ChangeTracker.DetectChanges();
+        var events = db.ChangeTracker.Entries<CalendarEvent>()
+            .Where(e => e.State is EntityState.Added or EntityState.Modified or EntityState.Deleted)
+            .Select(e => (Event: e.Entity, Before: e.State == EntityState.Added ? (EventVisibility?)null : e.Property(x => x.Visibility).OriginalValue))
+            .ToList();
+        foreach (var hidden in events
+            .Where(e => e.Before == EventVisibility.Household && e.Event.IsHidden)
+            .GroupBy(e => e.Event.OwnerUserId!.Value))
+        {
+            await CalendarVisibility.HideTracesAsync(db, householdId, hidden.Key, [.. hidden.Select(e => e.Event.Id)], ct);
+        }
+
+        return events;
     }
 
     /// <summary>
@@ -249,7 +280,7 @@ public static class ActivityEndpoints
         return null;
     }
 
-    /// <summary>Avisa as apps do estado novo de cada coisa que o desfazer tocou.</summary>
+    /// <summary>Avisa as apps do estado novo de cada coisa que o desfazer tocou (os eventos à parte, conforme quem os vê).</summary>
     private static async Task NotifyAsync(
         KubicoDbContext db,
         HouseholdNotifier notifier,
@@ -288,13 +319,6 @@ public static class ActivityEndpoints
             {
                 var chore = await db.Chores.AsNoTracking().SingleOrDefaultAsync(c => c.Id == id && c.ArchivedAt == null, ct);
                 await (chore is null ? notifier.ChoreDeleted(householdId, id, ct) : notifier.ChoreUpserted(householdId, ChoreEndpoints.ToDto(chore), ct));
-            }
-            else if (type == typeof(CalendarEvent))
-            {
-                var calendarEvent = await db.CalendarEvents.AsNoTracking().SingleOrDefaultAsync(e => e.Id == id, ct);
-                await (calendarEvent is null
-                    ? notifier.CalendarEventDeleted(householdId, id, ct)
-                    : notifier.CalendarEventUpserted(householdId, CalendarEndpoints.ToDto(calendarEvent), ct));
             }
             else if (type == typeof(Reward))
             {

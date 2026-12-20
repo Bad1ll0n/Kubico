@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../api/models.dart';
 import '../l10n/strings.dart';
+import 'calendar_privacy.dart';
 import 'dates_pt.dart';
 import 'theme.dart';
 
@@ -210,6 +211,7 @@ class _WeekTimeGridState extends State<WeekTimeGrid> {
                               if (o.isAllDay) (o, widget.calendar.events[o.eventId]!),
                           ],
                           colorFor: widget.colorFor,
+                          nameOf: widget.nameOf,
                           onOpen: () => widget.onOpenDay(day),
                           onTapEvent: widget.onTapEvent,
                         ),
@@ -292,9 +294,12 @@ class _DayHeader extends StatelessWidget {
     required this.holiday,
     required this.allDay,
     required this.colorFor,
+    required this.nameOf,
     required this.onOpen,
     required this.onTapEvent,
   });
+
+  final String? Function(String userId)? nameOf;
 
   final DateTime day;
   final bool today;
@@ -360,6 +365,7 @@ class _DayHeader extends StatelessWidget {
               padding: const EdgeInsets.only(bottom: 2),
               child: _Chip(
                 event: event,
+                title: eventTitle(event, nameOf),
                 color: colorFor(event),
                 onTap: onTapEvent == null ? onOpen : () => onTapEvent!(event, occurrence),
               ),
@@ -373,9 +379,10 @@ class _DayHeader extends StatelessWidget {
 
 /// Um evento de dia inteiro na faixa de cima.
 class _Chip extends StatelessWidget {
-  const _Chip({required this.event, required this.color, required this.onTap});
+  const _Chip({required this.event, required this.title, required this.color, required this.onTap});
 
   final CalendarEvent event;
+  final String title;
   final Color color;
   final VoidCallback onTap;
 
@@ -390,13 +397,17 @@ class _Chip extends StatelessWidget {
       ),
       child: InkWell(
         onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-          child: Text(
-            event.title,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: theme.textTheme.labelMedium?.copyWith(color: theme.colorScheme.onSurface),
+        child: BusyStripes(
+          enabled: event.isRedacted,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+            child: Text(
+              title,
+              semanticsLabel: [title, ?event.privacyText].join(', '),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.labelMedium?.copyWith(color: theme.colorScheme.onSurface),
+            ),
           ),
         ),
       ),
@@ -525,7 +536,7 @@ class _Block extends StatelessWidget {
     final scale = MediaQuery.textScalerOf(context).scale(1);
     return Semantics(
       button: true,
-      label: [event.title, times, ...people, ?event.location, ?conflict].join(', '),
+      label: [event.title, times, ...people, ?event.privacyText, ?event.location, ?conflict].join(', '),
       onTap: onTap,
       excludeSemantics: true,
       child: Material(
@@ -534,55 +545,62 @@ class _Block extends StatelessWidget {
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: onTap,
-          child: Container(
-            decoration: BoxDecoration(
-              border: Border(left: BorderSide(color: conflict == null ? color : warning, width: 4)),
-            ),
-            padding: const EdgeInsets.fromLTRB(4, 2, 2, 2),
-            // Num bloco curto o texto fica cortado em baixo, sem erro de transbordo.
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                final narrow = constraints.maxWidth < 64 * scale;
-                return SingleChildScrollView(
-                  physics: const NeverScrollableScrollPhysics(),
-                  primary: false,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          if (conflict != null) ...[
-                            Icon(Icons.error_rounded, size: 14, color: warning),
-                            const SizedBox(width: 2),
-                          ],
-                          Expanded(
-                            child: Text(
-                              event.title,
-                              // Num bloco estreito, uma linha com reticências (em vez de partir a palavra a meio).
-                              maxLines: narrow ? 1 : 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: theme.textTheme.labelMedium?.copyWith(
-                                fontWeight: FontWeight.w700,
-                                color: theme.colorScheme.onSurface,
+          child: BusyStripes(
+            enabled: event.isRedacted,
+            child: Container(
+              decoration: BoxDecoration(
+                border: Border(left: BorderSide(color: conflict == null ? color : warning, width: 4)),
+              ),
+              padding: const EdgeInsets.fromLTRB(4, 2, 2, 2),
+              // Num bloco curto o texto fica cortado em baixo, sem erro de transbordo.
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final narrow = constraints.maxWidth < 64 * scale;
+                  return SingleChildScrollView(
+                    physics: const NeverScrollableScrollPhysics(),
+                    primary: false,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            if (conflict != null) ...[
+                              Icon(Icons.error_rounded, size: 14, color: warning),
+                              const SizedBox(width: 2),
+                            ],
+                            if (event.privacyText != null) ...[
+                              Icon(Icons.lock_rounded, size: 12, color: theme.colorScheme.onSurfaceVariant),
+                              const SizedBox(width: 2),
+                            ],
+                            Expanded(
+                              child: Text(
+                                event.isRedacted ? [event.title, ...people].join(' · ') : event.title,
+                                // Num bloco estreito, uma linha com reticências (em vez de partir a palavra a meio).
+                                maxLines: narrow ? 1 : 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.labelMedium?.copyWith(
+                                  fontWeight: FontWeight.w700,
+                                  color: theme.colorScheme.onSurface,
+                                ),
                               ),
                             ),
-                          ),
-                        ],
-                      ),
-                      Text(
-                        // Só a hora de início (a de fim vê-se pela altura do bloco e lê-se no leitor de ecrã).
-                        formatTime(start),
-                        maxLines: 1,
-                        overflow: TextOverflow.clip,
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
-                          fontFeatures: tabularFigures,
+                          ],
                         ),
-                      ),
-                    ],
-                  ),
-                );
-              },
+                        Text(
+                          // Só a hora de início (a de fim vê-se pela altura do bloco e lê-se no leitor de ecrã).
+                          formatTime(start),
+                          maxLines: 1,
+                          overflow: TextOverflow.clip,
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                            fontFeatures: tabularFigures,
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                },
+              ),
             ),
           ),
         ),

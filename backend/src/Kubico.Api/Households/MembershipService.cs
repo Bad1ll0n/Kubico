@@ -44,7 +44,14 @@ public class MembershipService(
 
         // Antes das outras mudanças: o histórico regista só estas.
         var allEvents = await db.CalendarEvents.Where(e => e.HouseholdId == householdId).ToListAsync(ct);
+        // Os eventos que são só dele apagam-se todos, sem nada no histórico da casa (que nem sabia que existiam), e o
+        // histórico que só ele via também.
+        var hidden = allEvents.Where(e => e.OwnerUserId == userId).ToList();
+        allEvents = [.. allEvents.Where(e => e.OwnerUserId != userId)];
         var goneEvents = await RemoveOwnEventsAsync(allEvents, membership, actorId, deletingAccount, now, ct);
+        db.CalendarEvents.RemoveRange(hidden);
+        db.ActivityEntries.RemoveRange(await db.ActivityEntries
+            .Where(a => a.HouseholdId == householdId && a.IsOwnerOnly && a.PrivateToUserId == userId).ToListAsync(ct));
 
         var chores = (await db.Chores.Where(c => c.HouseholdId == householdId).ToListAsync(ct))
             .Where(c => c.RemoveMember(userId, now))
@@ -146,7 +153,7 @@ public class MembershipService(
             await notifier.CalendarEventUpserted(householdId, CalendarEndpoints.ToDto(calendarEvent), ct);
         }
 
-        await notifier.CalendarEventsDeleted(householdId, goneEvents, ct);
+        await notifier.CalendarEventsDeleted(householdId, [.. allEvents.Where(e => goneEvents.Contains(e.Id)), .. hidden], ct);
 
         foreach (var redemption in redemptions)
         {
