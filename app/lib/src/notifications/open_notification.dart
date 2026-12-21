@@ -39,7 +39,8 @@ class NotificationTarget {
       'CheckIn' ||
       'CheckInRequested' ||
       'MedicationReminder' ||
-      'SchoolReminder' => NotificationTarget(householdId: householdId),
+      'SchoolReminder' ||
+      'PetReminder' => NotificationTarget(householdId: householdId),
       _ => NotificationTarget(householdId: householdId),
     };
   }

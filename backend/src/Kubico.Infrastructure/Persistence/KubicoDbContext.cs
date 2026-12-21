@@ -68,6 +68,10 @@ public class KubicoDbContext(DbContextOptions<KubicoDbContext> options) : DbCont
     public DbSet<Kubico.Domain.Health.Medication> Medications => Set<Kubico.Domain.Health.Medication>();
     public DbSet<Kubico.Domain.Health.MedicationDose> MedicationDoses => Set<Kubico.Domain.Health.MedicationDose>();
     public DbSet<ListTemplate> ListTemplates => Set<ListTemplate>();
+    public DbSet<Kubico.Domain.Pets.Pet> Pets => Set<Kubico.Domain.Pets.Pet>();
+    public DbSet<Kubico.Domain.Pets.PetCare> PetCares => Set<Kubico.Domain.Pets.PetCare>();
+    public DbSet<Kubico.Domain.Pets.PetRecord> PetRecords => Set<Kubico.Domain.Pets.PetRecord>();
+    public DbSet<Kubico.Domain.Pets.PetMeal> PetMeals => Set<Kubico.Domain.Pets.PetMeal>();
     public DbSet<Kubico.Domain.School.SchoolCard> SchoolCards => Set<Kubico.Domain.School.SchoolCard>();
     public DbSet<Kubico.Domain.School.SchoolLesson> SchoolLessons => Set<Kubico.Domain.School.SchoolLesson>();
     public DbSet<Kubico.Domain.School.SchoolWork> SchoolWorks => Set<Kubico.Domain.School.SchoolWork>();
@@ -158,7 +162,6 @@ public class KubicoDbContext(DbContextOptions<KubicoDbContext> options) : DbCont
             e.Property(u => u.DisplayName).HasMaxLength(100);
             e.Property(u => u.PinHash).HasMaxLength(200);
             e.Property(u => u.Language).HasMaxLength(8).HasDefaultValue(User.DefaultLanguage);
-            e.Property(u => u.Version).IsConcurrencyToken();
             e.HasIndex(u => u.Email).IsUnique();
 
             // Os perfis de criança são da casa: apagar a casa apaga-os.
@@ -189,7 +192,6 @@ public class KubicoDbContext(DbContextOptions<KubicoDbContext> options) : DbCont
             e.Property(h => h.Name).HasMaxLength(100);
             e.Property(h => h.TimeZoneId).HasMaxLength(64).HasDefaultValue(Household.DefaultTimeZoneId);
             e.Property(h => h.ChildSignInCode).HasMaxLength(16);
-            e.Property(h => h.Version).IsConcurrencyToken();
             e.HasIndex(h => h.ChildSignInCode).IsUnique();
         });
 
@@ -198,7 +200,6 @@ public class KubicoDbContext(DbContextOptions<KubicoDbContext> options) : DbCont
             e.Property(m => m.Role).HasConversion<string>().HasMaxLength(20);
             e.Property(m => m.Color).HasMaxLength(7);
             e.Property(m => m.CalendarFeedToken).HasMaxLength(64);
-            e.Property(m => m.Version).IsConcurrencyToken();
             e.HasIndex(m => new { m.HouseholdId, m.UserId }).IsUnique();
             e.HasIndex(m => m.CalendarFeedToken).IsUnique();
             e.HasOne(m => m.Household).WithMany(h => h.Members).HasForeignKey(m => m.HouseholdId).OnDelete(DeleteBehavior.Cascade);
@@ -356,7 +357,6 @@ public class KubicoDbContext(DbContextOptions<KubicoDbContext> options) : DbCont
             e.Property(x => x.Method).HasConversion<string>().HasMaxLength(20);
             e.Property(x => x.Unit).HasConversion<string>().HasMaxLength(10);
             e.Property(x => x.Rule).HasConversion<string>().HasMaxLength(20);
-            e.Property(x => x.Version).IsConcurrencyToken();
             e.HasIndex(x => x.HouseholdId);
             e.HasIndex(x => x.OwnerUserId);
             e.HasOne<Household>().WithMany().HasForeignKey(x => x.HouseholdId).OnDelete(DeleteBehavior.Cascade);
@@ -453,7 +453,6 @@ public class KubicoDbContext(DbContextOptions<KubicoDbContext> options) : DbCont
             e.Property(c => c.Notes).HasMaxLength(1000);
             e.Property(c => c.Recurrence).HasConversion<string>().HasMaxLength(20);
             e.Property(c => c.TimeOfDay).HasConversion<string>().HasMaxLength(20);
-            e.Property(c => c.Version).IsConcurrencyToken();
             e.HasIndex(c => new { c.HouseholdId, c.DueDate });
             e.HasOne(c => c.Household).WithMany().HasForeignKey(c => c.HouseholdId).OnDelete(DeleteBehavior.Cascade);
         });
@@ -510,7 +509,6 @@ public class KubicoDbContext(DbContextOptions<KubicoDbContext> options) : DbCont
         {
             e.Property(r => r.RewardTitle).HasMaxLength(100);
             e.Property(r => r.Status).HasConversion<string>().HasMaxLength(20);
-            e.Property(r => r.Version).IsConcurrencyToken();
             e.HasIndex(r => new { r.HouseholdId, r.RequestedAt });
             e.HasIndex(r => new { r.HouseholdId, r.UserId });
             e.HasIndex(r => r.UserId);
@@ -600,6 +598,45 @@ public class KubicoDbContext(DbContextOptions<KubicoDbContext> options) : DbCont
         {
             e.HasKey(x => new { x.MedicationId, x.Date, x.Time });
             e.HasOne<Kubico.Domain.Health.Medication>().WithMany().HasForeignKey(x => x.MedicationId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<Kubico.Domain.Pets.Pet>(e =>
+        {
+            e.Property(x => x.Name).HasMaxLength(Kubico.Domain.Pets.Pet.MaxName);
+            e.Property(x => x.Species).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.Breed).HasMaxLength(80);
+            e.Property(x => x.Chip).HasMaxLength(40);
+            e.Property(x => x.VetName).HasMaxLength(100);
+            e.Property(x => x.VetPhone).HasMaxLength(40);
+            e.Property(x => x.Food).HasMaxLength(200);
+            e.Property(x => x.Notes).HasMaxLength(1000);
+            e.HasIndex(x => x.HouseholdId);
+            e.HasOne<Household>().WithMany().HasForeignKey(x => x.HouseholdId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<Kubico.Domain.Pets.PetCare>(e =>
+        {
+            e.Property(x => x.Kind).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.Unit).HasConversion<string>().HasMaxLength(10);
+            e.Property(x => x.Title).HasMaxLength(Kubico.Domain.Pets.PetCare.MaxTitle);
+            e.HasIndex(x => new { x.HouseholdId, x.NextDate });
+            e.HasOne<Kubico.Domain.Pets.Pet>().WithMany().HasForeignKey(x => x.PetId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<Kubico.Domain.Pets.PetRecord>(e =>
+        {
+            e.Property(x => x.Kind).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.Title).HasMaxLength(Kubico.Domain.Pets.PetCare.MaxTitle);
+            e.Property(x => x.Notes).HasMaxLength(Kubico.Domain.Pets.PetRecord.MaxNotes);
+            e.HasIndex(x => x.HouseholdId);
+            e.HasOne<Kubico.Domain.Pets.Pet>().WithMany().HasForeignKey(x => x.PetId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<Kubico.Domain.Pets.PetMeal>(e =>
+        {
+            e.HasKey(x => new { x.PetId, x.Date, x.Number });
+            e.HasIndex(x => new { x.HouseholdId, x.Date });
+            e.HasOne<Kubico.Domain.Pets.Pet>().WithMany().HasForeignKey(x => x.PetId).OnDelete(DeleteBehavior.Cascade);
         });
 
         modelBuilder.Entity<Kubico.Domain.School.SchoolCard>(e =>
@@ -758,5 +795,12 @@ public class KubicoDbContext(DbContextOptions<KubicoDbContext> options) : DbCont
             e.HasIndex(l => new { l.ConnectionId, l.ExternalId });
             e.HasOne<CalendarConnection>().WithMany().HasForeignKey(l => l.ConnectionId).OnDelete(DeleteBehavior.Cascade);
         });
+
+        // A versão só protege se o UPDATE a levar no WHERE: vale para todas as entidades com IVersioned, sem se poder
+        // esquecer nenhuma.
+        foreach (var type in modelBuilder.Model.GetEntityTypes().Where(t => typeof(IVersioned).IsAssignableFrom(t.ClrType)))
+        {
+            type.FindProperty(nameof(IVersioned.Version))!.IsConcurrencyToken = true;
+        }
     }
 }

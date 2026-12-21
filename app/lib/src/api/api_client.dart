@@ -260,10 +260,12 @@ class ApiClient {
     final medications = json['medications'];
     final savings = json['savings'];
     final school = json['school'];
+    final pets = json['pets'];
     return TodayBundle(
       checkIns: checkIns == null ? null : _readable(checkIns, CheckIn.fromJson),
       medications: medications == null ? null : _readable(medications, DoseInfo.fromJson),
       school: school == null ? null : _readable(school, Student.fromJson),
+      pets: pets == null ? null : _readable(pets, Pet.fromJson),
       savings: savings == null ? null : _readable(savings, SavingsGoal.fromJson),
       wall: wall == null ? null : WallPage.fromJson(wall as Map<String, dynamic>),
       notes: notes == null ? null : _readable(notes, HouseNote.fromJson),
@@ -862,6 +864,81 @@ class ApiClient {
     '/api/households/$householdId/savings/$goalId/movements',
     body: {'id': id, 'amountCents': amountCents, 'note': note},
   );
+
+  String _pets(String householdId) => '/api/households/$householdId/pets';
+
+  /// Os animais da casa, com os cuidados, o que já se fez e as refeições de hoje.
+  Future<List<Pet>> getPets(String householdId) async =>
+      _readable(await _send('GET', '${_pets(householdId)}/'), Pet.fromJson);
+
+  Future<void> savePet(String householdId, Pet pet, {required bool isNew}) => _send(
+    isNew ? 'POST' : 'PUT',
+    isNew ? '${_pets(householdId)}/' : '${_pets(householdId)}/${pet.id}',
+    body: {
+      'id': pet.id,
+      'name': pet.name,
+      'species': pet.species.wire,
+      'breed': pet.breed,
+      'birthDate': pet.birthDate == null ? null : apiDate(pet.birthDate!),
+      'chip': pet.chip,
+      'vetName': pet.vetName,
+      'vetPhone': pet.vetPhone,
+      'food': pet.food,
+      'notes': pet.notes,
+      'mealsPerDay': pet.mealsPerDay,
+    },
+  );
+
+  Future<void> deletePet(String householdId, String petId) => _send('DELETE', '${_pets(householdId)}/$petId');
+
+  /// Marca (ou desmarca) uma refeição de hoje.
+  Future<void> feedPet(String householdId, String petId, int number, {required bool fed}) =>
+      _send(fed ? 'PUT' : 'DELETE', '${_pets(householdId)}/$petId/meals/$number');
+
+  Future<void> savePetCare(String householdId, String petId, PetCare care, {required bool isNew}) => _send(
+    isNew ? 'POST' : 'PUT',
+    isNew ? '${_pets(householdId)}/$petId/care' : '${_pets(householdId)}/care/${care.id}',
+    body: {
+      'id': care.id,
+      'kind': care.kind.wire,
+      'title': care.title,
+      'nextDate': apiDate(care.nextDate),
+      'every': care.every,
+      'unit': care.unit.wire,
+    },
+  );
+
+  Future<void> deletePetCare(String householdId, String careId) =>
+      _send('DELETE', '${_pets(householdId)}/care/$careId');
+
+  /// Feito: leva a data que se via, para não marcar duas vezes o que outra pessoa já marcou.
+  Future<void> completePetCare(String householdId, PetCare care, PetRecord done) => _send(
+    'POST',
+    '${_pets(householdId)}/care/${care.id}/done',
+    body: {
+      'id': done.id,
+      'due': apiDate(care.nextDate),
+      'date': apiDate(done.date),
+      'weightGrams': done.weightGrams,
+      'notes': done.notes,
+    },
+  );
+
+  Future<void> addPetRecord(String householdId, String petId, PetRecord record) => _send(
+    'POST',
+    '${_pets(householdId)}/$petId/records',
+    body: {
+      'id': record.id,
+      'kind': record.kind.wire,
+      'title': record.title,
+      'date': apiDate(record.date),
+      'weightGrams': record.weightGrams,
+      'notes': record.notes,
+    },
+  );
+
+  Future<void> deletePetRecord(String householdId, String recordId) =>
+      _send('DELETE', '${_pets(householdId)}/records/$recordId');
 
   String _school(String householdId) => '/api/households/$householdId/school';
 

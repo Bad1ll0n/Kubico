@@ -256,6 +256,12 @@ public static class AccountEndpoints
                 .Select(r => new { Casa = Casa(r.HouseholdId), Receita = r.Title, CriadaEm = r.CreatedAt }),
             ModelosDeListas = (await db.ListTemplates.AsNoTracking().Where(t => t.CreatedByUserId == userId).ToListAsync(ct))
                 .Select(t => new { Casa = Casa(t.HouseholdId), Modelo = t.Name, Artigos = t.Items.Select(i => i.Name), CriadoEm = t.CreatedAt }),
+            Animais = (await db.Pets.AsNoTracking().Where(p => p.CreatedByUserId == userId).ToListAsync(ct))
+                .Select(p => new { Casa = Casa(p.HouseholdId), Nome = p.Name, Especie = p.Species.ToString(), Raca = p.Breed, Nascimento = p.BirthDate, Chip = p.Chip, Veterinario = p.VetName, Telefone = p.VetPhone, Racao = p.Food, Notas = p.Notes }),
+            CuidadosDosAnimais = (await db.PetRecords.AsNoTracking().Where(r => r.CreatedByUserId == userId).ToListAsync(ct))
+                .Select(r => new { Casa = Casa(r.HouseholdId), Cuidado = r.Title, Em = r.Date, PesoEmGramas = r.WeightGrams, Notas = r.Notes }),
+            RefeicoesDosAnimais = (await db.PetMeals.AsNoTracking().Where(m => m.UserId == userId).ToListAsync(ct))
+                .Select(m => new { Casa = Casa(m.HouseholdId), Em = m.At }),
             OsMeusLembretes = (await db.EventReminders.AsNoTracking()
                 .Where(r => r.UserId == userId)
                 .Join(db.CalendarEvents.OpenTo(userId), r => r.EventId, e => e.Id, (r, e) => new { e.HouseholdId, e.Title, r.Minutes })

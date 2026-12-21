@@ -25,6 +25,7 @@ import 'health_screen.dart' deferred as health;
 import 'help_screen.dart' deferred as help;
 import 'household_screen.dart' deferred as members;
 import 'kitchen_panel.dart' deferred as kitchen;
+import 'pets_screen.dart' deferred as pets;
 import 'school_screen.dart' deferred as school;
 import 'settings_screen.dart' deferred as settings;
 import 'money_view.dart';
@@ -380,6 +381,12 @@ class _HomeScreenState extends State<HomeScreen> {
         'Escola'.tr,
         () => pushDeferred<void>(context, school.loadLibrary, () => school.SchoolScreen(household: household)),
       ),
+      if (household.accessTo(HouseholdModule.home).canView)
+        _menuItem(
+          Icons.pets_rounded,
+          'Animais'.tr,
+          () => pushDeferred<void>(context, pets.loadLibrary, () => pets.PetsScreen(household: household)),
+        ),
       _menuItem(
         Icons.medical_information_rounded,
         'Saúde e emergência'.tr,

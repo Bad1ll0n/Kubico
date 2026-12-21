@@ -103,4 +103,19 @@ public class BudgetTests(KubicoApiFactory factory) : IClassFixture<KubicoApiFact
         (await mum.DeleteAsync($"/api/households/{household}/members/{childId}")).EnsureSuccessStatusCode();
         Assert.Single((await mum.GetFromJsonAsync<List<SavingsGoalDto>>(url, TestJson.Options))!);
     }
+
+    [Fact]
+    public async Task Withdrawals_at_the_same_time_never_take_more_than_was_saved()
+    {
+        var (mum, _, household) = await Fase1.HouseholdAsync(factory);
+        var url = $"/api/households/{household}/savings";
+        var goal = Guid.NewGuid();
+        await mum.PostAsJsonAsync(url, new SaveGoalRequest(goal, "Férias", 10000));
+        await mum.PostAsJsonAsync($"{url}/{goal}/movements", new MovementRequest(null, 1000));
+        var results = await Task.WhenAll(Enumerable.Range(0, 8).Select(_ =>
+            mum.PostAsJsonAsync($"{url}/{goal}/movements", new MovementRequest(null, -1000))));
+        Assert.Single(results, r => r.StatusCode == HttpStatusCode.OK);
+        Assert.All(results, r => Assert.True(r.StatusCode is HttpStatusCode.OK or HttpStatusCode.Conflict or HttpStatusCode.BadRequest));
+        Assert.Equal(0, Assert.Single((await mum.GetFromJsonAsync<List<SavingsGoalDto>>(url, TestJson.Options))!).SavedCents);
+    }
 }

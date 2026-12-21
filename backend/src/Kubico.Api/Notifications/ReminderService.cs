@@ -622,7 +622,12 @@ public class ReminderService(
                 .Where(d => d.HouseholdId == household.Id && d.ExpiresOn != null).ToListAsync(ct);
             var contacts = await db.HouseContacts.AsNoTracking()
                 .Where(c => c.HouseholdId == household.Id && c.Birthday != null).ToListAsync(ct);
+            var pets = await db.Pets.AsNoTracking().Where(p => p.HouseholdId == household.Id).ToDictionaryAsync(p => p.Id, p => p.Name, ct);
+            var care = pets.Count == 0
+                ? []
+                : await db.PetCares.AsNoTracking().Where(c => c.HouseholdId == household.Id && !c.IsFinished).ToListAsync(ct);
             var reminders = days.SelectMany(d => HomeRemindersOf(household, d.On, d.Late, appliances, documents, contacts)
+                    .Concat(PetRemindersOf(d.On, d.Late, pets, care))
                     .Where(r => IsOnTime(d.DueAt, now) || !(r.ChangedAt > d.DueAt))
                     .Select(r => (Reminder: r, d.DueAt)))
                 .ToList();
@@ -640,7 +645,7 @@ public class ReminderService(
                 List<Guid> recipients = r.Reminder.Owner is { } who
                     ? [.. managers.Append(who).Where(viewers.Contains).Distinct()]
                     : r.Reminder.Everyone ? viewers : managers;
-                return SendAsync(household.Id, recipients, NotificationKind.HomeReminder, r.Reminder.Entity, r.DueAt,
+                return SendAsync(household.Id, recipients, r.Reminder.Kind, r.Reminder.Entity, r.DueAt,
                     r.Reminder.Title, null, now, ct, ReasonKey(r.Reminder.Entity, r.Reminder.Reason));
             }, ct);
         }, ct);
@@ -761,7 +766,36 @@ public class ReminderService(
     /// número de dias em <c>Title</c>.
     /// </summary>
     private sealed record HomeReminder(
-        Guid Entity, string Reason, string Title, Guid? Owner = null, bool Everyone = false, DateTimeOffset? ChangedAt = null);
+        Guid Entity, string Reason, string Title, Guid? Owner = null, bool Everyone = false, DateTimeOffset? ChangedAt = null,
+        NotificationKind Kind = NotificationKind.HomeReminder);
+
+    /// <summary>
+    /// Os cuidados dos animais: as vacinas, as consultas e as desparasitações uma semana antes, tudo no próprio dia, e
+    /// uma vez mais se passada uma semana continua por fazer.
+    /// </summary>
+    private static IEnumerable<HomeReminder> PetRemindersOf(
+        DateOnly on, int late, Dictionary<Guid, string> pets, List<Kubico.Domain.Pets.PetCare> care)
+    {
+        foreach (var c in care)
+        {
+            var left = c.NextDate.DayNumber - on.DayNumber;
+            var early = c.Kind is Kubico.Domain.Pets.PetCareKind.Vaccine or Kubico.Domain.Pets.PetCareKind.Vet or Kubico.Domain.Pets.PetCareKind.Deworming;
+            if (left is not (0 or -7) && !(left == 7 && early))
+            {
+                continue;
+            }
+
+            string Title(int days) => $"{pets[c.PetId]}: «{c.Title}»" + days switch
+            {
+                > 1 => $" daqui a {days} dias",
+                1 => " é amanhã",
+                0 => " é hoje",
+                -1 => " está por fazer desde ontem",
+                _ => $" está por fazer há {-days} dias",
+            };
+            yield return new(c.Id, Title(left), Title(left - late), ChangedAt: c.UpdatedAt, Kind: NotificationKind.PetReminder);
+        }
+    }
 
     /// <summary>Os avisos do dia <paramref name="on"/>, escritos <paramref name="late"/> dias depois.</summary>
     private static IEnumerable<HomeReminder> HomeRemindersOf(

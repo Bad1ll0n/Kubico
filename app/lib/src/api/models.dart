@@ -6,12 +6,14 @@ import '../l10n/strings.dart';
 import 'budget_models.dart';
 import 'health_models.dart';
 import 'payment_models.dart';
+import 'pet_models.dart';
 import 'school_models.dart';
 
 export 'budget_models.dart';
 export 'health_models.dart';
 export 'list_template_models.dart';
 export 'payment_models.dart';
+export 'pet_models.dart';
 export 'school_models.dart';
 
 enum HouseholdRole {
@@ -1147,6 +1149,7 @@ class TodayBundle {
     this.medications,
     this.savings,
     this.school,
+    this.pets,
   });
 
   final HouseholdDetails details;
@@ -1176,6 +1179,9 @@ class TodayBundle {
 
   /// As aulas de hoje e o que falta fazer para a escola (o meu e, para os adultos, o das crianças).
   final List<Student>? school;
+
+  /// Os animais que comem a horas ou têm um cuidado para breve (null para quem não vê a área Casa).
+  final List<Pet>? pets;
 }
 
 class HouseholdDetails {

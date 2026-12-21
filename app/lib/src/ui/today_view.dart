@@ -21,6 +21,8 @@ import 'payments_view.dart' show describeDue, paymentIcon;
 import 'deferred.dart';
 import 'quick_add.dart';
 import 'health_screen.dart' deferred as health;
+import 'pet_words.dart';
+import 'pets_screen.dart' deferred as pets;
 import 'school_screen.dart' deferred as school;
 import 'wall_screen.dart' deferred as wall;
 import '../shopping/shopping_repository.dart' show newItemId;
@@ -55,6 +57,7 @@ class _TodayData {
     this.medications,
     this.savings,
     this.school,
+    this.pets,
   });
 
   final HouseholdDetails details;
@@ -84,6 +87,9 @@ class _TodayData {
 
   /// As aulas de hoje e o que falta fazer para a escola.
   final List<Student>? school;
+
+  /// Os animais que comem a horas ou têm um cuidado para breve.
+  final List<Pet>? pets;
 }
 
 class _TodayViewState extends State<TodayView> {
@@ -108,6 +114,7 @@ class _TodayViewState extends State<TodayView> {
         medications: bundle.medications,
         savings: bundle.savings,
         school: bundle.school,
+        pets: bundle.pets,
       );
     },
   );
@@ -142,6 +149,7 @@ class _TodayViewState extends State<TodayView> {
       if (data.notes case final notes? when notes.isNotEmpty) _notes(notes),
       if (data.medications case final doses? when doses.isNotEmpty) _medications(data, doses, me?.id),
       if (data.school case final students? when students.isNotEmpty) _school(data, students, me?.id, today),
+      if (data.pets case final animals? when animals.isNotEmpty) _pets(data, animals, today),
       if (data.checkIns case final checkIns?) _checkIns(data, checkIns, me?.id),
       if (data.savings case final goals? when goals.isNotEmpty) _savings(goals),
       if (data.wall case final wall?) _wall(data, wall),
@@ -639,6 +647,86 @@ class _TodayViewState extends State<TodayView> {
         ],
       ],
     );
+  }
+
+  /// Os animais: se já comeram hoje (com um toque) e os cuidados desta semana ou em atraso.
+  Widget _pets(_TodayData data, List<Pet> animals, DateTime today) {
+    final colors = context.kubico.area(KubicoArea.today);
+    void open() => pushDeferred<void>(context, pets.loadLibrary, () => pets.PetsScreen(household: _household));
+    String fed(Pet p) {
+      if (p.meals.isEmpty) return 'Ainda não comeu hoje.'.tr;
+      final last = p.meals.reduce((a, b) => b.at.isAfter(a.at) ? b : a);
+      final who = data.details.member(last.userId)?.displayName;
+      return [
+        p.mealsPerDay == 1 ? 'Já comeu'.tr : 'Comeu ${p.meals.length} de ${p.mealsPerDay} vezes'.tr,
+        who == null ? 'às ${formatTime(last.at)}'.tr : '$who, às ${formatTime(last.at)}'.tr,
+      ].join(' · ');
+    }
+
+    return _Block(
+      key: const ValueKey('pets'),
+      header: SectionHeader(
+        'Animais'.tr,
+        icon: Icons.pets_rounded,
+        color: colors.color,
+        action: TextButton(onPressed: open, child: Text('Ver'.tr)),
+      ),
+      children: [
+        for (final p in animals) ...[
+          if (p.mealsPerDay > 0)
+            _Line(
+              leading: Icon(p.species.icon),
+              title: p.name,
+              subtitle: fed(p),
+              trailing: switch (p.nextMeal) {
+                null => Icon(Icons.check_circle_rounded, color: context.kubico.success),
+                final meal when _household.accessTo(HouseholdModule.home).canParticipate => IconButton.filledTonal(
+                  tooltip: 'Marcar que ${p.name} já comeu'.tr,
+                  icon: const Icon(Icons.restaurant_rounded),
+                  onPressed: () => _feed(p, meal),
+                ),
+                _ => null,
+              },
+            ),
+          for (final c in p.care)
+            _Line(
+              leading: Icon(c.kind.icon),
+              title: '${p.name}: ${c.title}',
+              subtitle: c.nextDate.isBefore(today) ? null : capitalize(describePetDue(c.nextDate, today)),
+              warning: c.nextDate.isBefore(today) ? capitalize(describePetDue(c.nextDate, today)) : null,
+              onTap: open,
+            ),
+        ],
+      ],
+    );
+  }
+
+  Future<void> _feed(Pet pet, int meal) async {
+    final api = context.read<ApiClient>();
+    final messenger = ScaffoldMessenger.of(context);
+    Future<void> mark({required bool fed}) async {
+      try {
+        await api.feedPet(_household.id, pet.id, meal, fed: fed);
+        if (mounted) await _loader.load();
+      } catch (e) {
+        if (mounted) showError(context, e);
+        rethrow;
+      }
+    }
+
+    try {
+      await mark(fed: true);
+    } catch (_) {
+      return;
+    }
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text('${pet.name} já comeu.'.tr),
+          action: SnackBarAction(label: 'Desfazer'.tr, onPressed: () => mark(fed: false).ignore()),
+        ),
+      );
   }
 
   Future<void> _markSchoolWork(SchoolWork work, bool done) async {

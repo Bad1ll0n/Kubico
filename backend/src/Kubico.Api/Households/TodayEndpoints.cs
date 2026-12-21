@@ -27,7 +27,8 @@ public sealed record TodayDto(
     object? CheckIns = null,
     object? Medications = null,
     object? Savings = null,
-    object? School = null);
+    object? School = null,
+    object? Pets = null);
 
 public static class TodayEndpoints
 {
@@ -104,9 +105,12 @@ public static class TodayEndpoints
             ? null
             : await School.SchoolEndpoints.TodayForAsync(db, householdId, me, myRole, today, ct);
 
+        // Os animais, para quem vê a área Casa.
+        var pets = homeError is not null ? null : await Pets.PetEndpoints.TodayForAsync(db, householdId, today, ct);
+
         return Results.Ok(new TodayDto(
             details, Value(absences) ?? Array.Empty<object>(), Value(chores), Value(calendar), Value(lists), Value(rewards), notes, payments,
-            Value(wall), Value(checkIns), medications, savings, school));
+            Value(wall), Value(checkIns), medications, savings, school, pets));
     }
 
     /// <summary>O conteúdo de uma resposta 200; null para as outras (sem acesso à área).</summary>

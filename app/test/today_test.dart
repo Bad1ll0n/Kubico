@@ -142,6 +142,21 @@ class _Server {
             'takenByUserId': null,
           },
         ],
+        'pets': [
+          {
+            'id': 'rex',
+            'name': 'Rex',
+            'species': 'Dog',
+            'mealsPerDay': 2,
+            'care': [
+              {'id': 'pc1', 'kind': 'Vaccine', 'title': 'Raiva', 'nextDate': '2026-11-08', 'every': 1, 'unit': 'Year'},
+            ],
+            'records': <Object>[],
+            'meals': [
+              {'number': 1, 'userId': 'rita', 'at': '2026-11-10T08:10:00Z'},
+            ],
+          },
+        ],
         'school': [
           {
             'userId': 'rita',
@@ -314,6 +329,7 @@ class _Server {
         'activityId': 7,
       }),
       '/api/households/h1/activity/7/undo' => http.Response('', 204),
+      '/api/households/h1/pets/rex/meals/2' => http.Response('', 204),
       _ => http.Response('', 404),
     };
   }
@@ -499,6 +515,21 @@ void main() {
       await tester.tap(find.descendant(of: find.byKey(const ValueKey('medications')), matching: find.byType(Checkbox)));
       await tester.pumpAndSettle();
       expect(server.requests, contains('PUT /api/households/h1/health/medications/m1/doses/2026-11-10/20:00'));
+    });
+  });
+
+  testWidgets('os animais: quem deu de comer, a vacina em atraso e dar a próxima refeição', (tester) async {
+    await withClock(Clock.fixed(morning), () async {
+      final server = _Server(me: 'mae', role: 'Admin');
+      await _pump(tester, server);
+      expect(find.textContaining('Comeu 1 de 2 vezes · Rita, às '), findsOneWidget);
+      expect(find.text('Rex: Raiva'), findsOneWidget);
+      expect(find.text('Por fazer há 2 dias'), findsOneWidget);
+      await tester.ensureVisible(find.byTooltip('Marcar que Rex já comeu'));
+      await tester.tap(find.byTooltip('Marcar que Rex já comeu'));
+      await tester.pumpAndSettle();
+      expect(server.requests, contains('PUT /api/households/h1/pets/rex/meals/2'));
+      expect(find.text('Rex já comeu.'), findsOneWidget);
     });
   });
 

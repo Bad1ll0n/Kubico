@@ -67,6 +67,9 @@ public enum NotificationKind
 
     /// <summary>A escola: um teste daqui a dias ou amanhã, ou o que é para amanhã.</summary>
     SchoolReminder = 21,
+
+    /// <summary>Um cuidado de um animal: daqui a uma semana, hoje, ou por fazer.</summary>
+    PetReminder = 22,
 }
 
 /// <summary>
