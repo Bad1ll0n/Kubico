@@ -79,6 +79,10 @@ flutter:
   # the material Icons class.
   uses-material-design: true
 
+  assets:
+    # Os textos em inglês (a app só os lê em inglês; ver lib/src/l10n/strings.dart).
+    - assets/l10n/en.json
+
   # Nunito (títulos e números) e Atkinson Hyperlegible Next (texto), variáveis, licença OFL (ver assets/fonts/OFL-*).
   # Vão com a app: sem pedidos ao Google Fonts (CSP da web, modo sem rede).
   fonts:

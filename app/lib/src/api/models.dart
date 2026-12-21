@@ -7,6 +7,7 @@ import 'budget_models.dart';
 import 'health_models.dart';
 import 'payment_models.dart';
 import 'pet_models.dart';
+import 'poll_models.dart';
 import 'school_models.dart';
 
 export 'budget_models.dart';
@@ -14,6 +15,7 @@ export 'health_models.dart';
 export 'list_template_models.dart';
 export 'payment_models.dart';
 export 'pet_models.dart';
+export 'poll_models.dart';
 export 'school_models.dart';
 
 enum HouseholdRole {
@@ -1150,6 +1152,7 @@ class TodayBundle {
     this.savings,
     this.school,
     this.pets,
+    this.polls,
   });
 
   final HouseholdDetails details;
@@ -1182,6 +1185,9 @@ class TodayBundle {
 
   /// Os animais que comem a horas ou têm um cuidado para breve (null para quem não vê a área Casa).
   final List<Pet>? pets;
+
+  /// As votações abertas e o resultado das que fecharam no último dia.
+  final List<Poll>? polls;
 }
 
 class HouseholdDetails {

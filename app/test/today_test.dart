@@ -142,6 +142,16 @@ class _Server {
             'takenByUserId': null,
           },
         ],
+        'polls': [
+          {
+            'id': 'v1',
+            'createdByUserId': 'rita',
+            'question': 'O que jantamos?',
+            'options': ['Piza', 'Sopa'],
+            'isOpen': true,
+            'votes': <Object>[],
+          },
+        ],
         'pets': [
           {
             'id': 'rex',
@@ -329,6 +339,7 @@ class _Server {
         'activityId': 7,
       }),
       '/api/households/h1/activity/7/undo' => http.Response('', 204),
+      '/api/households/h1/polls/v1/vote' => http.Response('', 204),
       '/api/households/h1/pets/rex/meals/2' => http.Response('', 204),
       _ => http.Response('', 404),
     };
@@ -338,7 +349,7 @@ class _Server {
 Future<List<HouseholdModule>> _pump(WidgetTester tester, _Server server, {double textScale = 1}) async {
   tester.platformDispatcher.textScaleFactorTestValue = textScale;
   addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-  tester.view.physicalSize = Size(textScale > 1 ? 360 : 500, textScale > 1 ? 4800 : 2400);
+  tester.view.physicalSize = Size(textScale > 1 ? 360 : 500, textScale > 1 ? 6000 : 3000);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   final api = ApiClient(baseUrl: 'http://api', httpClient: server.client)..accessToken = 't';
@@ -518,6 +529,18 @@ void main() {
     });
   });
 
+  testWidgets('vota-se no Hoje com um toque', (tester) async {
+    await withClock(Clock.fixed(morning), () async {
+      final server = _Server(me: 'mae', role: 'Admin');
+      await _pump(tester, server);
+      expect(find.text('O que jantamos?'), findsOneWidget);
+      await tester.ensureVisible(find.text('Sopa'));
+      await tester.tap(find.text('Sopa'));
+      await tester.pumpAndSettle();
+      expect(server.requests, contains('PUT /api/households/h1/polls/v1/vote {"choices":[1]}'));
+    });
+  });
+
   testWidgets('os animais: quem deu de comer, a vacina em atraso e dar a próxima refeição', (tester) async {
     await withClock(Clock.fixed(morning), () async {
       final server = _Server(me: 'mae', role: 'Admin');
@@ -566,6 +589,7 @@ void main() {
     expect(quickAddsFor(const HouseholdSummary(id: 'h1', name: 'Casa', role: HouseholdRole.child)), [
       QuickAdd.event,
       QuickAdd.item,
+      QuickAdd.poll,
     ]);
     expect(
       quickAddsFor(const HouseholdSummary(id: 'h1', name: 'Casa', role: HouseholdRole.guest)),

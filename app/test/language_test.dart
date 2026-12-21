@@ -8,7 +8,6 @@ import 'package:http/testing.dart';
 import 'package:kubico/src/api/api_client.dart';
 import 'package:kubico/src/api/models.dart';
 import 'package:kubico/src/l10n/strings.dart';
-import 'package:kubico/src/l10n/strings_en.dart';
 import 'package:kubico/src/realtime/household_realtime.dart';
 import 'package:kubico/src/session/session_controller.dart';
 import 'package:kubico/src/session/token_store.dart';
@@ -48,6 +47,8 @@ Map<String, String> _markedTexts() {
   }
   return found;
 }
+
+Map<String, String> get englishTexts => AppLanguage.englishTexts;
 
 void main() {
   tearDown(() => AppLanguage.current.value = AppLanguage.portuguese);
@@ -94,6 +95,18 @@ void main() {
     expect('Olá, $name!'.tr, 'Olá, Rita!');
     expect(formatLongDate(DateTime(2026, 10, 20)), 'Terça-feira, 20 de outubro');
     expect(formatEuros(620), '6,20 €');
+  });
+
+  test('os textos em inglês vão com a app (ficam fora do código, só se leem em inglês)', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    final all = {...englishTexts};
+    AppLanguage.useEnglishTexts(const {});
+    addTearDown(() => AppLanguage.useEnglishTexts(all));
+    await AppLanguage.restore(MemoryKeyValueStore());
+    expect(englishTexts, isEmpty, reason: 'em português não se leem');
+    await AppLanguage.set('en');
+    expect(englishTexts.length, all.length);
+    expect('Guardar'.tr, 'Save');
   });
 
   test('o ditado percebe as duas línguas', () {

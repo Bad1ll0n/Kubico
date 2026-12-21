@@ -84,6 +84,11 @@ public class MembershipService(
         db.WallReactions.RemoveRange(await db.WallReactions
             .Where(r => r.UserId == userId && db.WallPosts.Any(p => p.Id == r.PostId && p.HouseholdId == householdId))
             .ToListAsync(ct));
+        // As votações que abriu e os votos que deu também: o resultado é o de quem está na casa.
+        db.Polls.RemoveRange(await db.Polls.Where(p => p.HouseholdId == householdId && p.CreatedByUserId == userId).ToListAsync(ct));
+        db.PollVotes.RemoveRange(await db.PollVotes
+            .Where(v => v.UserId == userId && db.Polls.Any(p => p.Id == v.PollId && p.HouseholdId == householdId))
+            .ToListAsync(ct));
         db.MemberAbsences.RemoveRange(
             await db.MemberAbsences.Where(a => a.HouseholdId == householdId && a.UserId == userId).ToListAsync(ct));
         db.Allowances.RemoveRange(

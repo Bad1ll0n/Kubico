@@ -105,6 +105,11 @@ class SavingsChanged extends HouseholdEvent {
   const SavingsChanged();
 }
 
+/// Mudou uma votação (criada, votada, fechada ou apagada); sem dados: volta a pedir-se.
+class PollsChanged extends HouseholdEvent {
+  const PollsChanged();
+}
+
 /// Mudou um animal da casa (dados, cuidados ou refeições); sem dados: volta a pedir-se.
 class PetsChanged extends HouseholdEvent {
   const PetsChanged();
@@ -282,6 +287,7 @@ class HouseholdRealtime {
     connection.on('HomeChanged', (args) => _emit(args, (_) => const HomeChanged()));
     connection.on('WallChanged', (args) => _emit(args, (_) => const WallChanged()));
     connection.on('CheckInsChanged', (args) => _emit(args, (_) => const CheckInsChanged()));
+    connection.on('PollsChanged', (args) => _emit(args, (_) => const PollsChanged()));
     connection.on('PetsChanged', (args) => _emit(args, (_) => const PetsChanged()));
     connection.on('SchoolChanged', (args) => _emit(args, (_) => const SchoolChanged()));
     connection.on('HealthChanged', (args) => _emit(args, (_) => const HealthChanged()));

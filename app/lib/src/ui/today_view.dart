@@ -23,6 +23,8 @@ import 'quick_add.dart';
 import 'health_screen.dart' deferred as health;
 import 'pet_words.dart';
 import 'pets_screen.dart' deferred as pets;
+import 'poll_card.dart';
+import 'polls_screen.dart' deferred as polls;
 import 'school_screen.dart' deferred as school;
 import 'wall_screen.dart' deferred as wall;
 import '../shopping/shopping_repository.dart' show newItemId;
@@ -58,6 +60,7 @@ class _TodayData {
     this.savings,
     this.school,
     this.pets,
+    this.polls,
   });
 
   final HouseholdDetails details;
@@ -90,6 +93,9 @@ class _TodayData {
 
   /// Os animais que comem a horas ou têm um cuidado para breve.
   final List<Pet>? pets;
+
+  /// As votações abertas e as que fecharam no último dia.
+  final List<Poll>? polls;
 }
 
 class _TodayViewState extends State<TodayView> {
@@ -115,6 +121,7 @@ class _TodayViewState extends State<TodayView> {
         savings: bundle.savings,
         school: bundle.school,
         pets: bundle.pets,
+        polls: bundle.polls,
       );
     },
   );
@@ -147,6 +154,7 @@ class _TodayViewState extends State<TodayView> {
       _Greeting(name: data.details.member(me?.id)?.displayName ?? me?.displayName ?? '', today: today),
       _WhoIsHome(details: data.details, absences: data.absences, today: today),
       if (data.notes case final notes? when notes.isNotEmpty) _notes(notes),
+      if (data.polls case final votes? when votes.isNotEmpty) _polls(data, votes, me?.id),
       if (data.medications case final doses? when doses.isNotEmpty) _medications(data, doses, me?.id),
       if (data.school case final students? when students.isNotEmpty) _school(data, students, me?.id, today),
       if (data.pets case final animals? when animals.isNotEmpty) _pets(data, animals, today),
@@ -648,6 +656,36 @@ class _TodayViewState extends State<TodayView> {
       ],
     );
   }
+
+  /// As votações: vota-se ali mesmo.
+  Widget _polls(_TodayData data, List<Poll> votes, String? me) => _Block(
+    key: const ValueKey('polls'),
+    header: SectionHeader(
+      'Votações'.tr,
+      icon: Icons.how_to_vote_rounded,
+      color: context.kubico.area(KubicoArea.today).color,
+      action: TextButton(
+        onPressed: () => pushDeferred<void>(context, polls.loadLibrary, () => polls.PollsScreen(household: _household)),
+        child: Text('Ver'.tr),
+      ),
+    ),
+    children: [
+      for (final p in votes)
+        Padding(
+          key: ValueKey(p.id),
+          padding: const EdgeInsets.only(right: KubicoSpace.s8, bottom: KubicoSpace.s12),
+          child: PollView(
+            poll: p,
+            householdId: _household.id,
+            details: data.details,
+            me: me,
+            onChanged: () async {
+              if (mounted) await _loader.load();
+            },
+          ),
+        ),
+    ],
+  );
 
   /// Os animais: se já comeram hoje (com um toque) e os cuidados desta semana ou em atraso.
   Widget _pets(_TodayData data, List<Pet> animals, DateTime today) {

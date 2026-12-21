@@ -28,6 +28,7 @@ namespace Kubico.Api.Notifications;
 public class ReminderService(
     KubicoDbContext db,
     NotificationService notifications,
+    Realtime.HouseholdNotifier notifier,
     HouseholdAccess access,
     TimeProvider clock,
     ILogger<ReminderService> logger)
@@ -69,7 +70,7 @@ public class ReminderService(
         [
             EventRemindersAsync, ChoreRemindersAsync, MorningSummariesAsync, WeeklySummariesAsync, AllowanceRemindersAsync,
             HomeRemindersAsync, PaymentRemindersAsync, MedicationRemindersAsync,
-            SchoolRemindersAsync,
+            SchoolRemindersAsync, ClosePollsAsync,
         ];
         return EachAsync(kinds, kind => kind(now, ct), ct);
     }
@@ -104,6 +105,17 @@ public class ReminderService(
     /// </summary>
     private bool IsDue(DateTimeOffset dueAt, DateTimeOffset now, DateTimeOffset until, DateTimeOffset? changedAt = null) =>
         IsOnTime(dueAt, now) || (_catchUp && dueAt <= now && now < until && !(changedAt > dueAt));
+
+    /// <summary>As votações com o prazo passado fecham-se, e a casa toda recebe o resultado (também depois de uma paragem).</summary>
+    private async Task<int> ClosePollsAsync(DateTimeOffset now, CancellationToken ct)
+    {
+        var due = await db.Polls.AsNoTracking().Where(p => p.ClosedAt == null && p.ClosesAt <= now).Select(p => p.Id).ToListAsync(ct);
+        return await EachAsync(due, async id =>
+        {
+            var poll = await db.Polls.Include(p => p.Votes).SingleOrDefaultAsync(p => p.Id == id && p.ClosedAt == null, ct);
+            return poll is null ? 0 : await Polls.PollEndpoints.CloseAsync(db, notifications, notifier, poll, Guid.Empty, now, ct);
+        }, ct);
+    }
 
     private async Task<int> EventRemindersAsync(DateTimeOffset now, CancellationToken ct)
     {

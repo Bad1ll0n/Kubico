@@ -247,6 +247,12 @@ public static class AccountEndpoints
                 .Join(db.WallPosts, r => r.PostId, p => p.Id, (r, p) => new { p.HouseholdId, r.Emoji, r.CreatedAt })
                 .ToListAsync(ct))
                 .Select(r => new { Casa = Casa(r.HouseholdId), Reacao = r.Emoji, Em = r.CreatedAt }),
+            Votacoes = (await db.Polls.AsNoTracking().Where(p => p.CreatedByUserId == userId).ToListAsync(ct))
+                .Select(p => new { Casa = Casa(p.HouseholdId), Pergunta = p.Question, Respostas = p.Options, CriadaEm = p.CreatedAt }),
+            Votos = (await db.PollVotes.AsNoTracking().Where(v => v.UserId == userId)
+                .Join(db.Polls, v => v.PollId, p => p.Id, (v, p) => new { p.HouseholdId, p.Question, p.Options, v.Choices, v.VotedAt })
+                .ToListAsync(ct))
+                .Select(v => new { Casa = Casa(v.HouseholdId), Pergunta = v.Question, Votei = v.Choices.Select(c => v.Options[c]), Em = v.VotedAt }),
             Recados = (await db.HouseNotes.AsNoTracking().Where(n => n.CreatedByUserId == userId).ToListAsync(ct))
                 .Select(n => new { Casa = Casa(n.HouseholdId), Recado = n.Text, CriadoEm = n.CreatedAt }),
             ReceitasCriadas = (await db.Recipes.AsNoTracking()

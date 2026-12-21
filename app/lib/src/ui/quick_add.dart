@@ -13,10 +13,11 @@ import 'chore_editor.dart';
 import 'deferred.dart';
 import 'expenses_view.dart';
 import 'payments_view.dart';
+import 'polls_screen.dart' deferred as polls;
 import 'theme.dart';
 
 /// O que se pode juntar a partir do Hoje, pelas permissões de cada um.
-enum QuickAdd { event, chore, item, expense, payment, assistant }
+enum QuickAdd { event, chore, item, expense, payment, poll, assistant }
 
 List<QuickAdd> quickAddsFor(HouseholdSummary household) => [
   if (household.accessTo(HouseholdModule.calendar).canParticipate) QuickAdd.event,
@@ -26,6 +27,8 @@ List<QuickAdd> quickAddsFor(HouseholdSummary household) => [
   // Os pagamentos nunca são das crianças, mesmo que a casa lhes abra as Despesas.
   if (household.role != HouseholdRole.child && household.accessTo(HouseholdModule.expenses).canParticipate)
     QuickAdd.payment,
+  // As votações são de toda a gente da casa.
+  QuickAdd.poll,
   // Nada sobre as crianças vai para o modelo, e elas não o usam.
   if (household.role != HouseholdRole.child) QuickAdd.assistant,
 ];
@@ -57,6 +60,7 @@ Future<void> showQuickAdd(
                       QuickAdd.item => (Icons.shopping_cart_rounded, KubicoArea.shopping, 'Artigo para comprar'.tr),
                       QuickAdd.expense => (Icons.receipt_long_rounded, KubicoArea.money, 'Despesa'.tr),
                       QuickAdd.payment => (Icons.event_repeat_rounded, KubicoArea.money, 'Pagamento que se repete'.tr),
+                      QuickAdd.poll => (Icons.how_to_vote_rounded, KubicoArea.today, 'Votação'.tr),
                       QuickAdd.assistant => (Icons.auto_awesome_rounded, KubicoArea.today, 'Escrever ou fotografar'.tr),
                     };
                     return ListTile(
@@ -127,6 +131,14 @@ Future<void> showQuickAdd(
         if (await openPaymentEditor(context, household: household, details: details)) {
           done('Pagamento guardado.'.tr);
         }
+      case QuickAdd.poll:
+        final asked = await pushDeferred<bool>(
+          context,
+          polls.loadLibrary,
+          () => polls.NewPollScreen(household: household),
+          fullscreenDialog: true,
+        );
+        if (asked == true) done('A família já pode votar.'.tr);
       case QuickAdd.assistant:
         await pushDeferred<void>(context, assistant.loadLibrary, () => assistant.AssistantScreen(household: household));
         onDone();

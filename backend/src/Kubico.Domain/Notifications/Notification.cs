@@ -70,6 +70,12 @@ public enum NotificationKind
 
     /// <summary>Um cuidado de um animal: daqui a uma semana, hoje, ou por fazer.</summary>
     PetReminder = 22,
+
+    /// <summary>Alguém da casa abriu uma votação.</summary>
+    PollOpened = 23,
+
+    /// <summary>Uma votação fechou, com o resultado.</summary>
+    PollClosed = 24,
 }
 
 /// <summary>

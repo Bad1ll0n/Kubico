@@ -261,10 +261,12 @@ class ApiClient {
     final savings = json['savings'];
     final school = json['school'];
     final pets = json['pets'];
+    final polls = json['polls'];
     return TodayBundle(
       checkIns: checkIns == null ? null : _readable(checkIns, CheckIn.fromJson),
       medications: medications == null ? null : _readable(medications, DoseInfo.fromJson),
       school: school == null ? null : _readable(school, Student.fromJson),
+      polls: polls == null ? null : _readable(polls, Poll.fromJson),
       pets: pets == null ? null : _readable(pets, Pet.fromJson),
       savings: savings == null ? null : _readable(savings, SavingsGoal.fromJson),
       wall: wall == null ? null : WallPage.fromJson(wall as Map<String, dynamic>),
@@ -864,6 +866,44 @@ class ApiClient {
     '/api/households/$householdId/savings/$goalId/movements',
     body: {'id': id, 'amountCents': amountCents, 'note': note},
   );
+
+  String _polls(String householdId) => '/api/households/$householdId/polls';
+
+  /// As votações da casa: as abertas e as últimas fechadas.
+  Future<List<Poll>> getPolls(String householdId) async =>
+      _readable(await _send('GET', '${_polls(householdId)}/'), Poll.fromJson);
+
+  Future<void> createPoll(
+    String householdId, {
+    required String id,
+    required String question,
+    required List<String> options,
+    required bool multipleChoice,
+    DateTime? closesAt,
+  }) => _send(
+    'POST',
+    '${_polls(householdId)}/',
+    body: {
+      'id': id,
+      'question': question,
+      'options': options,
+      'multipleChoice': multipleChoice,
+      'closesAt': closesAt?.toUtc().toIso8601String(),
+    },
+  );
+
+  /// Vota (as posições das respostas); vazio tira o voto.
+  Future<void> votePoll(String householdId, String pollId, Set<int> choices) => _send(
+    'PUT',
+    '${_polls(householdId)}/$pollId/vote',
+    body: {
+      'choices': [...choices],
+    },
+  );
+
+  Future<void> closePoll(String householdId, String pollId) => _send('POST', '${_polls(householdId)}/$pollId/close');
+
+  Future<void> deletePoll(String householdId, String pollId) => _send('DELETE', '${_polls(householdId)}/$pollId');
 
   String _pets(String householdId) => '/api/households/$householdId/pets';
 

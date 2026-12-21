@@ -72,6 +72,8 @@ public class KubicoDbContext(DbContextOptions<KubicoDbContext> options) : DbCont
     public DbSet<Kubico.Domain.Pets.PetCare> PetCares => Set<Kubico.Domain.Pets.PetCare>();
     public DbSet<Kubico.Domain.Pets.PetRecord> PetRecords => Set<Kubico.Domain.Pets.PetRecord>();
     public DbSet<Kubico.Domain.Pets.PetMeal> PetMeals => Set<Kubico.Domain.Pets.PetMeal>();
+    public DbSet<Kubico.Domain.Polls.Poll> Polls => Set<Kubico.Domain.Polls.Poll>();
+    public DbSet<Kubico.Domain.Polls.PollVote> PollVotes => Set<Kubico.Domain.Polls.PollVote>();
     public DbSet<Kubico.Domain.School.SchoolCard> SchoolCards => Set<Kubico.Domain.School.SchoolCard>();
     public DbSet<Kubico.Domain.School.SchoolLesson> SchoolLessons => Set<Kubico.Domain.School.SchoolLesson>();
     public DbSet<Kubico.Domain.School.SchoolWork> SchoolWorks => Set<Kubico.Domain.School.SchoolWork>();
@@ -707,6 +709,25 @@ public class KubicoDbContext(DbContextOptions<KubicoDbContext> options) : DbCont
         {
             e.HasKey(x => new { x.PostId, x.UserId });
             e.Property(x => x.Emoji).HasMaxLength(16);
+            e.HasIndex(x => x.UserId);
+            e.HasOne<User>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<Kubico.Domain.Polls.Poll>(e =>
+        {
+            e.Property(x => x.Question).HasMaxLength(Kubico.Domain.Polls.Poll.MaxQuestion);
+            e.HasIndex(x => new { x.HouseholdId, x.CreatedAt });
+            // O fecho automático procura só as que têm prazo e ainda não fecharam.
+            e.HasIndex(x => new { x.ClosedAt, x.ClosesAt });
+            e.HasIndex(x => x.CreatedByUserId);
+            e.HasOne<Household>().WithMany().HasForeignKey(x => x.HouseholdId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<User>().WithMany().HasForeignKey(x => x.CreatedByUserId).OnDelete(DeleteBehavior.Cascade);
+            e.HasMany(x => x.Votes).WithOne().HasForeignKey(v => v.PollId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<Kubico.Domain.Polls.PollVote>(e =>
+        {
+            e.HasKey(x => new { x.PollId, x.UserId });
             e.HasIndex(x => x.UserId);
             e.HasOne<User>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
         });
