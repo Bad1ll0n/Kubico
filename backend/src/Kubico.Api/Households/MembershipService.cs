@@ -69,6 +69,8 @@ public class MembershipService(
             await db.Notifications.Where(n => n.HouseholdId == householdId && n.UserId == userId).ToListAsync(ct));
         db.EventReminders.RemoveRange(
             await db.EventReminders.Where(r => r.HouseholdId == householdId && r.UserId == userId).ToListAsync(ct));
+        // O mealheiro de quem sai vai com ele (os movimentos em cascata).
+        db.SavingsGoals.RemoveRange(await db.SavingsGoals.Where(g => g.HouseholdId == householdId && g.OwnerUserId == userId).ToListAsync(ct));
         // A saúde de quem sai não fica na casa (as tomas vão em cascata com os medicamentos).
         db.HealthProfiles.RemoveRange(await db.HealthProfiles.Where(h => h.HouseholdId == householdId && h.UserId == userId).ToListAsync(ct));
         db.Medications.RemoveRange(await db.Medications.Where(m => m.HouseholdId == householdId && m.UserId == userId).ToListAsync(ct));

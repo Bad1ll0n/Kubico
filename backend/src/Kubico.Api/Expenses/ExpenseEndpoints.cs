@@ -126,6 +126,7 @@ public static class ExpenseEndpoints
         ActivityLog activity,
         HouseholdAccess access,
         HouseholdNotifier notifier,
+        Notifications.NotificationService notifications,
         TimeProvider clock,
         CancellationToken ct)
     {
@@ -139,6 +140,12 @@ public static class ExpenseEndpoints
         if (await CreateOnce.FindAsync(db.Expenses, request.Id, householdId, ToDto, ct) is { } repeated)
         {
             return repeated;
+        }
+
+        if (!string.IsNullOrWhiteSpace(request.Category)
+            && !Enum.TryParse<Kubico.Domain.Budget.SpendingCategory>(request.Category.Trim(), out _))
+        {
+            return Results.ValidationProblem(new Dictionary<string, string[]> { ["category"] = ["Escolhe uma das categorias."] });
         }
 
         if (await SharesAsync(db, householdId, request, new HashSet<Guid>(), ct) is not { } shares)
@@ -162,6 +169,7 @@ public static class ExpenseEndpoints
         }
 
         await notifier.ExpensesChanged(householdId, ct);
+        await Budget.BudgetEndpoints.CheckAlertsAsync(db, access, notifications, householdId, userId, expense.Category, expense.Date, now, ct);
         return Results.Created($"/api/households/{householdId}/expenses/{expense.Id}", ToDto(expense));
     }
 
@@ -174,6 +182,7 @@ public static class ExpenseEndpoints
         ActivityLog activity,
         HouseholdAccess access,
         HouseholdNotifier notifier,
+        Notifications.NotificationService notifications,
         TimeProvider clock,
         CancellationToken ct)
     {
@@ -200,6 +209,12 @@ public static class ExpenseEndpoints
             return linked;
         }
 
+        if (!string.IsNullOrWhiteSpace(request.Category)
+            && !Enum.TryParse<Kubico.Domain.Budget.SpendingCategory>(request.Category.Trim(), out _))
+        {
+            return Results.ValidationProblem(new Dictionary<string, string[]> { ["category"] = ["Escolhe uma das categorias."] });
+        }
+
         // Quem já estava na despesa pode continuar nela, mesmo que tenha saído da casa.
         var already = expense.Shares.Select(s => s.UserId).Append(expense.PaidByUserId).ToHashSet();
         if (await SharesAsync(db, householdId, request, already, ct) is not { } shares)
@@ -212,6 +227,7 @@ public static class ExpenseEndpoints
             access: ModuleAccess.Participate);
         await db.SaveChangesAsync(ct);
         await notifier.ExpensesChanged(householdId, ct);
+        await Budget.BudgetEndpoints.CheckAlertsAsync(db, access, notifications, householdId, userId, expense.Category, expense.Date, clock.GetUtcNow(), ct);
         return Results.Ok(ToDto(expense));
     }
 

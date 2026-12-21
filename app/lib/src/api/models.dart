@@ -3,9 +3,11 @@ library;
 
 import 'emojis.dart';
 import '../l10n/strings.dart';
+import 'budget_models.dart';
 import 'health_models.dart';
 import 'payment_models.dart';
 
+export 'budget_models.dart';
 export 'health_models.dart';
 export 'payment_models.dart';
 
@@ -680,6 +682,7 @@ class Expense {
     required this.date,
     required this.shares,
     required this.createdByUserId,
+    this.category = SpendingCategory.other,
   });
 
   final String id;
@@ -689,8 +692,10 @@ class Expense {
   final DateTime date;
   final List<({String userId, int amountCents})> shares;
   final String createdByUserId;
+  final SpendingCategory category;
 
   factory Expense.fromJson(Map<String, dynamic> json) => Expense(
+    category: SpendingCategory.of(json['category'] as String?),
     id: json['id'] as String,
     description: json['description'] as String,
     amountCents: json['amountCents'] as int,
@@ -712,6 +717,7 @@ class ExpenseDraft {
     required this.paidByUserId,
     required this.date,
     required this.splitWith,
+    this.category,
   });
 
   final String description;
@@ -719,8 +725,10 @@ class ExpenseDraft {
   final String paidByUserId;
   final DateTime date;
   final List<String> splitWith;
+  final SpendingCategory? category;
 
   Map<String, dynamic> toJson() => {
+    'category': category?.wire,
     'description': description,
     'amountCents': amountCents,
     'paidByUserId': paidByUserId,
@@ -1134,6 +1142,7 @@ class TodayBundle {
     this.wall,
     this.checkIns,
     this.medications,
+    this.savings,
   });
 
   final HouseholdDetails details;
@@ -1157,6 +1166,9 @@ class TodayBundle {
 
   /// As tomas de hoje que são comigo (as minhas e, para os adultos, as das crianças).
   final List<DoseInfo>? medications;
+
+  /// Os meus mealheiros.
+  final List<SavingsGoal>? savings;
 }
 
 class HouseholdDetails {

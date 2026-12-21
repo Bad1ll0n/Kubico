@@ -52,6 +52,7 @@ class _TodayData {
     this.wall,
     this.checkIns,
     this.medications,
+    this.savings,
   });
 
   final HouseholdDetails details;
@@ -75,6 +76,9 @@ class _TodayData {
 
   /// As tomas de hoje que são comigo.
   final List<DoseInfo>? medications;
+
+  /// Os meus mealheiros.
+  final List<SavingsGoal>? savings;
 }
 
 class _TodayViewState extends State<TodayView> {
@@ -97,6 +101,7 @@ class _TodayViewState extends State<TodayView> {
         wall: bundle.wall,
         checkIns: bundle.checkIns,
         medications: bundle.medications,
+        savings: bundle.savings,
       );
     },
   );
@@ -131,6 +136,7 @@ class _TodayViewState extends State<TodayView> {
       if (data.notes case final notes? when notes.isNotEmpty) _notes(notes),
       if (data.medications case final doses? when doses.isNotEmpty) _medications(data, doses, me?.id),
       if (data.checkIns case final checkIns?) _checkIns(data, checkIns, me?.id),
+      if (data.savings case final goals? when goals.isNotEmpty) _savings(goals),
       if (data.wall case final wall?) _wall(data, wall),
       if (data.rewards != null) ?_myPoints(data, me?.id),
       if (data.calendar != null) _agenda(data, me?.id, today),
@@ -574,6 +580,51 @@ class _TodayViewState extends State<TodayView> {
               value: d.taken,
               semanticLabel: 'Já tomou ${d.label} das ${d.time}'.tr,
               onChanged: (taken) => _markDose(d, taken ?? false),
+            ),
+          ),
+      ],
+    );
+  }
+
+  /// O meu mealheiro: quanto já pus de parte e quanto falta.
+  Widget _savings(List<SavingsGoal> goals) {
+    final colors = context.kubico.area(KubicoArea.today);
+    final theme = Theme.of(context);
+    return _Block(
+      key: const ValueKey('savings'),
+      header: SectionHeader(
+        goals.length == 1 ? 'O meu mealheiro'.tr : 'Os meus mealheiros'.tr,
+        icon: Icons.savings_rounded,
+        color: colors.color,
+      ),
+      children: [
+        for (final g in goals)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: KubicoSpace.s8, horizontal: KubicoSpace.s4),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(g.name, style: theme.textTheme.titleMedium),
+                Text(
+                  g.reached
+                      ? 'Já tens ${formatEuros(g.savedCents)}: objetivo cumprido!'.tr
+                      : '${formatEuros(g.savedCents)} / ${formatEuros(g.targetCents)} · faltam ${formatEuros(g.targetCents - g.savedCents)}'
+                            .tr,
+                  style: theme.textTheme.bodyMedium,
+                ),
+                const SizedBox(height: KubicoSpace.s4),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(4),
+                  child: LinearProgressIndicator(
+                    value: g.progress,
+                    minHeight: 8,
+                    color: context.kubico.success,
+                    backgroundColor: theme.colorScheme.surfaceContainerHighest,
+                    semanticsLabel: g.name,
+                    semanticsValue: '${(g.progress * 100).round()} %',
+                  ),
+                ),
+              ],
             ),
           ),
       ],

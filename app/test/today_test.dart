@@ -142,6 +142,18 @@ class _Server {
             'takenByUserId': null,
           },
         ],
+        'savings': [
+          if (me == 'rita')
+            {
+              'id': 'g1',
+              'name': 'Bicicleta',
+              'targetCents': 12000,
+              'savedCents': 3000,
+              'ownerUserId': 'rita',
+              'deadline': null,
+              'recent': [],
+            },
+        ],
         'checkIns': [
           {'id': 'k1', 'userId': 'rita', 'place': 'School', 'label': null, 'createdAt': '2026-11-10T08:42:00Z'},
         ],
@@ -380,6 +392,8 @@ void main() {
       expect(find.text('Tirar o lixo'), findsOneWidget, reason: 'é de qualquer pessoa');
       expect(find.text('Regar as plantas'), findsNothing, reason: 'é da Mãe');
       expect(find.text('Faltam 20 para «Gelado»'), findsOneWidget);
+      expect(find.text('O meu mealheiro'), findsOneWidget);
+      expect(find.text('30,00 € / 120,00 € · faltam 90,00 €'), findsOneWidget);
       expect(find.text('À espera de ti'), findsNothing);
     });
   });

@@ -61,6 +61,9 @@ public enum NotificationKind
 
     /// <summary>Está na hora de um medicamento (de quem o toma, ou de uma criança da casa).</summary>
     MedicationReminder = 19,
+
+    /// <summary>Uma categoria do orçamento chegou aos 80 % ou passou o limite do mês.</summary>
+    BudgetAlert = 20,
 }
 
 /// <summary>

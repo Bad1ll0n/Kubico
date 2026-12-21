@@ -25,7 +25,8 @@ public sealed record TodayDto(
     object? Payments = null,
     object? Wall = null,
     object? CheckIns = null,
-    object? Medications = null);
+    object? Medications = null,
+    object? Savings = null);
 
 public static class TodayEndpoints
 {
@@ -90,13 +91,17 @@ public static class TodayEndpoints
         // As tomas de hoje que são comigo (as minhas e, para os adultos, as das crianças); nunca no painel de cozinha.
         var me = principal.GetUserId();
         var myRole = await db.Memberships.AsNoTracking().Where(m => m.HouseholdId == householdId && m.UserId == me).Select(m => m.Role).SingleAsync(ct);
+        // Os meus mealheiros (as crianças veem aqui o que já pouparam).
+        var savings = audience == CalendarEndpoints.HouseholdAudience
+            ? null
+            : await Budget.BudgetEndpoints.GoalsAsync(db, householdId, me, ct);
         var medications = audience == CalendarEndpoints.HouseholdAudience
             ? null
             : await Health.HealthEndpoints.TodayForAsync(db, householdId, me, myRole, today, ct);
 
         return Results.Ok(new TodayDto(
             details, Value(absences) ?? Array.Empty<object>(), Value(chores), Value(calendar), Value(lists), Value(rewards), notes, payments,
-            Value(wall), Value(checkIns), medications));
+            Value(wall), Value(checkIns), medications, savings));
     }
 
     /// <summary>O conteúdo de uma resposta 200; null para as outras (sem acesso à área).</summary>

@@ -258,9 +258,11 @@ class ApiClient {
     final wall = json['wall'];
     final checkIns = json['checkIns'];
     final medications = json['medications'];
+    final savings = json['savings'];
     return TodayBundle(
       checkIns: checkIns == null ? null : _readable(checkIns, CheckIn.fromJson),
       medications: medications == null ? null : _readable(medications, DoseInfo.fromJson),
+      savings: savings == null ? null : _readable(savings, SavingsGoal.fromJson),
       wall: wall == null ? null : WallPage.fromJson(wall as Map<String, dynamic>),
       notes: notes == null ? null : _readable(notes, HouseNote.fromJson),
       payments: payments == null ? null : _readable(payments, DuePayment.fromJson),
@@ -772,6 +774,67 @@ class ApiClient {
       activityId: json['activityId'] as int?,
     );
   }
+
+  /// O orçamento de um mês (por omissão, o corrente).
+  Future<BudgetMonth> getBudget(String householdId, {DateTime? month}) async {
+    final query = month == null ? '' : '?month=${month.year}-${month.month.toString().padLeft(2, '0')}';
+    return BudgetMonth.fromJson(
+      await _send('GET', '/api/households/$householdId/budget$query') as Map<String, dynamic>,
+    );
+  }
+
+  /// Os limites por mês (null ou 0 tira o limite).
+  Future<void> saveBudgetLimits(String householdId, Map<SpendingCategory, int?> limits) => _send(
+    'PUT',
+    '/api/households/$householdId/budget/limits',
+    body: {
+      'limits': [
+        for (final e in limits.entries) {'category': e.key.wire, 'monthlyCents': e.value},
+      ],
+    },
+  );
+
+  Future<List<SavingsGoal>> getSavings(String householdId) async => [
+    for (final g in await _send('GET', '/api/households/$householdId/savings') as List)
+      SavingsGoal.fromJson(g as Map<String, dynamic>),
+  ];
+
+  /// Cria (com [id]) ou muda um objetivo de poupança.
+  Future<void> saveSavingsGoal(
+    String householdId, {
+    required String id,
+    required bool isNew,
+    required String name,
+    required int targetCents,
+    String? ownerUserId,
+    DateTime? deadline,
+  }) => _send(
+    isNew ? 'POST' : 'PUT',
+    '/api/households/$householdId/savings${isNew ? '' : '/$id'}',
+    body: {
+      'id': id,
+      'name': name,
+      'targetCents': targetCents,
+      'ownerUserId': ownerUserId,
+      'deadline': deadline == null ? null : apiDate(deadline),
+    },
+  );
+
+  Future<void> deleteSavingsGoal(String householdId, String id) =>
+      _send('DELETE', '/api/households/$householdId/savings/$id');
+
+  /// Pôr (positivo) ou tirar (negativo) dinheiro de um objetivo.
+  Future<void> addSavingsMovement(
+    String householdId,
+    String goalId, {
+    required String id,
+    required int amountCents,
+    String? note,
+  }) => _send(
+    'POST',
+    '/api/households/$householdId/savings/$goalId/movements',
+    body: {'id': id, 'amountCents': amountCents, 'note': note},
+  );
 
   String _health(String householdId) => '/api/households/$householdId/health';
 

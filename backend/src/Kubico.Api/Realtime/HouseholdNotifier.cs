@@ -60,6 +60,7 @@ public static class HouseholdEvents
     public const string WallChanged = "WallChanged";
     public const string CheckInsChanged = "CheckInsChanged";
     public const string HealthChanged = "HealthChanged";
+    public const string SavingsChanged = "SavingsChanged";
 
     /// <summary>
     /// Mudaram os pontos ganhos (uma tarefa feita, não aceite, desfeita ou apagada): os saldos, a mesada e as
@@ -270,6 +271,10 @@ public class HouseholdNotifier(IHubContext<HouseholdHub> hub, HouseholdGroups gr
     public Task PaymentsChanged(Guid householdId, Guid? ownerUserId, CancellationToken ct) =>
         (ownerUserId is { } owner ? User(owner) : Area(householdId, HouseholdModule.Expenses))
             .SendAsync(HouseholdEvents.PaymentsChanged, householdId, AfterCommit());
+
+    /// <summary>Mudou um objetivo de poupança ou um mealheiro (sem dados: a casa toda, porque as crianças veem o seu).</summary>
+    public Task SavingsChanged(Guid householdId, CancellationToken ct) =>
+        Group(householdId).SendAsync(HouseholdEvents.SavingsChanged, householdId, AfterCommit());
 
     /// <summary>Mudou uma ficha de saúde, um medicamento ou uma toma (sem dados: quem pode ver volta a pedir).</summary>
     public Task HealthChanged(Guid householdId, CancellationToken ct) =>

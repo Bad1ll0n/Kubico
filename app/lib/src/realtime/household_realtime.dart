@@ -100,6 +100,11 @@ class RewardsChanged extends HouseholdEvent {
   const RewardsChanged();
 }
 
+/// Mudou um objetivo de poupança ou um mealheiro.
+class SavingsChanged extends HouseholdEvent {
+  const SavingsChanged();
+}
+
 /// Mudou a saúde de alguém (ficha, medicamentos ou tomas); sem dados: volta a pedir-se.
 class HealthChanged extends HouseholdEvent {
   const HealthChanged();
@@ -268,6 +273,7 @@ class HouseholdRealtime {
     connection.on('WallChanged', (args) => _emit(args, (_) => const WallChanged()));
     connection.on('CheckInsChanged', (args) => _emit(args, (_) => const CheckInsChanged()));
     connection.on('HealthChanged', (args) => _emit(args, (_) => const HealthChanged()));
+    connection.on('SavingsChanged', (args) => _emit(args, (_) => const SavingsChanged()));
 
     for (final name in ['RecipeUpserted', 'RecipeDeleted', 'MealPlanChanged']) {
       connection.on(name, (args) => _emit(args, (_) => const MealsChanged()));

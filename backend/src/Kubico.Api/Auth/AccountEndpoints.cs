@@ -221,6 +221,10 @@ public static class AccountEndpoints
                     Casa = Casa(r.HouseholdId), Entidade = r.EntityName ?? r.EntityId, Estado = r.ToState, Tarefa = r.ChoreTitle,
                     Pontos = r.Points, CriadaPorMim = r.CreatedByUserId == userId, CriadaEm = r.CreatedAt,
                 }),
+            Mealheiros = (await db.SavingsGoals.AsNoTracking().Where(g => g.OwnerUserId == userId).ToListAsync(ct))
+                .Select(g => new { Casa = Casa(g.HouseholdId), g.Name, Objetivo = g.TargetCents, Prazo = g.Deadline }),
+            MovimentosDePoupanca = (await db.SavingsMovements.AsNoTracking().Where(m => m.UserId == userId).ToListAsync(ct))
+                .Select(m => new { Casa = Casa(m.HouseholdId), Valor = m.AmountCents, Nota = m.Note, Data = m.Date }),
             Saude = (await db.HealthProfiles.AsNoTracking().Where(h => h.UserId == userId).ToListAsync(ct))
                 .Select(h => new { Casa = Casa(h.HouseholdId), Ficha = Health.HealthEndpoints.Read(protection, h.ProtectedData), PartilhadaComOsAdultos = h.SharedWithAdults }),
             Medicamentos = (await db.Medications.AsNoTracking().Where(m => m.UserId == userId).ToListAsync(ct))

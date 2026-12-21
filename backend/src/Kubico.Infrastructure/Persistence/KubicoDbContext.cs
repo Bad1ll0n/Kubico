@@ -60,6 +60,10 @@ public class KubicoDbContext(DbContextOptions<KubicoDbContext> options) : DbCont
     public DbSet<SentReminder> SentReminders => Set<SentReminder>();
     public DbSet<UserPhoto> UserPhotos => Set<UserPhoto>();
     public DbSet<CheckIn> CheckIns => Set<CheckIn>();
+    public DbSet<Kubico.Domain.Budget.BudgetLimit> BudgetLimits => Set<Kubico.Domain.Budget.BudgetLimit>();
+    public DbSet<Kubico.Domain.Budget.BudgetAlert> BudgetAlerts => Set<Kubico.Domain.Budget.BudgetAlert>();
+    public DbSet<Kubico.Domain.Budget.SavingsGoal> SavingsGoals => Set<Kubico.Domain.Budget.SavingsGoal>();
+    public DbSet<Kubico.Domain.Budget.SavingsMovement> SavingsMovements => Set<Kubico.Domain.Budget.SavingsMovement>();
     public DbSet<Kubico.Domain.Health.HealthProfile> HealthProfiles => Set<Kubico.Domain.Health.HealthProfile>();
     public DbSet<Kubico.Domain.Health.Medication> Medications => Set<Kubico.Domain.Health.Medication>();
     public DbSet<Kubico.Domain.Health.MedicationDose> MedicationDoses => Set<Kubico.Domain.Health.MedicationDose>();
@@ -530,6 +534,35 @@ public class KubicoDbContext(DbContextOptions<KubicoDbContext> options) : DbCont
         {
             e.HasKey(b => new { b.Scope, b.Day });
             e.Property(b => b.Scope).HasMaxLength(50);
+        });
+
+        modelBuilder.Entity<Kubico.Domain.Budget.BudgetLimit>(e =>
+        {
+            e.HasKey(x => new { x.HouseholdId, x.Category });
+            e.Property(x => x.Category).HasConversion<string>().HasMaxLength(20);
+            e.HasOne<Household>().WithMany().HasForeignKey(x => x.HouseholdId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<Kubico.Domain.Budget.BudgetAlert>(e =>
+        {
+            e.HasKey(x => new { x.HouseholdId, x.Category, x.Month, x.Percent });
+            e.Property(x => x.Category).HasConversion<string>().HasMaxLength(20);
+            e.HasOne<Household>().WithMany().HasForeignKey(x => x.HouseholdId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<Kubico.Domain.Budget.SavingsGoal>(e =>
+        {
+            e.Property(x => x.Name).HasMaxLength(Kubico.Domain.Budget.SavingsGoal.MaxName);
+            e.HasIndex(x => x.HouseholdId);
+            e.HasOne<Household>().WithMany().HasForeignKey(x => x.HouseholdId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<User>().WithMany().HasForeignKey(x => x.OwnerUserId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<Kubico.Domain.Budget.SavingsMovement>(e =>
+        {
+            e.Property(x => x.Note).HasMaxLength(Kubico.Domain.Budget.SavingsMovement.MaxNote);
+            e.HasIndex(x => x.GoalId);
+            e.HasOne<Kubico.Domain.Budget.SavingsGoal>().WithMany().HasForeignKey(x => x.GoalId).OnDelete(DeleteBehavior.Cascade);
         });
 
         modelBuilder.Entity<Kubico.Domain.Health.HealthProfile>(e =>

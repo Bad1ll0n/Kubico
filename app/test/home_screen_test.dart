@@ -93,45 +93,46 @@ void main() {
     for (final d in tester.widgetList<NavigationDestination>(find.byType(NavigationDestination))) d.label,
   ];
 
-  testWidgets('um adulto: cinco destinos, com as Recompensas nas Tarefas os Pagamentos e as Despesas no Dinheiro', (
-    tester,
-  ) async {
-    final realtime = await _pumpHome(tester, child: false);
-    expect(destinations(tester), ['Hoje', 'Calendário', 'Tarefas', 'Compras', 'Dinheiro']);
+  testWidgets(
+    'um adulto: cinco destinos, com as Recompensas nas Tarefas e os Pagamentos, as Despesas e o Orçamento no Dinheiro',
+    (tester) async {
+      final realtime = await _pumpHome(tester, child: false);
+      expect(destinations(tester), ['Hoje', 'Calendário', 'Tarefas', 'Compras', 'Dinheiro']);
 
-    await tester.tap(find.text('Tarefas'));
-    await tester.pumpAndSettle();
-    expect(tester.widgetList<Tab>(find.byType(Tab)).map((t) => t.text), ['Tarefas', 'Recompensas']);
-    await tester.tap(find.text('Recompensas'));
-    await tester.pumpAndSettle();
-    expect(find.byType(RewardsView), findsOneWidget);
+      await tester.tap(find.text('Tarefas'));
+      await tester.pumpAndSettle();
+      expect(tester.widgetList<Tab>(find.byType(Tab)).map((t) => t.text), ['Tarefas', 'Recompensas']);
+      await tester.tap(find.text('Recompensas'));
+      await tester.pumpAndSettle();
+      expect(find.byType(RewardsView), findsOneWidget);
 
-    await tester.tap(find.text('Compras'));
-    await tester.pumpAndSettle();
-    expect(tester.widgetList<Tab>(find.byType(Tab)).map((t) => t.text), ['Listas', 'Refeições']);
-    await tester.tap(find.text('Dinheiro'));
-    await tester.pumpAndSettle();
-    expect(tester.widgetList<Tab>(find.byType(Tab)).map((t) => t.text), ['Pagamentos', 'Despesas']);
-    expect(find.byType(PaymentsView), findsOneWidget);
-    await tester.tap(find.text('Despesas'));
-    await tester.pumpAndSettle();
-    expect(find.byType(ExpensesView), findsOneWidget);
-    // O aviso de um pagamento volta ao separador dos Pagamentos, mesmo com as Despesas abertas.
-    OpenNotification.open(NotificationTarget.of('PaymentReminder', 'h1'));
-    await tester.pumpAndSettle();
-    expect(find.byType(PaymentsView), findsOneWidget);
+      await tester.tap(find.text('Compras'));
+      await tester.pumpAndSettle();
+      expect(tester.widgetList<Tab>(find.byType(Tab)).map((t) => t.text), ['Listas', 'Refeições']);
+      await tester.tap(find.text('Dinheiro'));
+      await tester.pumpAndSettle();
+      expect(tester.widgetList<Tab>(find.byType(Tab)).map((t) => t.text), ['Pagamentos', 'Despesas', 'Orçamento']);
+      expect(find.byType(PaymentsView), findsOneWidget);
+      await tester.tap(find.text('Despesas'));
+      await tester.pumpAndSettle();
+      expect(find.byType(ExpensesView), findsOneWidget);
+      // O aviso de um pagamento volta ao separador dos Pagamentos, mesmo com as Despesas abertas.
+      OpenNotification.open(NotificationTarget.of('PaymentReminder', 'h1'));
+      await tester.pumpAndSettle();
+      expect(find.byType(PaymentsView), findsOneWidget);
 
-    // Um aviso de um pedido de recompensa abre logo o separador certo.
-    OpenNotification.open(NotificationTarget.of('RewardRequested', 'h1'));
-    await tester.pumpAndSettle();
-    expect(find.byType(RewardsView), findsOneWidget);
-    OpenNotification.open(NotificationTarget.of('ChoreReminder', 'h1'));
-    await tester.pumpAndSettle();
-    expect(find.byType(RewardsView), findsNothing);
-    expect(find.byType(ChoresView), findsOneWidget);
-    expect(tester.takeException(), isNull);
-    await _close(tester, realtime);
-  });
+      // Um aviso de um pedido de recompensa abre logo o separador certo.
+      OpenNotification.open(NotificationTarget.of('RewardRequested', 'h1'));
+      await tester.pumpAndSettle();
+      expect(find.byType(RewardsView), findsOneWidget);
+      OpenNotification.open(NotificationTarget.of('ChoreReminder', 'h1'));
+      await tester.pumpAndSettle();
+      expect(find.byType(RewardsView), findsNothing);
+      expect(find.byType(ChoresView), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await _close(tester, realtime);
+    },
+  );
 
   testWidgets('uma criança tem as Recompensas na barra e não tem o Dinheiro', (tester) async {
     final realtime = await _pumpHome(tester, child: true);

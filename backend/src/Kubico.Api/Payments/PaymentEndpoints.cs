@@ -573,6 +573,7 @@ public static class PaymentEndpoints
             {
                 HouseholdId = payment.HouseholdId, Description = payment.Name, AmountCents = amount, PaidByUserId = paidBy, Date = paidOn,
                 Shares = ExpenseMath.SplitEqually(amount, payment.SplitWith), CreatedByUserId = actor, CreatedAt = now, UpdatedAt = now,
+                Category = Kubico.Domain.Budget.SpendingCategories.From(payment.Category).ToString(),
             };
             db.Expenses.Add(expense);
             occurrence.ExpenseId = expense.Id;

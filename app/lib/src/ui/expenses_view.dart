@@ -323,6 +323,7 @@ class _ExpenseEditorState extends State<_ExpenseEditor> {
   late final Set<String> _split = {
     ...widget.draft?.splitWith ?? widget.expense?.shares.map((s) => s.userId) ?? widget.members.map((m) => m.userId),
   };
+  late SpendingCategory _category = widget.draft?.category ?? widget.expense?.category ?? SpendingCategory.other;
   late String? _error = widget.error;
 
   @override
@@ -349,6 +350,7 @@ class _ExpenseEditorState extends State<_ExpenseEditor> {
           for (final m in widget.members)
             if (_split.contains(m.userId)) m.userId,
         ],
+        category: _category,
       ),
     );
   }
@@ -377,6 +379,22 @@ class _ExpenseEditorState extends State<_ExpenseEditor> {
               controller: _amount,
               keyboardType: const TextInputType.numberWithOptions(decimal: true),
               decoration: InputDecoration(labelText: 'Valor (€)'.tr, errorText: _error),
+            ),
+            const SizedBox(height: 12),
+            DropdownButtonFormField<SpendingCategory>(
+              initialValue: _category,
+              decoration: InputDecoration(labelText: 'Categoria'.tr),
+              items: [
+                for (final c in SpendingCategory.values)
+                  DropdownMenuItem(
+                    value: c,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [Icon(c.icon, size: 20), const SizedBox(width: 8), Text(c.label)],
+                    ),
+                  ),
+              ],
+              onChanged: (v) => setState(() => _category = v ?? SpendingCategory.other),
             ),
             const SizedBox(height: 12),
             DropdownButtonFormField<String>(
