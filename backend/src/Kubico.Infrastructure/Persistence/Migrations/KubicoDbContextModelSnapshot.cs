@@ -2856,8 +2856,14 @@ namespace Kubico.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("HouseholdId")
                         .HasColumnType("uuid");
 
+                    b.Property<bool>("IsMemory")
+                        .HasColumnType("boolean");
+
                     b.Property<bool>("IsPinned")
                         .HasColumnType("boolean");
+
+                    b.Property<DateOnly?>("MemoryDate")
+                        .HasColumnType("date");
 
                     b.Property<string>("Text")
                         .HasMaxLength(1000)
@@ -2871,6 +2877,8 @@ namespace Kubico.Infrastructure.Persistence.Migrations
                     b.HasIndex("AuthorUserId");
 
                     b.HasIndex("HouseholdId", "CreatedAt");
+
+                    b.HasIndex("HouseholdId", "MemoryDate");
 
                     b.ToTable("WallPosts");
                 });

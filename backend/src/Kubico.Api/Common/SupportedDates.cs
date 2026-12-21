@@ -8,7 +8,9 @@ public static class SupportedDates
 {
     public const string OutOfRangeMessage = "As datas têm de estar entre 1900 e 2200.";
 
-    public static bool IsSupported(DateOnly date) => date.Year is >= 1900 and <= 2200;
+    public const int FirstYear = 1900;
+
+    public static bool IsSupported(DateOnly date) => date.Year is >= FirstYear and <= 2200;
 
     public static bool IsSupported(DateOnly? date) => date is not { } value || IsSupported(value);
 }

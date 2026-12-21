@@ -21,11 +21,13 @@ import 'payments_view.dart' show describeDue, paymentIcon;
 import 'deferred.dart';
 import 'quick_add.dart';
 import 'health_screen.dart' deferred as health;
+import 'memories_screen.dart' deferred as memories;
 import 'pet_words.dart';
 import 'pets_screen.dart' deferred as pets;
 import 'poll_card.dart';
 import 'polls_screen.dart' deferred as polls;
 import 'school_screen.dart' deferred as school;
+import 'wall_parts.dart';
 import 'wall_screen.dart' deferred as wall;
 import '../shopping/shopping_repository.dart' show newItemId;
 import 'theme.dart';
@@ -61,6 +63,7 @@ class _TodayData {
     this.school,
     this.pets,
     this.polls,
+    this.memories,
   });
 
   final HouseholdDetails details;
@@ -96,6 +99,9 @@ class _TodayData {
 
   /// As votações abertas e as que fecharam no último dia.
   final List<Poll>? polls;
+
+  /// As memórias deste dia noutros anos.
+  final List<WallPost>? memories;
 }
 
 class _TodayViewState extends State<TodayView> {
@@ -122,6 +128,7 @@ class _TodayViewState extends State<TodayView> {
         school: bundle.school,
         pets: bundle.pets,
         polls: bundle.polls,
+        memories: bundle.memories,
       );
     },
   );
@@ -160,6 +167,7 @@ class _TodayViewState extends State<TodayView> {
       if (data.pets case final animals? when animals.isNotEmpty) _pets(data, animals, today),
       if (data.checkIns case final checkIns?) _checkIns(data, checkIns, me?.id),
       if (data.savings case final goals? when goals.isNotEmpty) _savings(goals),
+      if (data.memories case final past? when past.isNotEmpty) _memories(data, past, today),
       if (data.wall case final wall?) _wall(data, wall),
       if (data.rewards != null) ?_myPoints(data, me?.id),
       if (data.calendar != null) _agenda(data, me?.id, today),
@@ -686,6 +694,58 @@ class _TodayViewState extends State<TodayView> {
         ),
     ],
   );
+
+  /// "Neste dia": as fotografias e memórias de há um mês, seis meses e dos outros anos.
+  Widget _memories(_TodayData data, List<WallPost> past, DateTime today) {
+    final theme = Theme.of(context);
+    return _Block(
+      key: const ValueKey('memories'),
+      header: SectionHeader(
+        'Neste dia'.tr,
+        icon: Icons.photo_album_rounded,
+        color: context.kubico.area(KubicoArea.today).color,
+        action: TextButton(
+          onPressed: () =>
+              pushDeferred<void>(context, memories.loadLibrary, () => memories.MemoriesScreen(household: _household)),
+          child: Text('Ver'.tr),
+        ),
+      ),
+      children: [
+        for (final m in past.take(3))
+          Padding(
+            key: ValueKey(m.id),
+            padding: const EdgeInsets.only(right: KubicoSpace.s8, bottom: KubicoSpace.s12),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(KubicoRadius.field),
+              onTap: () => pushDeferred<void>(
+                context,
+                memories.loadLibrary,
+                () => memories.MemoryScreen(household: _household, memory: m, details: data.details),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(describeMemoryAge(m.memoryDate ?? m.createdAt, today), style: theme.textTheme.titleSmall),
+                  if (m.hasPhoto)
+                    Padding(
+                      padding: const EdgeInsets.only(top: KubicoSpace.s8),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(KubicoRadius.field),
+                        child: WallPhotoImage(householdId: _household.id, postId: m.id, height: 200),
+                      ),
+                    ),
+                  if (m.text case final text?)
+                    Padding(
+                      padding: const EdgeInsets.only(top: KubicoSpace.s4),
+                      child: Text(text, maxLines: 3, overflow: TextOverflow.ellipsis),
+                    ),
+                ],
+              ),
+            ),
+          ),
+      ],
+    );
+  }
 
   /// Os animais: se já comeram hoje (com um toque) e os cuidados desta semana ou em atraso.
   Widget _pets(_TodayData data, List<Pet> animals, DateTime today) {

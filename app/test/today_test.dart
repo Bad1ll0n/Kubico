@@ -142,6 +142,17 @@ class _Server {
             'takenByUserId': null,
           },
         ],
+        'memories': [
+          {
+            'id': 'w1',
+            'authorUserId': 'rita',
+            'text': 'O primeiro dia de escola',
+            'hasPhoto': false,
+            'createdAt': '2026-11-01T10:00:00Z',
+            'memoryDate': '2023-11-10',
+            'isMemory': true,
+          },
+        ],
         'polls': [
           {
             'id': 'v1',
@@ -526,6 +537,19 @@ void main() {
       await tester.tap(find.descendant(of: find.byKey(const ValueKey('medications')), matching: find.byType(Checkbox)));
       await tester.pumpAndSettle();
       expect(server.requests, contains('PUT /api/households/h1/health/medications/m1/doses/2026-11-10/20:00'));
+    });
+  });
+
+  testWidgets('"Neste dia" traz as memórias de outros anos e abre-as', (tester) async {
+    await withClock(Clock.fixed(morning), () async {
+      await _pump(tester, _Server(me: 'mae', role: 'Admin'));
+      expect(find.text('Neste dia'), findsOneWidget);
+      expect(find.text('Há 3 anos'), findsOneWidget);
+      await tester.ensureVisible(find.text('O primeiro dia de escola'));
+      await tester.tap(find.text('O primeiro dia de escola'));
+      await tester.pumpAndSettle();
+      expect(find.text('10 de novembro de 2023'), findsOneWidget);
+      expect(find.text('Juntada por Rita'), findsOneWidget);
     });
   });
 

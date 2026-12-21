@@ -1,5 +1,3 @@
-import 'dart:typed_data';
-
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -13,7 +11,10 @@ import '../shopping/shopping_repository.dart' show newItemId;
 import 'chore_history_screen.dart' show PickedPhoto, pickChorePhoto;
 import 'dates_pt.dart';
 import 'design/components.dart';
+import 'deferred.dart';
+import 'memories_screen.dart' deferred as memories;
 import 'theme.dart';
+import 'wall_parts.dart';
 
 class _WallData {
   _WallData(this.details, this.page);
@@ -134,42 +135,27 @@ class _WallScreenState extends State<WallScreen> {
   }
 
   Future<void> _react(WallPost post, String? mine) async {
-    final chosen = await showModalBottomSheet<String>(
-      context: context,
-      showDragHandle: true,
-      builder: (context) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-          child: Wrap(
-            alignment: WrapAlignment.center,
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (final emoji in WallReaction.allowed)
-                Semantics(
-                  button: true,
-                  selected: emoji == mine,
-                  label: 'Reagir com $emoji'.tr,
-                  child: ChoiceChip(
-                    label: Text(emoji, style: const TextStyle(fontSize: 24)),
-                    selected: emoji == mine,
-                    onSelected: (_) => Navigator.pop(context, emoji),
-                  ),
-                ),
-              if (mine != null)
-                TextButton(onPressed: () => Navigator.pop(context, ''), child: Text('Tirar a reação'.tr)),
-            ],
-          ),
-        ),
-      ),
-    );
+    final chosen = await chooseReaction(context, mine);
     if (chosen == null) return;
     await _run(() => _api.reactToWallPost(_householdId, post.id, chosen.isEmpty ? null : chosen));
   }
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text('Mural da família'.tr)),
+    appBar: AppBar(
+      title: Text('Mural da família'.tr),
+      actions: [
+        IconButton(
+          tooltip: 'Memórias'.tr,
+          icon: const Icon(Icons.photo_album_rounded),
+          onPressed: () => pushDeferred<void>(
+            context,
+            memories.loadLibrary,
+            () => memories.MemoriesScreen(household: widget.household),
+          ),
+        ),
+      ],
+    ),
     body: Column(
       children: [
         Expanded(
@@ -329,11 +315,6 @@ class _PostCard extends StatelessWidget {
     final author = details.member(post.authorUserId);
     final name = author?.displayName ?? 'Antigo membro'.tr;
     final when = post.createdAt.toLocal();
-    final mine = post.reactionOf(me);
-    final counts = <String, int>{};
-    for (final r in post.reactions) {
-      counts[r.emoji] = (counts[r.emoji] ?? 0) + 1;
-    }
     final canDelete = canManage || post.authorUserId == me;
 
     return Card(
@@ -403,80 +384,10 @@ class _PostCard extends StatelessWidget {
                 ),
               ),
             const SizedBox(height: KubicoSpace.s8),
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                for (final MapEntry(key: emoji, value: count) in counts.entries)
-                  Semantics(
-                    label: count == 1 ? '1 reação $emoji'.tr : '$count reações $emoji'.tr,
-                    child: ExcludeSemantics(
-                      child: FilterChip(
-                        label: Text('$emoji $count'),
-                        selected: emoji == mine,
-                        showCheckmark: false,
-                        visualDensity: VisualDensity.compact,
-                        onSelected: (_) => onReact(),
-                      ),
-                    ),
-                  ),
-                TextButton.icon(
-                  onPressed: onReact,
-                  icon: const Icon(Icons.add_reaction_rounded, size: 20),
-                  label: Text(mine == null ? 'Reagir'.tr : 'Mudar a reação'.tr),
-                ),
-              ],
-            ),
+            ReactionsRow(post: post, me: me, onReact: onReact),
           ],
         ),
       ),
     );
   }
-}
-
-/// A fotografia de uma mensagem, lida do servidor com a sessão (as últimas vistas ficam na memória).
-class WallPhotoImage extends StatefulWidget {
-  const WallPhotoImage({super.key, required this.householdId, required this.postId});
-
-  final String householdId;
-  final String postId;
-
-  static final _cache = <String, Uint8List>{};
-
-  @override
-  State<WallPhotoImage> createState() => _WallPhotoImageState();
-}
-
-class _WallPhotoImageState extends State<WallPhotoImage> {
-  late final Future<Uint8List> _bytes = _load();
-
-  Future<Uint8List> _load() async {
-    final cache = WallPhotoImage._cache;
-    final cached = cache.remove(widget.postId);
-    final bytes = cached ?? await context.read<ApiClient>().getWallPhoto(widget.householdId, widget.postId);
-    cache[widget.postId] = bytes;
-    if (cache.length > 30) cache.remove(cache.keys.first);
-    return bytes;
-  }
-
-  @override
-  Widget build(BuildContext context) => FutureBuilder(
-    future: _bytes,
-    builder: (context, snapshot) => switch (snapshot) {
-      // No máximo a largura do ecrã: uma foto enorme não chega a ser descodificada inteira.
-      AsyncSnapshot(:final data?) => Image.memory(
-        data,
-        fit: BoxFit.cover,
-        width: double.infinity,
-        cacheWidth: (MediaQuery.sizeOf(context).width * MediaQuery.devicePixelRatioOf(context)).round(),
-        semanticLabel: 'Fotografia'.tr,
-      ),
-      AsyncSnapshot(hasError: true) => const SizedBox(
-        height: 120,
-        child: Center(child: Icon(Icons.broken_image_rounded)),
-      ),
-      _ => const SizedBox(height: 160, child: Center(child: CircularProgressIndicator(strokeWidth: 2))),
-    },
-  );
 }

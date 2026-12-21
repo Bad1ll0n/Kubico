@@ -557,6 +557,8 @@ public static partial class Texts
         ["Já há 50 modelos. Apaga um para guardar outro."] = "There are already 50 templates. Delete one to save another.",
         ["guardou o modelo «{0}»"] = "saved the template “{0}”",
         ["apagou o modelo «{0}»"] = "deleted the template “{0}”",
+        ["Escolhe o dia em que aconteceu."] = "Choose the day it happened.",
+        ["Já juntaste muitas memórias hoje. Continua amanhã."] = "You have added a lot of memories today. Carry on tomorrow.",
         ["Escreve a pergunta."] = "Write the question.",
         ["Escreve entre 2 e 10 respostas."] = "Write between 2 and 10 answers.",
         ["Cada resposta tem de ter no máximo 80 caracteres."] = "Each answer can have at most 80 characters.",

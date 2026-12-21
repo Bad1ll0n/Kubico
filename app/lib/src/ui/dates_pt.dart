@@ -63,6 +63,14 @@ String formatDayMonth(DateTime d) =>
 String formatLongDate(DateTime d) =>
     capitalize('${(AppLanguage.isEnglish ? _daysEn : _daysPt)[d.weekday - 1]}, ${formatDayMonth(d)}');
 
+/// "20 de outubro de 2026" / "20 October 2026"
+String formatFullDate(DateTime d) =>
+    AppLanguage.isEnglish ? '${formatDayMonth(d)} ${d.year}' : '${formatDayMonth(d)} de ${d.year}';
+
+/// "Outubro de 2026" / "October 2026"
+String formatMonthYear(DateTime d) =>
+    capitalize(AppLanguage.isEnglish ? '${monthName(d.month)} ${d.year}' : '${monthName(d.month)} de ${d.year}');
+
 /// "20/10/2026"
 String formatShortDate(DateTime d) => '${_twoDigits(d.day)}/${_twoDigits(d.month)}/${d.year}';
 

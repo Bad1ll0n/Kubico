@@ -691,6 +691,7 @@ public class KubicoDbContext(DbContextOptions<KubicoDbContext> options) : DbCont
         {
             e.Property(x => x.Text).HasMaxLength(Kubico.Domain.Wall.WallPost.MaxText);
             e.HasIndex(x => new { x.HouseholdId, x.CreatedAt });
+            e.HasIndex(x => new { x.HouseholdId, x.MemoryDate });
             e.HasIndex(x => x.AuthorUserId);
             e.HasOne<Household>().WithMany().HasForeignKey(x => x.HouseholdId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne<User>().WithMany().HasForeignKey(x => x.AuthorUserId).OnDelete(DeleteBehavior.Cascade);

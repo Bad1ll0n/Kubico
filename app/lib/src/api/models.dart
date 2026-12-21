@@ -1096,6 +1096,8 @@ class WallPost {
     required this.isPinned,
     required this.createdAt,
     required this.reactions,
+    this.memoryDate,
+    this.isMemory = false,
   });
 
   final String id;
@@ -1106,6 +1108,28 @@ class WallPost {
   final DateTime createdAt;
   final List<WallReaction> reactions;
 
+  /// O dia a que pertence no álbum da família (null nas mensagens só com texto).
+  final DateTime? memoryDate;
+
+  /// Uma memória antiga, posta diretamente no álbum: não está no mural.
+  final bool isMemory;
+
+  /// A mesma, com a reação desta pessoa mudada (null tira-a).
+  WallPost withReaction(String userId, String? emoji) => WallPost(
+    id: id,
+    authorUserId: authorUserId,
+    text: text,
+    hasPhoto: hasPhoto,
+    isPinned: isPinned,
+    createdAt: createdAt,
+    memoryDate: memoryDate,
+    isMemory: isMemory,
+    reactions: [
+      ...reactions.where((r) => r.userId != userId),
+      if (emoji != null) WallReaction(userId: userId, emoji: emoji),
+    ],
+  );
+
   String? reactionOf(String? userId) => reactions.where((r) => r.userId == userId).firstOrNull?.emoji;
 
   factory WallPost.fromJson(Map<String, dynamic> json) => WallPost(
@@ -1115,6 +1139,8 @@ class WallPost {
     hasPhoto: json['hasPhoto'] as bool? ?? false,
     isPinned: json['isPinned'] as bool? ?? false,
     createdAt: DateTime.parse(json['createdAt'] as String),
+    memoryDate: json['memoryDate'] == null ? null : DateTime.parse(json['memoryDate'] as String),
+    isMemory: json['isMemory'] as bool? ?? false,
     reactions: [
       for (final r in json['reactions'] as List? ?? const []) WallReaction.fromJson(r as Map<String, dynamic>),
     ],
@@ -1136,6 +1162,19 @@ class WallPage {
   );
 }
 
+/// Uma página do álbum da família, das memórias mais recentes para trás (pelo dia em que aconteceram).
+class MemoryPage {
+  const MemoryPage({required this.memories, required this.hasMore});
+
+  final List<WallPost> memories;
+  final bool hasMore;
+
+  factory MemoryPage.fromJson(Map<String, dynamic> json) => MemoryPage(
+    memories: [for (final m in json['memories'] as List? ?? const []) WallPost.fromJson(m as Map<String, dynamic>)],
+    hasMore: json['hasMore'] as bool? ?? false,
+  );
+}
+
 class TodayBundle {
   const TodayBundle({
     required this.details,
@@ -1153,6 +1192,7 @@ class TodayBundle {
     this.school,
     this.pets,
     this.polls,
+    this.memories,
   });
 
   final HouseholdDetails details;
@@ -1188,6 +1228,9 @@ class TodayBundle {
 
   /// As votações abertas e o resultado das que fecharam no último dia.
   final List<Poll>? polls;
+
+  /// As fotografias e memórias deste dia, há um mês, há seis meses e noutros anos.
+  final List<WallPost>? memories;
 }
 
 class HouseholdDetails {

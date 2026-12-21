@@ -240,7 +240,7 @@ public static class AccountEndpoints
             Mural = (await db.WallPosts.AsNoTracking().Where(p => p.AuthorUserId == userId).ToListAsync(ct))
                 .Select(p => new
                 {
-                    Casa = Casa(p.HouseholdId), Mensagem = p.Text, Fixada = p.IsPinned, CriadaEm = p.CreatedAt,
+                    Casa = Casa(p.HouseholdId), Mensagem = p.Text, Fixada = p.IsPinned, CriadaEm = p.CreatedAt, Dia = p.MemoryDate, Memoria = p.IsMemory,
                     Fotografia = p.HasPhoto ? wallPhotos.GetValueOrDefault(p.Id) : null,
                 }),
             ReacoesNoMural = (await db.WallReactions.AsNoTracking().Where(r => r.UserId == userId)

@@ -29,7 +29,8 @@ public sealed record TodayDto(
     object? Savings = null,
     object? School = null,
     object? Pets = null,
-    object? Polls = null);
+    object? Polls = null,
+    object? Memories = null);
 
 public static class TodayEndpoints
 {
@@ -112,9 +113,12 @@ public static class TodayEndpoints
         // As votações da família são de todos os membros.
         var polls = await Polls.PollEndpoints.TodayForAsync(db, householdId, clock.GetUtcNow(), ct);
 
+        // As fotografias e memórias deste dia noutros anos.
+        var memories = await Wall.MemoryEndpoints.OnThisDayAsync(db, householdId, today, ct);
+
         return Results.Ok(new TodayDto(
             details, Value(absences) ?? Array.Empty<object>(), Value(chores), Value(calendar), Value(lists), Value(rewards), notes, payments,
-            Value(wall), Value(checkIns), medications, savings, school, pets, polls));
+            Value(wall), Value(checkIns), medications, savings, school, pets, polls, memories));
     }
 
     /// <summary>O conteúdo de uma resposta 200; null para as outras (sem acesso à área).</summary>

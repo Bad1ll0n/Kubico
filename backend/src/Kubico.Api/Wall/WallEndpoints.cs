@@ -16,7 +16,7 @@ public record WallReactionDto(Guid UserId, string Emoji);
 
 public record WallPostDto(
     Guid Id, Guid AuthorUserId, string? Text, bool HasPhoto, bool IsPinned, DateTimeOffset CreatedAt,
-    IReadOnlyList<WallReactionDto> Reactions);
+    IReadOnlyList<WallReactionDto> Reactions, DateOnly? MemoryDate = null, bool IsMemory = false);
 
 /// <summary>Uma página do mural: os avisos fixados (só na primeira) e as mensagens, das mais recentes para trás.</summary>
 public record WallPageDto(IReadOnlyList<WallPostDto> Pinned, IReadOnlyList<WallPostDto> Posts, bool HasMore);
@@ -62,7 +62,7 @@ public static class WallEndpoints
             return error;
         }
 
-        var all = db.WallPosts.AsNoTracking().Include(p => p.Reactions).Where(p => p.HouseholdId == householdId);
+        var all = db.WallPosts.AsNoTracking().Include(p => p.Reactions).Where(p => p.HouseholdId == householdId && !p.IsMemory);
         var pinned = before is null
             ? await all.Where(p => p.IsPinned).OrderByDescending(p => p.CreatedAt).ToListAsync(ct)
             : [];
@@ -78,7 +78,8 @@ public static class WallEndpoints
     }
 
     private static async Task<IResult> Create(
-        Guid householdId, [FromForm] Guid? id, [FromForm] string? text, [FromForm] bool? pinned, IFormFile? photo,
+        Guid householdId, [FromForm] Guid? id, [FromForm] string? text, [FromForm] bool? pinned,
+        [FromForm] DateOnly? happenedOn, IFormFile? photo,
         ClaimsPrincipal principal, KubicoDbContext db, HouseholdAccess access, HouseholdNotifier notifier,
         NotificationService notifications, TimeProvider clock, CancellationToken ct)
     {
@@ -111,6 +112,20 @@ public static class WallEndpoints
         }
 
         var now = clock.GetUtcNow();
+        var today = (await db.Households.AsNoTracking().SingleAsync(h => h.Id == householdId, ct)).Today(now);
+        if (happenedOn is { } day && (!SupportedDates.IsSupported(day) || day > today))
+        {
+            return Invalid("happenedOn", "Escolhe o dia em que aconteceu.");
+        }
+
+        var isMemory = happenedOn is not null;
+        if (isMemory && await db.WallPosts.CountAsync(
+                p => p.HouseholdId == householdId && p.AuthorUserId == userId && p.IsMemory && p.CreatedAt > now.AddDays(-1), ct)
+            >= WallPost.MaxMemoriesPerDay)
+        {
+            return Results.Problem(title: "Já juntaste muitas memórias hoje. Continua amanhã.", statusCode: StatusCodes.Status429TooManyRequests);
+        }
+
         WallPhoto? stored = null;
         if (photo is not null)
         {
@@ -120,7 +135,8 @@ public static class WallEndpoints
             }
 
             var since = now.AddDays(-1);
-            if (await db.WallPosts.CountAsync(p => p.HouseholdId == householdId && p.AuthorUserId == userId && p.HasPhoto && p.CreatedAt > since, ct)
+            if (!isMemory && await db.WallPosts.CountAsync(
+                    p => p.HouseholdId == householdId && p.AuthorUserId == userId && p.HasPhoto && !p.IsMemory && p.CreatedAt > since, ct)
                 >= WallPost.MaxPhotosPerDay)
             {
                 return Results.Problem(
@@ -149,7 +165,8 @@ public static class WallEndpoints
         var post = new WallPost
         {
             Id = id ?? Guid.NewGuid(), HouseholdId = householdId, AuthorUserId = userId, Text = clean,
-            HasPhoto = stored is not null, IsPinned = pinned == true, CreatedAt = now, UpdatedAt = now,
+            HasPhoto = stored is not null, IsPinned = pinned == true && !isMemory, CreatedAt = now, UpdatedAt = now,
+            IsMemory = isMemory, MemoryDate = happenedOn ?? (stored is null ? null : today),
         };
         db.WallPosts.Add(post);
         if (stored is not null)
@@ -185,7 +202,7 @@ public static class WallEndpoints
         }
 
         var post = await db.WallPosts.Include(p => p.Reactions)
-            .SingleOrDefaultAsync(p => p.Id == postId && p.HouseholdId == householdId, ct);
+            .SingleOrDefaultAsync(p => p.Id == postId && p.HouseholdId == householdId && !p.IsMemory, ct);
         if (post is null)
         {
             return Results.NotFound();
@@ -325,7 +342,7 @@ public static class WallEndpoints
 
     public static WallPostDto ToDto(WallPost p) => new(
         p.Id, p.AuthorUserId, p.Text, p.HasPhoto, p.IsPinned, p.CreatedAt,
-        [.. p.Reactions.OrderBy(r => r.CreatedAt).Select(r => new WallReactionDto(r.UserId, r.Emoji))]);
+        [.. p.Reactions.OrderBy(r => r.CreatedAt).Select(r => new WallReactionDto(r.UserId, r.Emoji))], p.MemoryDate, p.IsMemory);
 
     private static IResult Invalid(string field, string message) =>
         Results.ValidationProblem(new Dictionary<string, string[]> { [field] = [message] });

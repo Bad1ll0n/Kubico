@@ -11,12 +11,24 @@ public class WallPost
     /// <summary>Fotografias por pessoa e por casa nas últimas 24 horas (o mural não é um álbum sem fundo).</summary>
     public const int MaxPhotosPerDay = 20;
 
+    /// <summary>As memórias antigas juntam-se muitas de uma vez: têm um limite à parte.</summary>
+    public const int MaxMemoriesPerDay = 60;
+
     public Guid Id { get; set; } = Guid.NewGuid();
     public Guid HouseholdId { get; set; }
     public Guid AuthorUserId { get; set; }
     public string? Text { get; set; }
     public bool HasPhoto { get; set; }
     public bool IsPinned { get; set; }
+
+    /// <summary>
+    /// O dia a que pertence no álbum da família: nas fotografias do mural, o dia em que se puseram (no fuso da casa);
+    /// nas memórias, o dia em que aconteceram. Null nas mensagens só com texto, que não entram no álbum.
+    /// </summary>
+    public DateOnly? MemoryDate { get; set; }
+
+    /// <summary>Uma memória antiga, posta diretamente no álbum: não aparece no mural.</summary>
+    public bool IsMemory { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
     public List<WallReaction> Reactions { get; set; } = [];

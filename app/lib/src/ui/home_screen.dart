@@ -26,6 +26,7 @@ import 'help_screen.dart' deferred as help;
 import 'household_screen.dart' deferred as members;
 import 'kitchen_panel.dart' deferred as kitchen;
 import 'pets_screen.dart' deferred as pets;
+import 'memories_screen.dart' deferred as memories;
 import 'polls_screen.dart' deferred as polls;
 import 'school_screen.dart' deferred as school;
 import 'settings_screen.dart' deferred as settings;
@@ -381,6 +382,11 @@ class _HomeScreenState extends State<HomeScreen> {
         Icons.school_rounded,
         'Escola'.tr,
         () => pushDeferred<void>(context, school.loadLibrary, () => school.SchoolScreen(household: household)),
+      ),
+      _menuItem(
+        Icons.photo_album_rounded,
+        'Memórias'.tr,
+        () => pushDeferred<void>(context, memories.loadLibrary, () => memories.MemoriesScreen(household: household)),
       ),
       _menuItem(
         Icons.how_to_vote_rounded,

@@ -262,11 +262,13 @@ class ApiClient {
     final school = json['school'];
     final pets = json['pets'];
     final polls = json['polls'];
+    final memories = json['memories'];
     return TodayBundle(
       checkIns: checkIns == null ? null : _readable(checkIns, CheckIn.fromJson),
       medications: medications == null ? null : _readable(medications, DoseInfo.fromJson),
       school: school == null ? null : _readable(school, Student.fromJson),
       polls: polls == null ? null : _readable(polls, Poll.fromJson),
+      memories: memories == null ? null : _readable(memories, WallPost.fromJson),
       pets: pets == null ? null : _readable(pets, Pet.fromJson),
       savings: savings == null ? null : _readable(savings, SavingsGoal.fromJson),
       wall: wall == null ? null : WallPage.fromJson(wall as Map<String, dynamic>),
@@ -1094,13 +1096,21 @@ class ApiClient {
     return WallPage.fromJson(await _send('GET', '/api/households/$householdId/wall/$query') as Map<String, dynamic>);
   }
 
-  /// Põe uma mensagem no mural (com o [id] escolhido na app: repetir não a duplica).
+  /// Uma página do álbum da família; [skip] são as que já se têm.
+  Future<MemoryPage> getMemories(String householdId, {int skip = 0}) async => MemoryPage.fromJson(
+    await _send('GET', '/api/households/$householdId/memories${skip == 0 ? '' : '?skip=$skip'}')
+        as Map<String, dynamic>,
+  );
+
+  /// Põe uma mensagem no mural (com o [id] escolhido na app: repetir não a duplica). Com [happenedOn], é uma memória
+  /// antiga: vai para o álbum e não para o mural.
   Future<WallPost> postToWall(
     String householdId, {
     required String id,
     String? text,
     bool pinned = false,
     ({Uint8List bytes, String name})? photo,
+    DateTime? happenedOn,
   }) async => WallPost.fromJson(
     await _send(
       'POST',
@@ -1109,7 +1119,12 @@ class ApiClient {
         field: 'photo',
         bytes: photo?.bytes,
         filename: photo?.name ?? 'foto.jpg',
-        fields: {'id': id, 'text': ?text, if (pinned) 'pinned': 'true'},
+        fields: {
+          'id': id,
+          'text': ?text,
+          if (pinned) 'pinned': 'true',
+          if (happenedOn != null) 'happenedOn': apiDate(happenedOn),
+        },
       ),
     ) as Map<String, dynamic>,
   );

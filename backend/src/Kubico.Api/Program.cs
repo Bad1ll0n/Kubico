@@ -325,6 +325,7 @@ api.MapHomeEndpoints();
 api.MapAssistantEndpoints();
 api.MapProfilePhotoEndpoints();
 api.MapWallEndpoints();
+api.MapMemoryEndpoints();
 api.MapCheckInEndpoints();
 api.MapHealthEndpoints();
 api.MapSchoolEndpoints();
