@@ -2,6 +2,7 @@ using System.Text;
 
 using Kubico.Api.Wall;
 using Kubico.Api.Health;
+using Kubico.Api.School;
 using Kubico.Api.Budget;
 using Kubico.Api.Activity;
 using Kubico.Api.Assistant;
@@ -323,6 +324,7 @@ api.MapProfilePhotoEndpoints();
 api.MapWallEndpoints();
 api.MapCheckInEndpoints();
 api.MapHealthEndpoints();
+api.MapSchoolEndpoints();
 api.MapBudgetEndpoints();
 api.MapSmartHomeEndpoints();
 api.MapProductEndpoints();

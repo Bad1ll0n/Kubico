@@ -26,7 +26,8 @@ public sealed record TodayDto(
     object? Wall = null,
     object? CheckIns = null,
     object? Medications = null,
-    object? Savings = null);
+    object? Savings = null,
+    object? School = null);
 
 public static class TodayEndpoints
 {
@@ -98,10 +99,14 @@ public static class TodayEndpoints
         var medications = audience == CalendarEndpoints.HouseholdAudience
             ? null
             : await Health.HealthEndpoints.TodayForAsync(db, householdId, me, myRole, today, ct);
+        // A escola de hoje: a minha e, para os adultos, a das crianças.
+        var school = audience == CalendarEndpoints.HouseholdAudience
+            ? null
+            : await School.SchoolEndpoints.TodayForAsync(db, householdId, me, myRole, today, ct);
 
         return Results.Ok(new TodayDto(
             details, Value(absences) ?? Array.Empty<object>(), Value(chores), Value(calendar), Value(lists), Value(rewards), notes, payments,
-            Value(wall), Value(checkIns), medications, savings));
+            Value(wall), Value(checkIns), medications, savings, school));
     }
 
     /// <summary>O conteúdo de uma resposta 200; null para as outras (sem acesso à área).</summary>

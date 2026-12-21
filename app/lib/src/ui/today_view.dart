@@ -21,6 +21,7 @@ import 'payments_view.dart' show describeDue, paymentIcon;
 import 'deferred.dart';
 import 'quick_add.dart';
 import 'health_screen.dart' deferred as health;
+import 'school_screen.dart' deferred as school;
 import 'wall_screen.dart' deferred as wall;
 import '../shopping/shopping_repository.dart' show newItemId;
 import 'theme.dart';
@@ -53,6 +54,7 @@ class _TodayData {
     this.checkIns,
     this.medications,
     this.savings,
+    this.school,
   });
 
   final HouseholdDetails details;
@@ -79,6 +81,9 @@ class _TodayData {
 
   /// Os meus mealheiros.
   final List<SavingsGoal>? savings;
+
+  /// As aulas de hoje e o que falta fazer para a escola.
+  final List<Student>? school;
 }
 
 class _TodayViewState extends State<TodayView> {
@@ -102,6 +107,7 @@ class _TodayViewState extends State<TodayView> {
         checkIns: bundle.checkIns,
         medications: bundle.medications,
         savings: bundle.savings,
+        school: bundle.school,
       );
     },
   );
@@ -135,6 +141,7 @@ class _TodayViewState extends State<TodayView> {
       _WhoIsHome(details: data.details, absences: data.absences, today: today),
       if (data.notes case final notes? when notes.isNotEmpty) _notes(notes),
       if (data.medications case final doses? when doses.isNotEmpty) _medications(data, doses, me?.id),
+      if (data.school case final students? when students.isNotEmpty) _school(data, students, me?.id, today),
       if (data.checkIns case final checkIns?) _checkIns(data, checkIns, me?.id),
       if (data.savings case final goals? when goals.isNotEmpty) _savings(goals),
       if (data.wall case final wall?) _wall(data, wall),
@@ -584,6 +591,63 @@ class _TodayViewState extends State<TodayView> {
           ),
       ],
     );
+  }
+
+  /// A escola: as aulas de hoje e o que falta fazer nos próximos dias, com o círculo para marcar.
+  Widget _school(_TodayData data, List<Student> students, String? me, DateTime today) {
+    final colors = context.kubico.area(KubicoArea.today);
+    final count = students.fold(0, (sum, s) => sum + s.work.length);
+    // Um adulto vê de quem é cada coisa; uma criança só vê as suas.
+    Widget? avatar(Student s) => s.userId == me
+        ? null
+        : switch (data.details.member(s.userId)) {
+            final m? => MemberAvatar(name: m.displayName, color: m.color, emoji: m.avatar, photo: m.photo, size: 32),
+            null => null,
+          };
+    return _Block(
+      key: const ValueKey('school'),
+      header: SectionHeader(
+        'Escola'.tr,
+        icon: Icons.school_rounded,
+        color: colors.color,
+        count: count == 0 ? null : count,
+        action: TextButton(
+          onPressed: () =>
+              pushDeferred<void>(context, school.loadLibrary, () => school.SchoolScreen(household: _household)),
+          child: Text('Ver'.tr),
+        ),
+      ),
+      children: [
+        for (final s in students) ...[
+          if (s.lessons.isNotEmpty)
+            _Line(
+              leading: avatar(s) ?? const Icon(Icons.schedule_rounded),
+              title: 'Aulas das ${s.lessons.first.start} às ${s.lessons.last.end}'.tr,
+              subtitle: s.lessons.map((l) => l.subject).join(' · '),
+            ),
+          for (final w in s.work)
+            _Line(
+              leading: avatar(s) ?? Icon(w.kind.icon),
+              title: w.label,
+              subtitle: '${w.kind.label} · ${describeSchoolDue(w.dueDate, today)}',
+              trailing: Checkbox(
+                value: w.done,
+                semanticLabel: 'Feito: ${w.label}'.tr,
+                onChanged: (done) => _markSchoolWork(w, done ?? false),
+              ),
+            ),
+        ],
+      ],
+    );
+  }
+
+  Future<void> _markSchoolWork(SchoolWork work, bool done) async {
+    try {
+      await context.read<ApiClient>().markSchoolWork(_household.id, work.id, done: done);
+      await _loader.load();
+    } catch (e) {
+      if (mounted) showError(context, e);
+    }
   }
 
   /// O meu mealheiro: quanto já pus de parte e quanto falta.

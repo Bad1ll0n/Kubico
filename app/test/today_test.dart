@@ -142,6 +142,29 @@ class _Server {
             'takenByUserId': null,
           },
         ],
+        'school': [
+          {
+            'userId': 'rita',
+            'lessons': [
+              {'day': 'Monday', 'start': '08:30', 'end': '10:00', 'subject': 'Matemática', 'room': null},
+              {'day': 'Monday', 'start': '10:20', 'end': '13:00', 'subject': 'Inglês', 'room': null},
+            ],
+            'work': [
+              {
+                'id': 'sw1',
+                'userId': 'rita',
+                'kind': 'Homework',
+                'subject': 'Português',
+                'title': 'Ficha 3',
+                'dueDate': '2020-01-02',
+                'notes': null,
+                'result': null,
+                'doneAt': null,
+                'createdByUserId': 'rita',
+              },
+            ],
+          },
+        ],
         'savings': [
           if (me == 'rita')
             {
@@ -393,6 +416,9 @@ void main() {
       expect(find.text('Regar as plantas'), findsNothing, reason: 'é da Mãe');
       expect(find.text('Faltam 20 para «Gelado»'), findsOneWidget);
       expect(find.text('O meu mealheiro'), findsOneWidget);
+      expect(find.text('Aulas das 08:30 às 13:00'), findsOneWidget);
+      expect(find.text('Português: Ficha 3'), findsOneWidget);
+      expect(find.text('Trabalho de casa · era para 2 de janeiro'), findsOneWidget);
       expect(find.text('30,00 € / 120,00 € · faltam 90,00 €'), findsOneWidget);
       expect(find.text('À espera de ti'), findsNothing);
     });
@@ -467,8 +493,10 @@ void main() {
       expect(find.text('Medicamentos de hoje'), findsOneWidget);
       expect(find.text('Rita: Xarope (5 ml)'), findsOneWidget);
       expect(find.text('Às 20:00'), findsOneWidget);
-      await tester.ensureVisible(find.byType(Checkbox));
-      await tester.tap(find.byType(Checkbox));
+      await tester.ensureVisible(
+        find.descendant(of: find.byKey(const ValueKey('medications')), matching: find.byType(Checkbox)),
+      );
+      await tester.tap(find.descendant(of: find.byKey(const ValueKey('medications')), matching: find.byType(Checkbox)));
       await tester.pumpAndSettle();
       expect(server.requests, contains('PUT /api/households/h1/health/medications/m1/doses/2026-11-10/20:00'));
     });

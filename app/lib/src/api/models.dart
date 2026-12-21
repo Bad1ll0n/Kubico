@@ -6,10 +6,12 @@ import '../l10n/strings.dart';
 import 'budget_models.dart';
 import 'health_models.dart';
 import 'payment_models.dart';
+import 'school_models.dart';
 
 export 'budget_models.dart';
 export 'health_models.dart';
 export 'payment_models.dart';
+export 'school_models.dart';
 
 enum HouseholdRole {
   admin('Admin', 'Administrador'),
@@ -1143,6 +1145,7 @@ class TodayBundle {
     this.checkIns,
     this.medications,
     this.savings,
+    this.school,
   });
 
   final HouseholdDetails details;
@@ -1169,6 +1172,9 @@ class TodayBundle {
 
   /// Os meus mealheiros.
   final List<SavingsGoal>? savings;
+
+  /// As aulas de hoje e o que falta fazer para a escola (o meu e, para os adultos, o das crianças).
+  final List<Student>? school;
 }
 
 class HouseholdDetails {

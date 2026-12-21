@@ -259,9 +259,11 @@ class ApiClient {
     final checkIns = json['checkIns'];
     final medications = json['medications'];
     final savings = json['savings'];
+    final school = json['school'];
     return TodayBundle(
       checkIns: checkIns == null ? null : _readable(checkIns, CheckIn.fromJson),
       medications: medications == null ? null : _readable(medications, DoseInfo.fromJson),
+      school: school == null ? null : _readable(school, Student.fromJson),
       savings: savings == null ? null : _readable(savings, SavingsGoal.fromJson),
       wall: wall == null ? null : WallPage.fromJson(wall as Map<String, dynamic>),
       notes: notes == null ? null : _readable(notes, HouseNote.fromJson),
@@ -835,6 +837,57 @@ class ApiClient {
     '/api/households/$householdId/savings/$goalId/movements',
     body: {'id': id, 'amountCents': amountCents, 'note': note},
   );
+
+  String _school(String householdId) => '/api/households/$householdId/school';
+
+  /// A escola de quem a pessoa vê: a sua e, para os adultos, a das crianças.
+  Future<List<Student>> getSchool(String householdId) async => [
+    for (final s in await _send('GET', '${_school(householdId)}/') as List) Student.fromJson(s as Map<String, dynamic>),
+  ];
+
+  Future<void> saveSchoolCard(String householdId, String userId, SchoolCard card) =>
+      _send('PUT', '${_school(householdId)}/$userId/card', body: card.toJson());
+
+  /// Substitui o horário inteiro de [userId].
+  Future<void> saveTimetable(String householdId, String userId, List<SchoolLesson> lessons) => _send(
+    'PUT',
+    '${_school(householdId)}/$userId/lessons',
+    body: {
+      'lessons': [for (final l in lessons) l.toJson()],
+    },
+  );
+
+  /// Cria (com [id]) ou muda um trabalho, um teste ou algo a levar.
+  Future<void> saveSchoolWork(
+    String householdId,
+    String userId, {
+    required String id,
+    required bool isNew,
+    required SchoolWorkKind kind,
+    required String title,
+    required DateTime dueDate,
+    String? subject,
+    String? notes,
+    String? result,
+  }) {
+    final body = {
+      'id': id,
+      'kind': kind.wire,
+      'title': title,
+      'dueDate': apiDate(dueDate),
+      'subject': subject,
+      'notes': notes,
+      'result': result,
+    };
+    return isNew
+        ? _send('POST', '${_school(householdId)}/$userId/work', body: body)
+        : _send('PUT', '${_school(householdId)}/work/$id', body: body);
+  }
+
+  Future<void> deleteSchoolWork(String householdId, String id) => _send('DELETE', '${_school(householdId)}/work/$id');
+
+  Future<void> markSchoolWork(String householdId, String id, {required bool done}) =>
+      _send(done ? 'PUT' : 'DELETE', '${_school(householdId)}/work/$id/done');
 
   String _health(String householdId) => '/api/households/$householdId/health';
 

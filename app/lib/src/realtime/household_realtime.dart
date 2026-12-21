@@ -105,6 +105,11 @@ class SavingsChanged extends HouseholdEvent {
   const SavingsChanged();
 }
 
+/// Mudou a escola de alguém (horário, trabalhos ou contactos); sem dados: volta a pedir-se.
+class SchoolChanged extends HouseholdEvent {
+  const SchoolChanged();
+}
+
 /// Mudou a saúde de alguém (ficha, medicamentos ou tomas); sem dados: volta a pedir-se.
 class HealthChanged extends HouseholdEvent {
   const HealthChanged();
@@ -272,6 +277,7 @@ class HouseholdRealtime {
     connection.on('HomeChanged', (args) => _emit(args, (_) => const HomeChanged()));
     connection.on('WallChanged', (args) => _emit(args, (_) => const WallChanged()));
     connection.on('CheckInsChanged', (args) => _emit(args, (_) => const CheckInsChanged()));
+    connection.on('SchoolChanged', (args) => _emit(args, (_) => const SchoolChanged()));
     connection.on('HealthChanged', (args) => _emit(args, (_) => const HealthChanged()));
     connection.on('SavingsChanged', (args) => _emit(args, (_) => const SavingsChanged()));
 

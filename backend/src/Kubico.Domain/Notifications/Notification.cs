@@ -64,6 +64,9 @@ public enum NotificationKind
 
     /// <summary>Uma categoria do orçamento chegou aos 80 % ou passou o limite do mês.</summary>
     BudgetAlert = 20,
+
+    /// <summary>A escola: um teste daqui a dias ou amanhã, ou o que é para amanhã.</summary>
+    SchoolReminder = 21,
 }
 
 /// <summary>

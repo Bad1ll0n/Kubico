@@ -47,6 +47,9 @@ List<String> get weekdayShortNames => AppLanguage.isEnglish
 
 String monthName(int month) => (AppLanguage.isEnglish ? _monthsEn : _monthsPt)[month - 1];
 
+/// O dia da semana por extenso, de segunda ([DateTime.monday]) a domingo.
+String weekdayName(int weekday) => (AppLanguage.isEnglish ? _daysEn : _daysPt)[weekday - 1];
+
 String _twoDigits(int n) => n.toString().padLeft(2, '0');
 
 /// "08:05"
@@ -67,3 +70,12 @@ String formatShortDate(DateTime d) => '${_twoDigits(d.day)}/${_twoDigits(d.month
 String formatDayMonthShort(DateTime d) => '${_twoDigits(d.day)}/${_twoDigits(d.month)}';
 
 String capitalize(String text) => text.isEmpty ? text : '${text[0].toUpperCase()}${text.substring(1)}';
+
+/// "para amanhã", "para sexta-feira, 12 de março" ou "era para 3 de março".
+String describeSchoolDue(DateTime due, DateTime today) {
+  final day = DateTime(due.year, due.month, due.day);
+  if (day == DateTime(today.year, today.month, today.day)) return 'para hoje'.tr;
+  if (day == DateTime(today.year, today.month, today.day + 1)) return 'para amanhã'.tr;
+  if (day.isBefore(today)) return 'era para ${formatDayMonth(day)}'.tr;
+  return 'para ${weekdayName(day.weekday)}, ${formatDayMonth(day)}'.tr;
+}

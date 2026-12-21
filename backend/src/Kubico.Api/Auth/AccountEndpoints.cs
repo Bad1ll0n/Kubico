@@ -229,6 +229,12 @@ public static class AccountEndpoints
                 .Select(h => new { Casa = Casa(h.HouseholdId), Ficha = Health.HealthEndpoints.Read(protection, h.ProtectedData), PartilhadaComOsAdultos = h.SharedWithAdults }),
             Medicamentos = (await db.Medications.AsNoTracking().Where(m => m.UserId == userId).ToListAsync(ct))
                 .Select(m => new { Casa = Casa(m.HouseholdId), m.Name, m.Dose, Horas = m.Times, Inicio = m.StartDate, Fim = m.EndDate, Notas = m.Notes }),
+            Escola = (await db.SchoolCards.AsNoTracking().Where(c => c.UserId == userId).ToListAsync(ct))
+                .Select(c => new { Casa = Casa(c.HouseholdId), Nome = c.School, Turma = c.ClassName, Professor = c.Teacher, Contacto = c.TeacherContact, Telefone = c.SchoolPhone, Notas = c.Notes, FeriasAte = c.PausedUntil }),
+            Horario = (await db.SchoolLessons.AsNoTracking().Where(l => l.UserId == userId).ToListAsync(ct))
+                .Select(l => new { Casa = Casa(l.HouseholdId), Dia = l.Day.ToString(), Inicio = l.StartTime, Fim = l.EndTime, Disciplina = l.Subject, Sala = l.Room }),
+            TrabalhosDaEscola = (await db.SchoolWorks.AsNoTracking().Where(w => w.UserId == userId).ToListAsync(ct))
+                .Select(w => new { Casa = Casa(w.HouseholdId), Tipo = w.Kind.ToString(), Disciplina = w.Subject, w.Title, Para = w.DueDate, Notas = w.Notes, Nota = w.Result, FeitoEm = w.DoneAt }),
             Chegadas = (await db.CheckIns.AsNoTracking().Where(c => c.UserId == userId).ToListAsync(ct))
                 .Select(c => new { Casa = Casa(c.HouseholdId), Sitio = c.Label ?? c.Place.ToString(), Em = c.CreatedAt }),
             Mural = (await db.WallPosts.AsNoTracking().Where(p => p.AuthorUserId == userId).ToListAsync(ct))

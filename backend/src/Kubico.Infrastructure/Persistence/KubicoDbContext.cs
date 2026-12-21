@@ -67,6 +67,9 @@ public class KubicoDbContext(DbContextOptions<KubicoDbContext> options) : DbCont
     public DbSet<Kubico.Domain.Health.HealthProfile> HealthProfiles => Set<Kubico.Domain.Health.HealthProfile>();
     public DbSet<Kubico.Domain.Health.Medication> Medications => Set<Kubico.Domain.Health.Medication>();
     public DbSet<Kubico.Domain.Health.MedicationDose> MedicationDoses => Set<Kubico.Domain.Health.MedicationDose>();
+    public DbSet<Kubico.Domain.School.SchoolCard> SchoolCards => Set<Kubico.Domain.School.SchoolCard>();
+    public DbSet<Kubico.Domain.School.SchoolLesson> SchoolLessons => Set<Kubico.Domain.School.SchoolLesson>();
+    public DbSet<Kubico.Domain.School.SchoolWork> SchoolWorks => Set<Kubico.Domain.School.SchoolWork>();
     public DbSet<Kubico.Domain.Wall.WallPost> WallPosts => Set<Kubico.Domain.Wall.WallPost>();
     public DbSet<Kubico.Domain.Wall.WallPhoto> WallPhotos => Set<Kubico.Domain.Wall.WallPhoto>();
     public DbSet<Kubico.Domain.Wall.WallReaction> WallReactions => Set<Kubico.Domain.Wall.WallReaction>();
@@ -588,6 +591,42 @@ public class KubicoDbContext(DbContextOptions<KubicoDbContext> options) : DbCont
         {
             e.HasKey(x => new { x.MedicationId, x.Date, x.Time });
             e.HasOne<Kubico.Domain.Health.Medication>().WithMany().HasForeignKey(x => x.MedicationId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<Kubico.Domain.School.SchoolCard>(e =>
+        {
+            e.HasKey(x => new { x.HouseholdId, x.UserId });
+            e.Property(x => x.School).HasMaxLength(100);
+            e.Property(x => x.ClassName).HasMaxLength(40);
+            e.Property(x => x.Teacher).HasMaxLength(100);
+            e.Property(x => x.TeacherContact).HasMaxLength(200);
+            e.Property(x => x.SchoolPhone).HasMaxLength(40);
+            e.Property(x => x.Notes).HasMaxLength(1000);
+            e.HasOne<Household>().WithMany().HasForeignKey(x => x.HouseholdId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<User>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<Kubico.Domain.School.SchoolLesson>(e =>
+        {
+            e.HasKey(x => new { x.HouseholdId, x.UserId, x.Day, x.StartTime });
+            e.Property(x => x.Subject).HasMaxLength(Kubico.Domain.School.SchoolLesson.MaxSubject);
+            e.Property(x => x.Room).HasMaxLength(Kubico.Domain.School.SchoolLesson.MaxRoom);
+            e.HasOne<Household>().WithMany().HasForeignKey(x => x.HouseholdId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<User>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<Kubico.Domain.School.SchoolWork>(e =>
+        {
+            e.Property(x => x.Kind).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.Subject).HasMaxLength(Kubico.Domain.School.SchoolLesson.MaxSubject);
+            e.Property(x => x.Title).HasMaxLength(Kubico.Domain.School.SchoolWork.MaxTitle);
+            e.Property(x => x.Notes).HasMaxLength(Kubico.Domain.School.SchoolWork.MaxNotes);
+            e.Property(x => x.Result).HasMaxLength(Kubico.Domain.School.SchoolWork.MaxResult);
+            e.Ignore(x => x.Label);
+            e.HasIndex(x => new { x.HouseholdId, x.UserId, x.DueDate });
+            e.HasIndex(x => x.DueDate);
+            e.HasOne<Household>().WithMany().HasForeignKey(x => x.HouseholdId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<User>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
         });
 
         modelBuilder.Entity<CheckIn>(e =>

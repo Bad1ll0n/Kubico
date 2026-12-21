@@ -6,6 +6,7 @@ using Kubico.Domain.Health;
 using Kubico.Domain.Home;
 using Kubico.Domain.Households;
 using Kubico.Domain.Notifications;
+using Kubico.Domain.School;
 using Kubico.Domain.Payments;
 using Kubico.Domain.Rewards;
 using Kubico.Domain.Shopping;
@@ -50,6 +51,10 @@ public class ReminderService(
     public static readonly TimeOnly WeeklySummaryAt = new(19, 0);
     public static readonly TimeOnly AllowanceReminderAt = new(18, 0);
 
+    /// <summary>O que é para a escola amanhã (e os testes, também 3 dias antes) lembra-se às 18h.</summary>
+    public static readonly TimeOnly SchoolReminderAt = new(18, 0);
+    public const int TestReminderDays = 3;
+
     /// <summary>Os avisos da casa (garantias, manutenções, carro, IRS, documentos, aniversários) saem às 9h.</summary>
     public static readonly TimeOnly HomeRemindersAt = new(9, 0);
 
@@ -64,6 +69,7 @@ public class ReminderService(
         [
             EventRemindersAsync, ChoreRemindersAsync, MorningSummariesAsync, WeeklySummariesAsync, AllowanceRemindersAsync,
             HomeRemindersAsync, PaymentRemindersAsync, MedicationRemindersAsync,
+            SchoolRemindersAsync,
         ];
         return EachAsync(kinds, kind => kind(now, ct), ct);
     }
@@ -290,6 +296,79 @@ public class ReminderService(
                         $"Hora do medicamento de {person.DisplayName}: {what}", "Toca para marcar que já tomou.", now, ct,
                         pushTitle: "Está na hora de um medicamento");
                 }
+            }
+
+            return sent;
+        }, ct);
+    }
+
+    /// <summary>
+    /// A escola, às 18h: cada teste 3 dias antes e na véspera, e na véspera o que falta fazer ou levar (tudo num só
+    /// aviso por pessoa). Vai para quem estuda e, se é uma criança, para os adultos. Recupera-se até às 22h.
+    /// </summary>
+    private async Task<int> SchoolRemindersAsync(DateTimeOffset now, CancellationToken ct)
+    {
+        var from = DateOnly.FromDateTime(now.UtcDateTime);
+        var to = from.AddDays(TestReminderDays + 1);
+        var pending = await db.SchoolWorks.AsNoTracking()
+            .Where(w => w.DoneAt == null && w.DueDate >= from && w.DueDate <= to)
+            .ToListAsync(ct);
+        if (pending.Count == 0)
+        {
+            return 0;
+        }
+
+        var households = await HouseholdsAsync(pending.Select(w => w.HouseholdId), ct);
+        return await EachAsync(pending.GroupBy(w => (w.HouseholdId, w.UserId)).ToList(), async group =>
+        {
+            var household = households[group.Key.HouseholdId];
+            var today = household.Today(now);
+            var dueAt = ZonedTime.ToInstant(today.ToDateTime(SchoolReminderAt), household.TimeZone);
+            if (!IsDue(dueAt, now, dueAt + TimeSpan.FromHours(4)))
+            {
+                return 0;
+            }
+
+            // O que se juntou depois da hora já não é um atraso.
+            var known = group.Where(w => w.CreatedAt <= dueAt).OrderBy(w => w.CreatedAt).ThenBy(w => w.Id).ToList();
+            var tomorrow = today.AddDays(1);
+            var tests = known.Where(w => w.Kind is SchoolWorkKind.Test && (w.DueDate == tomorrow || w.DueDate == today.AddDays(TestReminderDays))).ToList();
+            var others = known.Where(w => w.Kind is not SchoolWorkKind.Test && w.DueDate == tomorrow).ToList();
+            if (tests.Count == 0 && others.Count == 0)
+            {
+                return 0;
+            }
+
+            var members = await db.Memberships.AsNoTracking()
+                .Where(m => m.HouseholdId == household.Id)
+                .Select(m => new { m.UserId, m.Role, m.User.DisplayName })
+                .ToListAsync(ct);
+            if (members.SingleOrDefault(m => m.UserId == group.Key.UserId) is not { } student)
+            {
+                return 0;
+            }
+
+            var adults = student.Role is HouseholdRole.Child
+                ? members.Where(m => m.Role.CanManageContent()).Select(m => m.UserId).ToList()
+                : [];
+            var sent = 0;
+            foreach (var test in tests)
+            {
+                var (own, other) = test.DueDate == tomorrow
+                    ? ($"Teste amanhã: {test.Label}", $"{student.DisplayName} tem teste amanhã: {test.Label}")
+                    : ($"Teste daqui a 3 dias: {test.Label}", $"{student.DisplayName} tem teste daqui a 3 dias: {test.Label}");
+                sent += await SendAsync(household.Id, [student.UserId], NotificationKind.SchoolReminder, test.Id, dueAt, own, null, now, ct);
+                sent += await SendAsync(household.Id, adults, NotificationKind.SchoolReminder, test.Id, dueAt, other, null, now, ct);
+            }
+
+            if (others.Count > 0)
+            {
+                var what = string.Join(" · ", others.Select(w => w.Label));
+                what = what.Length > 150 ? what[..149] + "…" : what;
+                sent += await SendAsync(household.Id, [student.UserId], NotificationKind.SchoolReminder, others[0].Id, dueAt,
+                    $"Para a escola amanhã: {what}", null, now, ct, reservationKey: student.UserId);
+                sent += await SendAsync(household.Id, adults, NotificationKind.SchoolReminder, others[0].Id, dueAt,
+                    $"Para a escola de {student.DisplayName} amanhã: {what}", null, now, ct, reservationKey: student.UserId);
             }
 
             return sent;

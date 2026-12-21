@@ -10,7 +10,7 @@ namespace Kubico.Api.Common;
 
 /// <summary>O que uma limpeza apagou ou acertou (para o registo e os testes).</summary>
 public record MaintenanceReport(
-    int Activity, int Notifications, int RefreshTokens, int Photos, int RecurrenceEnds, int Purchases = 0, int SentReminders = 0, int AssistantUsage = 0, int HomeDocuments = 0, int AssistantBudgets = 0, int PaymentReferences = 0, int PasswordResets = 0, int CheckIns = 0);
+    int Activity, int Notifications, int RefreshTokens, int Photos, int RecurrenceEnds, int Purchases = 0, int SentReminders = 0, int AssistantUsage = 0, int HomeDocuments = 0, int AssistantBudgets = 0, int PaymentReferences = 0, int PasswordResets = 0, int CheckIns = 0, int SchoolWork = 0);
 
 /// <summary>
 /// Limpezas que não dependem de ninguém abrir um ecrã (P13): o histórico com mais de 30 dias, os avisos com mais de
@@ -27,6 +27,7 @@ public class MaintenanceService(KubicoDbContext db, TimeProvider clock)
     {
         var now = clock.GetUtcNow();
         var oldNotifications = now - KeepNotificationsFor;
+        var oldSchool = DateOnly.FromDateTime(now.UtcDateTime).AddDays(-Kubico.Domain.School.SchoolWork.KeepDays);
         return new MaintenanceReport(
             await ActivityLog.PruneAsync(db, now, ct),
             await db.Notifications.Where(n => n.CreatedAt < oldNotifications).ExecuteDeleteAsync(ct),
@@ -49,7 +50,9 @@ public class MaintenanceService(KubicoDbContext db, TimeProvider clock)
             // Os códigos para mudar a palavra-passe ficam um dia depois de expirarem (o limite por hora conta-os).
             await db.PasswordResets.Where(r => r.ExpiresAt < now - TimeSpan.FromDays(1)).ExecuteDeleteAsync(ct),
             // Onde cada um chegou só interessa no dia; fica 30 dias e sai.
-            await db.CheckIns.Where(c => c.CreatedAt < now - CheckIn.KeepFor).ExecuteDeleteAsync(ct));
+            await db.CheckIns.Where(c => c.CreatedAt < now - CheckIn.KeepFor).ExecuteDeleteAsync(ct),
+            // Os trabalhos e os testes ficam pouco mais de um ano letivo.
+            await db.SchoolWorks.Where(w => w.DueDate < oldSchool).ExecuteDeleteAsync(ct));
     }
 
     /// <summary>
