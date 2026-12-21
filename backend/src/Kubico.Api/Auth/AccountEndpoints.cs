@@ -254,6 +254,8 @@ public static class AccountEndpoints
                 .Select(r => new { r.HouseholdId, r.Title, r.CreatedAt })
                 .ToListAsync(ct))
                 .Select(r => new { Casa = Casa(r.HouseholdId), Receita = r.Title, CriadaEm = r.CreatedAt }),
+            ModelosDeListas = (await db.ListTemplates.AsNoTracking().Where(t => t.CreatedByUserId == userId).ToListAsync(ct))
+                .Select(t => new { Casa = Casa(t.HouseholdId), Modelo = t.Name, Artigos = t.Items.Select(i => i.Name), CriadoEm = t.CreatedAt }),
             OsMeusLembretes = (await db.EventReminders.AsNoTracking()
                 .Where(r => r.UserId == userId)
                 .Join(db.CalendarEvents.OpenTo(userId), r => r.EventId, e => e.Id, (r, e) => new { e.HouseholdId, e.Title, r.Minutes })

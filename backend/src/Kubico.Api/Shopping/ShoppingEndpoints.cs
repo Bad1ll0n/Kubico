@@ -10,8 +10,11 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Kubico.Api.Shopping;
 
+/// <summary>Nova lista; com <c>Items</c> (de uma lista-modelo), nasce já com esses artigos, por essa ordem.</summary>
 public record CreateShoppingListRequest(
-    [property: Required, StringLength(100, MinimumLength = 1)] string Name);
+    [property: Required, StringLength(100, MinimumLength = 1)] string Name,
+    Guid? Id = null,
+    [property: MaxLength(ListTemplate.MaxItems)] List<TemplateItemDto>? Items = null);
 
 /// <summary>
 /// Novo artigo. A app pode mandar o <c>Id</c> (gerado no telemóvel): assim, reenviar o mesmo pedido depois de
@@ -113,23 +116,54 @@ public static class ShoppingEndpoints
             return error;
         }
 
+        if ((request.Items ?? []).Any(i => string.IsNullOrWhiteSpace(i.Name)))
+        {
+            return Results.ValidationProblem(new Dictionary<string, string[]> { ["Items"] = ["O nome é obrigatório."] });
+        }
+
+        // Repetir o pedido devolve a lista como está agora, com as contagens.
+        var lists = db.ShoppingLists.Include(l => l.Items);
+        if (await CreateOnce.FindAsync(lists, request.Id, householdId, l => ToDto(l), ct) is { } repeated)
+        {
+            return repeated;
+        }
+
+        var now = clock.GetUtcNow();
         var last = await db.ShoppingLists.Where(l => l.HouseholdId == householdId).MaxAsync(l => (int?)l.Position, ct);
         var list = new ShoppingList
         {
+            Id = request.Id ?? Guid.NewGuid(),
             HouseholdId = householdId,
             Name = request.Name.Trim(),
-            CreatedAt = clock.GetUtcNow(),
+            CreatedAt = now,
             Position = (last ?? -1) + 1,
         };
         db.ShoppingLists.Add(list);
+        db.ShoppingItems.AddRange((request.Items ?? []).Select((item, index) => new ShoppingItem
+        {
+            ListId = list.Id,
+            Name = item.Name.Trim(),
+            Quantity = Clean(item.Quantity),
+            Category = Clean(item.Category),
+            Position = index,
+            AddedByUserId = principal.GetUserId(),
+            CreatedAt = now,
+            UpdatedAt = now,
+        }));
         activity.Capture(householdId, principal.GetUserId(), HouseholdModule.Shopping, $"criou a lista «{list.Name}»");
-        await db.SaveChangesAsync(ct);
+        if (await CreateOnce.SaveAsync(db, lists, request.Id, householdId, l => ToDto(l), ct) is { } raced)
+        {
+            return raced;
+        }
 
-        var dto = new ShoppingListDto(list.Id, householdId, list.Name, 0, 0, list.Position);
+        var dto = ToDto(list);
         await notifier.ShoppingListUpserted(householdId, dto, ct);
 
         return Results.Created($"/api/households/{householdId}/lists/{list.Id}", dto);
     }
+
+    private static ShoppingListDto ToDto(ShoppingList l) =>
+        new(l.Id, l.HouseholdId, l.Name, l.Items.Count, l.Items.Count(i => i.IsChecked), l.Position);
 
     private static async Task<IResult> DeleteList(
         Guid householdId,

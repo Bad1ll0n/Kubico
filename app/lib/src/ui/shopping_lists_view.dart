@@ -9,7 +9,9 @@ import '../api/models.dart';
 import '../l10n/strings.dart';
 import '../realtime/household_realtime.dart';
 import '../shopping/shopping_repository.dart';
+import 'deferred.dart';
 import 'design/components.dart';
+import 'list_templates_screen.dart' deferred as templates;
 import 'theme.dart';
 
 class ShoppingListsView extends StatefulWidget {
@@ -111,7 +113,10 @@ class _ShoppingListsViewState extends State<ShoppingListsView> {
   }
 
   Future<void> _createList() async {
-    final name = await _askName(context);
+    var useTemplate = false;
+    final name = await askListName(context, onTemplate: () => useTemplate = true);
+    if (!mounted) return;
+    if (useTemplate) return _createFromTemplate();
     if (name == null || name.isEmpty) return;
     try {
       final list = await _api.createList(widget.household.id, name);
@@ -120,6 +125,18 @@ class _ShoppingListsViewState extends State<ShoppingListsView> {
     } catch (e) {
       if (mounted) showError(context, e);
     }
+  }
+
+  /// De um modelo: a lista já vem criada do ecrã deles.
+  Future<void> _createFromTemplate() async {
+    final list = await pushDeferred<ShoppingList>(
+      context,
+      templates.loadLibrary,
+      () => templates.ListTemplatesScreen(householdId: widget.household.id),
+    );
+    if (list == null || !mounted) return;
+    _onEvent(ShoppingListUpserted(list));
+    widget.onOpen(list);
   }
 
   Future<void> _deleteList(ShoppingList list) async {
@@ -222,23 +239,79 @@ class _ShoppingListsViewState extends State<ShoppingListsView> {
   }
 }
 
-Future<String?> _askName(BuildContext context) {
-  final controller = TextEditingController();
-  return showDialog<String>(
-    context: context,
-    builder: (context) => AlertDialog(
-      title: Text('Nova lista'.tr),
-      content: TextField(
-        controller: controller,
-        autofocus: true,
-        decoration: InputDecoration(hintText: 'Ex.: Supermercado'.tr),
-        textCapitalization: TextCapitalization.sentences,
-        onSubmitted: (value) => Navigator.pop(context, value.trim()),
-      ),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: Text('Cancelar'.tr)),
-        FilledButton(onPressed: () => Navigator.pop(context, controller.text.trim()), child: Text('Criar'.tr)),
+/// Pergunta o nome de uma lista. Com [onTemplate], oferece também partir de um modelo.
+Future<String?> askListName(
+  BuildContext context, {
+  String? title,
+  String? action,
+  String initial = '',
+  VoidCallback? onTemplate,
+}) => showDialog<String>(
+  context: context,
+  builder: (_) => _ListNameDialog(
+    title: title ?? 'Nova lista'.tr,
+    action: action ?? 'Criar'.tr,
+    initial: initial,
+    onTemplate: onTemplate,
+  ),
+);
+
+/// O campo pertence à janela: só se liberta depois de ela acabar de fechar.
+class _ListNameDialog extends StatefulWidget {
+  const _ListNameDialog({required this.title, required this.action, required this.initial, this.onTemplate});
+
+  final String title;
+  final String action;
+  final String initial;
+  final VoidCallback? onTemplate;
+
+  @override
+  State<_ListNameDialog> createState() => _ListNameDialogState();
+}
+
+class _ListNameDialogState extends State<_ListNameDialog> {
+  late final _name = TextEditingController(text: widget.initial);
+
+  @override
+  void dispose() {
+    _name.dispose();
+    super.dispose();
+  }
+
+  void _submit() => Navigator.pop(context, _name.text.trim());
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    scrollable: true,
+    title: Text(widget.title),
+    content: Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        TextField(
+          controller: _name,
+          autofocus: true,
+          maxLength: 100,
+          decoration: InputDecoration(hintText: 'Ex.: Supermercado'.tr, counterText: ''),
+          textCapitalization: TextCapitalization.sentences,
+          onSubmitted: (_) => _submit(),
+        ),
+        if (widget.onTemplate case final onTemplate?) ...[
+          const SizedBox(height: 12),
+          TextButton.icon(
+            icon: const Icon(Icons.auto_awesome_rounded),
+            label: Text('Usar um modelo'.tr),
+            onPressed: () {
+              onTemplate();
+              Navigator.pop(context);
+            },
+          ),
+        ],
       ],
     ),
-  ).whenComplete(controller.dispose);
+    actions: [
+      TextButton(onPressed: () => Navigator.pop(context), child: Text('Cancelar'.tr)),
+      FilledButton(onPressed: _submit, child: Text(widget.action)),
+    ],
+  );
 }

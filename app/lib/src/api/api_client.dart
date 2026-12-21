@@ -385,8 +385,33 @@ class ApiClient {
   Future<List<ShoppingList>> getLists(String householdId) async =>
       _readable(await _send('GET', '/api/households/$householdId/lists'), ShoppingList.fromJson);
 
-  Future<ShoppingList> createList(String householdId, String name) async =>
-      ShoppingList.fromJson(await _send('POST', '/api/households/$householdId/lists', body: {'name': name}));
+  /// Com [items] (de uma lista-modelo), a lista nasce já com esses artigos; repetir com o mesmo [id] não duplica.
+  Future<ShoppingList> createList(String householdId, String name, {String? id, List<TemplateItem>? items}) async =>
+      ShoppingList.fromJson(
+        await _send(
+          'POST',
+          '/api/households/$householdId/lists',
+          body: {
+            'name': name,
+            'id': ?id,
+            if (items != null) 'items': [for (final i in items) i.toJson()],
+          },
+        ),
+      );
+
+  Future<ListTemplates> getListTemplates(String householdId) async =>
+      ListTemplates.fromJson(await _send('GET', '/api/households/$householdId/list-templates'));
+
+  /// Guarda a lista [listId], com os artigos que tem agora, para voltar a usar.
+  Future<void> saveListTemplate(
+    String householdId, {
+    required String id,
+    required String name,
+    required String listId,
+  }) => _send('POST', '/api/households/$householdId/list-templates', body: {'id': id, 'name': name, 'listId': listId});
+
+  Future<void> deleteListTemplate(String householdId, String templateId) =>
+      _send('DELETE', '/api/households/$householdId/list-templates/$templateId');
 
   Future<void> deleteList(String householdId, String listId) =>
       _send('DELETE', '/api/households/$householdId/lists/$listId');

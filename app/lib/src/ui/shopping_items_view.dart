@@ -16,6 +16,7 @@ import 'design/components.dart';
 import 'first_steps.dart';
 import 'scanner_support.dart';
 import 'shopping_add_dialogs.dart';
+import 'shopping_lists_view.dart' show askListName;
 import 'theme.dart';
 
 /// Artigos de uma lista, sincronizados em tempo real com os outros membros. Funciona sem rede: as alterações
@@ -27,6 +28,7 @@ class ShoppingItemsView extends StatefulWidget {
     required this.list,
     this.showTitle = false,
     this.canEdit = true,
+    this.canManage = false,
     this.voice,
     this.scanBarcode,
   });
@@ -37,6 +39,9 @@ class ShoppingItemsView extends StatefulWidget {
 
   /// Falso para quem só vê as compras: sem adicionar, marcar nem apagar artigos.
   final bool canEdit;
+
+  /// Quem gere as Compras pode guardar a lista como modelo.
+  final bool canManage;
 
   /// O ditado (por omissão, o do sistema).
   final VoiceInput? voice;
@@ -363,6 +368,7 @@ class _ShoppingItemsViewState extends State<ShoppingItemsView> {
           hasLearnedOrder: _insights?.categoryOrder.isNotEmpty ?? false,
           onLearnedOrder: ShoppingOrder.set,
           onRecurring: _showRecurring,
+          onSaveTemplate: widget.canManage ? _saveTemplate : null,
         ),
         if (widget.canEdit && (_insights?.suggestions.isNotEmpty ?? false)) _suggestions(_insights!.suggestions),
         if (widget.canEdit)
@@ -692,6 +698,25 @@ class _ShoppingItemsViewState extends State<ShoppingItemsView> {
   }
 
   /// Os artigos que se repetem nesta lista, para os ver e deixar de repetir.
+  /// Guarda a lista para voltar a usar; antes, envia o que ainda estiver na fila, para o modelo levar tudo.
+  Future<void> _saveTemplate() async {
+    final api = context.read<ApiClient>();
+    final name = await askListName(
+      context,
+      title: 'Guardar como modelo'.tr,
+      action: 'Guardar'.tr,
+      initial: widget.list.name,
+    );
+    if (name == null || name.isEmpty) return;
+    try {
+      await _shopping.sync();
+      await api.saveListTemplate(_householdId, id: newItemId(), name: name, listId: _listId);
+      if (mounted) _tell('Modelo «$name» guardado.'.tr);
+    } catch (e) {
+      if (mounted) showError(context, e);
+    }
+  }
+
   Future<void> _showRecurring() async {
     final api = context.read<ApiClient>();
     List<RecurringItem> items;
@@ -790,12 +815,16 @@ class _ListTools extends StatelessWidget {
     required this.hasLearnedOrder,
     required this.onLearnedOrder,
     required this.onRecurring,
+    this.onSaveTemplate,
   });
 
   final bool learnedOrder;
   final bool hasLearnedOrder;
   final ValueChanged<bool> onLearnedOrder;
   final VoidCallback onRecurring;
+
+  /// Null para quem não gere as Compras.
+  final VoidCallback? onSaveTemplate;
 
   @override
   Widget build(BuildContext context) {
@@ -806,6 +835,7 @@ class _ListTools extends StatelessWidget {
         icon: const Icon(Icons.tune_rounded),
         onSelected: (value) => switch (value) {
           'order' => onLearnedOrder(!learnedOrder),
+          'template' => onSaveTemplate?.call(),
           _ => onRecurring(),
         },
         itemBuilder: (_) => [
@@ -816,6 +846,7 @@ class _ListTools extends StatelessWidget {
             child: Text('Pela ordem em que costumo comprar'.tr),
           ),
           PopupMenuItem(value: 'recurring', child: Text('Artigos que se repetem'.tr)),
+          if (onSaveTemplate != null) PopupMenuItem(value: 'template', child: Text('Guardar como modelo'.tr)),
         ],
       ),
     );

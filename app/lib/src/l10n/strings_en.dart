@@ -1468,4 +1468,22 @@ const englishTexts = <String, String>{
   'Acaba às {0}': 'Ends at {0}',
   'Aulas das {0} às {1}': 'Lessons from {0} to {1}',
   'Feito: {0}': 'Done: {0}',
+  'Listas-modelo': 'List templates',
+  'Da nossa casa': 'From our home',
+  'Prontas a usar': 'Ready to use',
+  'Usar um modelo': 'Use a template',
+  'Guardar como modelo': 'Save as template',
+  'Modelo «{0}» guardado.': 'Template “{0}” saved.',
+  'Ainda não guardaram nenhum. Abre uma lista e escolhe «Guardar como modelo» nas opções.':
+      'None saved yet. Open a list and choose “Save as template” in its options.',
+  'O modelo deixa de aparecer a toda a casa. As listas já criadas ficam como estão.':
+      'The template disappears for the whole home. Lists already created stay as they are.',
+  'Apagar modelo': 'Delete template',
+  'Escreve o nome da lista.': 'Write the list name.',
+  'Nome da lista': 'List name',
+  'Tirar tudo': 'Clear all',
+  'Escolher tudo': 'Select all',
+  'Criar lista vazia': 'Create empty list',
+  'Criar com 1 artigo': 'Create with 1 item',
+  'Criar com {0} artigos': 'Create with {0} items',
 };

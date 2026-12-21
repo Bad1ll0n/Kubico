@@ -466,7 +466,12 @@ class _HomeScreenState extends State<HomeScreen> {
       MaterialPageRoute<void>(
         builder: (_) => Scaffold(
           appBar: AppBar(title: Text(list.name)),
-          body: ShoppingItemsView(householdId: list.householdId, list: list, canEdit: access?.canParticipate ?? true),
+          body: ShoppingItemsView(
+            householdId: list.householdId,
+            list: list,
+            canEdit: access?.canParticipate ?? true,
+            canManage: access?.canManage ?? false,
+          ),
         ),
       ),
     );
@@ -504,6 +509,7 @@ class _HomeScreenState extends State<HomeScreen> {
                             list: _selectedList!,
                             showTitle: true,
                             canEdit: household.accessTo(HouseholdModule.shopping).canParticipate,
+                            canManage: household.accessTo(HouseholdModule.shopping).canManage,
                           ),
                   ),
                 ],

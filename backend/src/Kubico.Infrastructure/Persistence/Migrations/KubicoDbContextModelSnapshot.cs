@@ -2091,6 +2091,33 @@ namespace Kubico.Infrastructure.Persistence.Migrations
                     b.ToTable("HouseholdProducts");
                 });
 
+            modelBuilder.Entity("Kubico.Domain.Shopping.ListTemplate", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("CreatedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("HouseholdId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("HouseholdId");
+
+                    b.ToTable("ListTemplates");
+                });
+
             modelBuilder.Entity("Kubico.Domain.Shopping.ProductInfo", b =>
                 {
                     b.Property<string>("Barcode")
@@ -3226,6 +3253,43 @@ namespace Kubico.Infrastructure.Persistence.Migrations
                         .HasForeignKey("HouseholdId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("Kubico.Domain.Shopping.ListTemplate", b =>
+                {
+                    b.HasOne("Kubico.Domain.Households.Household", null)
+                        .WithMany()
+                        .HasForeignKey("HouseholdId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.OwnsMany("Kubico.Domain.Shopping.ListTemplateItem", "Items", b1 =>
+                        {
+                            b1.Property<Guid>("ListTemplateId");
+
+                            b1.Property<int>("__synthesizedOrdinal")
+                                .ValueGeneratedOnAdd();
+
+                            b1.Property<string>("Category");
+
+                            b1.Property<string>("Name")
+                                .IsRequired();
+
+                            b1.Property<string>("Quantity");
+
+                            b1.HasKey("ListTemplateId", "__synthesizedOrdinal");
+
+                            b1.ToTable("ListTemplates");
+
+                            b1
+                                .ToJson("Items")
+                                .HasColumnType("jsonb");
+
+                            b1.WithOwner()
+                                .HasForeignKey("ListTemplateId");
+                        });
+
+                    b.Navigation("Items");
                 });
 
             modelBuilder.Entity("Kubico.Domain.Shopping.PurchaseRecord", b =>

@@ -10,6 +10,7 @@ import 'school_models.dart';
 
 export 'budget_models.dart';
 export 'health_models.dart';
+export 'list_template_models.dart';
 export 'payment_models.dart';
 export 'school_models.dart';
 

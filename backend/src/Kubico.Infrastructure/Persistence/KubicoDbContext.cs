@@ -67,6 +67,7 @@ public class KubicoDbContext(DbContextOptions<KubicoDbContext> options) : DbCont
     public DbSet<Kubico.Domain.Health.HealthProfile> HealthProfiles => Set<Kubico.Domain.Health.HealthProfile>();
     public DbSet<Kubico.Domain.Health.Medication> Medications => Set<Kubico.Domain.Health.Medication>();
     public DbSet<Kubico.Domain.Health.MedicationDose> MedicationDoses => Set<Kubico.Domain.Health.MedicationDose>();
+    public DbSet<ListTemplate> ListTemplates => Set<ListTemplate>();
     public DbSet<Kubico.Domain.School.SchoolCard> SchoolCards => Set<Kubico.Domain.School.SchoolCard>();
     public DbSet<Kubico.Domain.School.SchoolLesson> SchoolLessons => Set<Kubico.Domain.School.SchoolLesson>();
     public DbSet<Kubico.Domain.School.SchoolWork> SchoolWorks => Set<Kubico.Domain.School.SchoolWork>();
@@ -218,6 +219,14 @@ public class KubicoDbContext(DbContextOptions<KubicoDbContext> options) : DbCont
             e.Property(l => l.Name).HasMaxLength(100);
             e.HasIndex(l => l.HouseholdId);
             e.HasOne(l => l.Household).WithMany().HasForeignKey(l => l.HouseholdId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<ListTemplate>(e =>
+        {
+            e.Property(t => t.Name).HasMaxLength(ListTemplate.MaxName);
+            e.HasIndex(t => t.HouseholdId);
+            e.OwnsMany(t => t.Items, i => i.ToJson());
+            e.HasOne<Household>().WithMany().HasForeignKey(t => t.HouseholdId).OnDelete(DeleteBehavior.Cascade);
         });
 
         modelBuilder.Entity<ShoppingItem>(e =>

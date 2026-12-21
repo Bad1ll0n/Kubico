@@ -314,6 +314,7 @@ api.MapTodayEndpoints();
 api.MapChildProfileEndpoints();
 api.MapChildSignInEndpoints();
 api.MapShoppingEndpoints();
+api.MapListTemplateEndpoints();
 api.MapShoppingInsightsEndpoints();
 api.MapMealEndpoints();
 api.MapExpenseEndpoints();
