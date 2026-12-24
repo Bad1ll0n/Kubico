@@ -690,21 +690,25 @@ class _HouseholdSwitcher extends StatelessWidget {
           PopupMenuItem(value: '_add', child: Text('Adicionar casa…'.tr)),
         ],
       ],
-      // Uma pílula, para se ver que se pode tocar para mudar de casa.
+      borderRadius: BorderRadius.circular(KubicoRadius.lg),
+      // Discreto, para não competir com o título do ecrã: a seta diz que se pode tocar, e a zona de toque tem 48 px.
       child: Container(
-        padding: const EdgeInsets.fromLTRB(4, 4, 6, 4),
-        decoration: BoxDecoration(
-          color: Theme.of(context).colorScheme.surfaceContainerHighest,
-          borderRadius: BorderRadius.circular(999),
-        ),
+        constraints: const BoxConstraints(minHeight: kMinInteractiveDimension),
+        padding: const EdgeInsets.symmetric(horizontal: 6),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
             // O símbolo do Kubico, para se saber logo em que app se está.
-            const ExcludeSemantics(child: KubicoMark(size: 28)),
+            const ExcludeSemantics(child: KubicoMark(size: 24)),
             const SizedBox(width: 8),
-            Flexible(child: Text(current.name, overflow: TextOverflow.ellipsis)),
-            const Icon(Icons.arrow_drop_down_rounded),
+            Flexible(
+              child: Text(
+                current.name,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+            ),
+            const Icon(Icons.arrow_drop_down_rounded, size: 20),
           ],
         ),
       ),
