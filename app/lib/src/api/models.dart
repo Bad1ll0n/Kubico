@@ -2747,6 +2747,8 @@ class NotificationPreferences {
     this.morningSummary = true,
     this.morningAt = (hour: 7, minute: 30),
     this.weeklySummary = true,
+    this.weeklyEmail = false,
+    this.emailAvailable = false,
   });
 
   final NotificationDelivery delivery;
@@ -2762,6 +2764,12 @@ class NotificationPreferences {
   /// O resumo da semana (domingo às 19h), para quem gere as tarefas.
   final bool weeklySummary;
 
+  /// O resumo semanal por email (domingo às 19h): o que a pessoa tem nos 7 dias seguintes.
+  final bool weeklyEmail;
+
+  /// Se o servidor manda emails e a pessoa tem um (as crianças não têm). Só vem do servidor.
+  final bool emailAvailable;
+
   factory NotificationPreferences.fromJson(Map<String, dynamic> json) => NotificationPreferences(
     delivery: NotificationDelivery.fromApi(json['delivery'] as String),
     digestAt: _time(json['digestAt'] as String),
@@ -2771,6 +2779,8 @@ class NotificationPreferences {
     morningSummary: json['morningSummary'] as bool? ?? true,
     morningAt: json['morningAt'] == null ? (hour: 7, minute: 30) : _time(json['morningAt'] as String),
     weeklySummary: json['weeklySummary'] as bool? ?? true,
+    weeklyEmail: json['weeklyEmail'] as bool? ?? false,
+    emailAvailable: json['emailAvailable'] as bool? ?? false,
   );
 
   Map<String, dynamic> toJson() => {
@@ -2782,6 +2792,7 @@ class NotificationPreferences {
     'morningSummary': morningSummary,
     'morningAt': _timeJson(morningAt),
     'weeklySummary': weeklySummary,
+    'weeklyEmail': weeklyEmail,
   };
 }
 

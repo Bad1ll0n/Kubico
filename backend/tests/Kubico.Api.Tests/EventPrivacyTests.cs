@@ -617,7 +617,7 @@ public sealed class EventPrivacyTests : IDisposable
         [
             "Activity/ActivityLog.cs", "Auth/AccountEndpoints.cs", "Calendar/CalendarEndpoints.cs", "Calendar/CalendarFeedEndpoints.cs",
             "Calendar/CalendarVisibility.cs", "Calendar/FreeTimeEndpoints.cs", "Calendar/Sync/CalendarSyncService.cs", "Common/Maintenance.cs",
-            "Households/MembershipService.cs", "Notifications/ReminderService.cs",
+            "Households/MembershipService.cs", "Notifications/ReminderService.cs", "Notifications/WeeklyEmailService.cs",
         ];
         var found = Directory.EnumerateFiles(api, "*.cs", SearchOption.AllDirectories)
             .Select(f => (Path: Path.GetRelativePath(api, f).Replace('\\', '/'), File: f))

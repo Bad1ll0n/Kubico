@@ -1514,6 +1514,9 @@ namespace Kubico.Infrastructure.Persistence.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
 
+                    b.Property<bool>("WeeklyEmail")
+                        .HasColumnType("boolean");
+
                     b.Property<bool>("WeeklySummary")
                         .HasColumnType("boolean");
 

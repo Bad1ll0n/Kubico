@@ -64,10 +64,12 @@ builder.Services.AddScoped<NotificationDispatcher>();
 builder.Services.AddScoped<MaintenanceService>();
 builder.Services.AddScoped<ReminderService>();
 builder.Services.AddScoped<RecurringItemsService>();
+builder.Services.AddScoped<WeeklyEmailService>();
 if (builder.Configuration.GetValue("Reminders:Enabled", true))
 {
     // Lembretes, resumos e mesada por pagar, de minuto a minuto: ver ReminderService.
     builder.Services.AddHostedService<ReminderWorker>();
+    builder.Services.AddHostedService<WeeklyEmailWorker>();
 }
 
 if (builder.Configuration.GetValue("Maintenance:Enabled", true))
@@ -343,6 +345,7 @@ api.MapCalendarSyncEndpoints();
 api.MapRewardEndpoints();
 api.MapAllowanceEndpoints();
 api.MapNotificationEndpoints();
+api.MapWeeklyEmailEndpoints();
 api.MapFeedbackEndpoints();
 
 // A ligação fecha quando o token de acesso expira (a app volta a ligar com um novo, se a sessão continuar ativa).

@@ -1499,5 +1499,9 @@
   "Há um ano": "One year ago",
   "Há {0} anos": "{0} years ago",
   "Há um mês": "One month ago",
-  "Há {0} meses": "{0} months ago"
+  "Há {0} meses": "{0} months ago",
+  "A minha semana por email": "My week by email",
+  "Ao domingo às 19h: o que tens nos 7 dias seguintes. Vai sem valores, sem nada de saúde e sem o título dos eventos privados.": "On Sundays at 7 pm: what you have in the next 7 days. It leaves out amounts, anything about health and the titles of private events.",
+  "Enviar-me um exemplo agora": "Send me an example now",
+  "Exemplo enviado. Vê o teu email.": "Example sent. Check your email."
 }

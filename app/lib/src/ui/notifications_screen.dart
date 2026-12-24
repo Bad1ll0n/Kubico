@@ -6,6 +6,7 @@ import '../api/models.dart';
 import '../l10n/strings.dart';
 import '../notifications/notification_center.dart';
 import '../notifications/open_notification.dart';
+import '../session/session_controller.dart';
 import 'dates_pt.dart';
 import 'design/components.dart';
 import 'theme.dart';
@@ -142,6 +143,8 @@ class _NotificationPreferencesScreenState extends State<NotificationPreferencesS
   var _morning = true;
   var _morningAt = const TimeOfDay(hour: 7, minute: 30);
   var _weekly = true;
+  var _weeklyEmail = false;
+  var _sendingExample = false;
   Object? _error;
   var _saving = false;
 
@@ -167,6 +170,7 @@ class _NotificationPreferencesScreenState extends State<NotificationPreferencesS
         _morning = preferences.morningSummary;
         _morningAt = _toTime(preferences.morningAt);
         _weekly = preferences.weeklySummary;
+        _weeklyEmail = preferences.weeklyEmail;
       });
     } catch (e) {
       if (mounted) setState(() => _error = e);
@@ -186,6 +190,7 @@ class _NotificationPreferencesScreenState extends State<NotificationPreferencesS
           morningSummary: _morning,
           morningAt: _fromTime(_morningAt),
           weeklySummary: _weekly,
+          weeklyEmail: _weeklyEmail,
         ),
       );
       if (!mounted) return;
@@ -198,6 +203,19 @@ class _NotificationPreferencesScreenState extends State<NotificationPreferencesS
     }
   }
 
+  Future<void> _sendExample() async {
+    setState(() => _sendingExample = true);
+    try {
+      await _api.sendWeeklyEmailExample();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Exemplo enviado. Vê o teu email.'.tr)));
+    } catch (e) {
+      if (mounted) showError(context, e);
+    } finally {
+      if (mounted) setState(() => _sendingExample = false);
+    }
+  }
+
   Future<void> _pick(TimeOfDay initial, ValueChanged<TimeOfDay> apply) async {
     final picked = await showTimePicker(context: context, initialTime: initial);
     if (picked != null) setState(() => apply(picked));
@@ -207,6 +225,7 @@ class _NotificationPreferencesScreenState extends State<NotificationPreferencesS
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final localizations = MaterialLocalizations.of(context);
+    final email = context.read<SessionController?>()?.user?.email;
     String time(TimeOfDay t) => localizations.formatTimeOfDay(t, alwaysUse24HourFormat: true);
 
     return Scaffold(
@@ -278,6 +297,25 @@ class _NotificationPreferencesScreenState extends State<NotificationPreferencesS
                   value: _weekly,
                   onChanged: (value) => setState(() => _weekly = value),
                 ),
+                if (_saved!.emailAvailable) ...[
+                  SwitchListTile(
+                    title: Text('A minha semana por email'.tr),
+                    subtitle: Text(
+                      'Ao domingo às 19h: o que tens nos 7 dias seguintes. Vai sem valores, sem nada de saúde e sem o título dos eventos privados.'
+                          .tr,
+                    ),
+                    value: _weeklyEmail,
+                    onChanged: (value) => setState(() => _weeklyEmail = value),
+                  ),
+                  if (_weeklyEmail)
+                    ListTile(
+                      leading: const Icon(Icons.mail_outline_rounded),
+                      title: Text('Enviar-me um exemplo agora'.tr),
+                      subtitle: email == null ? null : Text(email),
+                      enabled: !_sendingExample,
+                      onTap: _sendExample,
+                    ),
+                ],
                 const SizedBox(height: 16),
                 Text('Todos os avisos aparecem também aqui na app, no sino.'.tr, style: theme.textTheme.bodySmall),
                 const SizedBox(height: 24),

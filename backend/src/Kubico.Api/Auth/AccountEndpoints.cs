@@ -159,6 +159,7 @@ public static class AccountEndpoints
                 {
                     Envio = p.Delivery.ToString(), ResumoAs = p.DigestAt, SilencioDas = p.QuietFrom, SilencioAte = p.QuietUntil,
                     Fuso = p.TimeZoneId, ResumoDaManha = p.MorningSummary, ResumoDaManhaAs = p.MorningAt, ResumoDaSemana = p.WeeklySummary,
+                    ResumoPorEmail = p.WeeklyEmail,
                 })
                 .SingleOrDefaultAsync(ct),
             Telemoveis = await db.PushDevices.AsNoTracking()

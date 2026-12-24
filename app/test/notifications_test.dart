@@ -33,6 +33,7 @@ Map<String, dynamic> _notification(String id, String title, {bool read = false})
 class _Server {
   final requests = <String>[];
   Map<String, dynamic>? savedPreferences;
+  var emailAvailable = false;
 
   late final client = MockClient((request) async {
     final path = request.url.path;
@@ -51,8 +52,10 @@ class _Server {
         'quietFrom': null,
         'quietUntil': null,
         'timeZoneId': 'Europe/Lisbon',
+        'emailAvailable': emailAvailable,
       });
     }
+    if (path == '/api/notifications/weekly-email/example') return http.Response('', 204);
     if (path == '/api/notifications/preferences') {
       savedPreferences = jsonDecode(request.body) as Map<String, dynamic>;
       return _json(savedPreferences!);
@@ -158,7 +161,37 @@ void main() {
       'morningSummary': false,
       'morningAt': '07:30:00',
       'weeklySummary': true,
+      'weeklyEmail': false,
     });
     expect(find.text('Preferências guardadas.'), findsOneWidget);
+  });
+
+  testWidgets('a semana por email liga-se, pede-se um exemplo, e não aparece quando não há email', (tester) async {
+    final server = _Server()..emailAvailable = true;
+    await _pump(tester, server);
+    Future<void> tap(Finder what) async {
+      await tester.scrollUntilVisible(what, 200, scrollable: find.byType(Scrollable).last);
+      await tester.tap(what);
+      await tester.pumpAndSettle();
+    }
+
+    await tester.tap(find.byType(NotificationsBell));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Como receber os avisos'));
+    await tester.pumpAndSettle();
+    expect(find.text('Enviar-me um exemplo agora'), findsNothing);
+    await tap(find.text('A minha semana por email'));
+    await tap(find.text('Enviar-me um exemplo agora'));
+    expect(server.requests.last, startsWith('POST /api/notifications/weekly-email/example'));
+    expect(find.text('Exemplo enviado. Vê o teu email.'), findsOneWidget);
+    await tester.pumpAndSettle(const Duration(seconds: 5));
+    await tap(find.text('Guardar'));
+    expect(server.savedPreferences!['weeklyEmail'], isTrue);
+
+    server.emailAvailable = false;
+    await tester.tap(find.byTooltip('Como receber os avisos'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('Guardar'), 200, scrollable: find.byType(Scrollable).last);
+    expect(find.text('A minha semana por email'), findsNothing);
   });
 }

@@ -5,7 +5,7 @@ using System.Threading.Channels;
 namespace Kubico.Api.Common;
 
 /// <summary>
-/// O email do Kubico (por agora, só a recuperação da palavra-passe). Qualquer fornecedor com SMTP serve:
+/// O email do Kubico: a recuperação da palavra-passe e o resumo semanal. Qualquer fornecedor com SMTP serve:
 /// <c>Email:Smtp:Host</c>, <c>Port</c> (587), <c>User</c>, <c>Password</c>, <c>UseTls</c> (STARTTLS) e <c>Email:From</c>.
 /// Sem <c>Email:Smtp:Host</c>, não há email e a recuperação diz que não está disponível. No <c>docker-compose</c>, o
 /// Mailpit faz de caixa de correio para testar (http://localhost:8025).
@@ -27,7 +27,14 @@ public sealed class EmailOptions
     }
 }
 
-public sealed record EmailMessage(string To, string Subject, string Body);
+/// <summary>
+/// Um email em texto simples e, se houver, também em HTML. Com <c>UnsubscribeUrl</c>, o programa de email mostra o seu
+/// "anular subscrição" (RFC 8058).
+/// </summary>
+public sealed record EmailMessage(string To, string Subject, string Body, string? Html = null, string? UnsubscribeUrl = null);
+
+/// <summary>O endereço de destino não serve ou recusou o email: não vale a pena insistir.</summary>
+public sealed class EmailRejectedException(Exception inner) : Exception("O endereço recusou o email.", inner);
 
 public interface IEmailSender
 {
@@ -39,15 +46,41 @@ public sealed class SmtpEmailSender(Microsoft.Extensions.Options.IOptions<EmailO
     public async Task SendAsync(EmailMessage message, CancellationToken ct)
     {
         var o = options.Value;
-        using var client = new SmtpClient(o.Smtp.Host, o.Smtp.Port) { EnableSsl = o.Smtp.UseTls, Timeout = 30_000 };
+        using var client = new SmtpClient(o.Smtp.Host, o.Smtp.Port) { EnableSsl = o.Smtp.UseTls };
         if (!string.IsNullOrEmpty(o.Smtp.User))
         {
             client.Credentials = new NetworkCredential(o.Smtp.User, o.Smtp.Password);
         }
 
         using var mail = new MailMessage { From = new MailAddress(o.From), Subject = message.Subject, Body = message.Body };
-        mail.To.Add(message.To);
-        await client.SendMailAsync(mail, ct);
+        if (message.Html is { } html)
+        {
+            // O texto simples é o corpo; o HTML, a alternativa que os programas de email preferem.
+            mail.AlternateViews.Add(AlternateView.CreateAlternateViewFromString(html, System.Text.Encoding.UTF8, "text/html"));
+        }
+
+        if (message.UnsubscribeUrl is { } url)
+        {
+            mail.Headers.Add("List-Unsubscribe", $"<{url}>");
+            mail.Headers.Add("List-Unsubscribe-Post", "List-Unsubscribe=One-Click");
+        }
+
+        // O Timeout do SmtpClient não conta nos envios assíncronos: um servidor que não responde prendia a fila.
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(TimeSpan.FromSeconds(30));
+        try
+        {
+            mail.To.Add(message.To);
+            await client.SendMailAsync(mail, limit.Token);
+        }
+        catch (Exception e) when (e is FormatException or SmtpFailedRecipientException)
+        {
+            throw new EmailRejectedException(e);
+        }
+        catch (OperationCanceledException e) when (!ct.IsCancellationRequested)
+        {
+            throw new TimeoutException("O servidor de email não respondeu.", e);
+        }
     }
 }
 

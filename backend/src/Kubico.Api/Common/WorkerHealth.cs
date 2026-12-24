@@ -15,6 +15,7 @@ public sealed class WorkerHealth(TimeProvider clock, ILogger<WorkerHealth> logge
     public const string Maintenance = "Limpezas";
     public const string CalendarSync = "Calendários ligados";
     public const string SmartHome = "Casa inteligente";
+    public const string WeeklyEmail = "Resumo por email";
 
     /// <summary>Um trabalho conta como parado se falhar ou não correr durante três voltas seguidas, e mais este tempo.</summary>
     public static readonly TimeSpan Grace = TimeSpan.FromMinutes(2);

@@ -76,6 +76,9 @@ public enum NotificationKind
 
     /// <summary>Uma votação fechou, com o resultado.</summary>
     PollClosed = 24,
+
+    /// <summary>O resumo semanal por email: só reserva o envio (<see cref="SentReminder"/>), nunca é um aviso na app.</summary>
+    WeeklyEmail = 25,
 }
 
 /// <summary>
@@ -162,6 +165,12 @@ public class NotificationPreferences
 
     /// <summary>O resumo da semana (domingo às 19h), para quem gere as tarefas.</summary>
     public bool WeeklySummary { get; set; } = true;
+
+    /// <summary>
+    /// O resumo semanal por email (domingo às 19h): o que a pessoa tem nos 7 dias seguintes. Desligado por omissão: sai da
+    /// app para um serviço de email.
+    /// </summary>
+    public bool WeeklyEmail { get; set; }
 
     public DateTimeOffset? LastDigestAt { get; set; }
 

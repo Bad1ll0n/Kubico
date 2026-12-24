@@ -133,6 +133,10 @@ O CI (`.github/workflows/ci.yml`) corre build com `-warnaserror`, testes, `dart 
   - **Dados sensíveis**: `SensitiveText` recusa IBAN, cartões e credenciais no nome e nas notas. A referência Multibanco guarda-se cifrada, pede-se à parte (a app não a guarda no aparelho) e apaga-se 1 dia depois de paga.
   - **Avisos** (`ReminderService`, `PaymentReminder`, às 9h): antes e no próprio dia, 1 e 7 dias de atraso, e a tempo de decidir (30 e 7 dias antes do prazo para cancelar, 3 numa experiência). Entram também no resumo da manhã, no Hoje (atrasados e 7 dias), no calendário e na exportação. Sair da casa apaga os pessoais e tira a pessoa das divisões.
   - **App**: `PaymentsChanged` recarrega a lista; os valores escondem-se por aparelho (`PaymentAmounts`); um valor que varia pergunta quanto foi ao pagar.
+- **A minha semana por email** (`Notifications/WeeklyEmailService.cs`, `WeeklyEmailContent.cs`): ao domingo às 19h (fuso da casa; recupera até segunda ao meio-dia), um email por casa com o que a pessoa tem nos 7 dias seguintes. Desligado por omissão (`NotificationPreferences.WeeklyEmail`); liga-se em "Como receber os avisos", que também manda um exemplo (5 por dia). As crianças não têm email.
+  - O email passa por serviços de fora: leva só o que a pessoa vê na app, os eventos escondidos vão como "Compromisso", os pagamentos sem valores (os pessoais sem nome), e a saúde nunca vai. Uma área nova só entra aqui com a mesma regra.
+  - Sai do `WeeklyEmailWorker` (de 5 em 5 minutos, à parte dos lembretes) diretamente pelo `IEmailSender`: reserva um `SentReminder`, e larga a reserva se o envio falhar; um endereço recusado (`EmailRejectedException`) não se repete.
+  - "Deixar de receber" (`/api/email/unsubscribe?token=`, cifrado com o Data Protection, sem sessão): o GET só pergunta, o POST desliga (é também o "anular subscrição" dos programas de email, RFC 8058). As páginas do navegador fazem-se com o `WebPage`.
 - Cada funcionalidade nova leva testes de integração no backend (incluindo permissões e isolamento entre casas) e testes na app.
 
 ## Estado e próximos passos

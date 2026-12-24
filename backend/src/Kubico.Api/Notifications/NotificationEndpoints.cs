@@ -5,6 +5,7 @@ using Kubico.Api.Realtime;
 using Kubico.Domain.Notifications;
 using Kubico.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 
 namespace Kubico.Api.Notifications;
 
@@ -21,7 +22,9 @@ public record NotificationPreferencesDto(
     string TimeZoneId,
     bool MorningSummary = true,
     TimeOnly? MorningAt = null,
-    bool WeeklySummary = true);
+    bool WeeklySummary = true,
+    bool? WeeklyEmail = null,
+    bool? EmailAvailable = null);
 
 public record RegisterDeviceRequest(
     [property: Required, StringLength(512, MinimumLength = 1)] string Token,
@@ -82,16 +85,17 @@ public static class NotificationEndpoints
         return Results.NoContent();
     }
 
-    private static async Task<IResult> GetPreferences(ClaimsPrincipal principal, KubicoDbContext db, CancellationToken ct)
+    private static async Task<IResult> GetPreferences(
+        ClaimsPrincipal principal, KubicoDbContext db, IOptions<EmailOptions> email, CancellationToken ct)
     {
         var userId = principal.GetUserId();
         var preferences = await db.NotificationPreferences.AsNoTracking().SingleOrDefaultAsync(p => p.UserId == userId, ct)
             ?? new NotificationPreferences { UserId = userId };
-        return Results.Ok(ToDto(preferences));
+        return Results.Ok(ToDto(preferences, await CanEmailAsync(db, email, userId, ct)));
     }
 
     private static async Task<IResult> SavePreferences(
-        NotificationPreferencesDto request, ClaimsPrincipal principal, KubicoDbContext db, CancellationToken ct)
+        NotificationPreferencesDto request, ClaimsPrincipal principal, KubicoDbContext db, IOptions<EmailOptions> email, CancellationToken ct)
     {
         var errors = new Dictionary<string, string[]>();
         if ((request.QuietFrom is null) != (request.QuietUntil is null) || (request.QuietFrom is { } from && from == request.QuietUntil))
@@ -129,9 +133,12 @@ public static class NotificationEndpoints
         }
 
         preferences.WeeklySummary = request.WeeklySummary;
+        // Uma app antiga não o manda: fica como estava.
+        var canEmail = await CanEmailAsync(db, email, userId, ct);
+        preferences.WeeklyEmail = (request.WeeklyEmail ?? preferences.WeeklyEmail) && (canEmail || preferences.WeeklyEmail);
         preferences.NextPushAt = null; // As horas mudaram: o envio volta a olhar para os avisos desta pessoa já.
         await db.SaveChangesAsync(ct);
-        return Results.Ok(ToDto(preferences));
+        return Results.Ok(ToDto(preferences, canEmail));
     }
 
     /// <summary>
@@ -184,6 +191,11 @@ public static class NotificationEndpoints
         return Results.NoContent();
     }
 
-    private static NotificationPreferencesDto ToDto(NotificationPreferences p) =>
-        new(p.Delivery, p.DigestAt, p.QuietFrom, p.QuietUntil, p.TimeZoneId, p.MorningSummary, p.MorningAt, p.WeeklySummary);
+    /// <summary>Se o servidor manda emails e a pessoa tem um (as crianças não têm).</summary>
+    private static async Task<bool> CanEmailAsync(KubicoDbContext db, IOptions<EmailOptions> email, Guid userId, CancellationToken ct) =>
+        email.Value.Enabled && await db.Users.AnyAsync(u => u.Id == userId && u.Email != null, ct);
+
+    private static NotificationPreferencesDto ToDto(NotificationPreferences p, bool canEmail) =>
+        new(p.Delivery, p.DigestAt, p.QuietFrom, p.QuietUntil, p.TimeZoneId, p.MorningSummary, p.MorningAt, p.WeeklySummary,
+            p.WeeklyEmail, canEmail);
 }

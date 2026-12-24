@@ -1424,6 +1424,9 @@ class ApiClient {
         await _send('PUT', '/api/notifications/preferences', body: preferences.toJson()) as Map<String, dynamic>,
       );
 
+  /// Manda já para o email da pessoa um exemplo do resumo semanal.
+  Future<void> sendWeeklyEmailExample() => _send('POST', '/api/notifications/weekly-email/example');
+
   /// O token push deste telemóvel (do Firebase), para receber os avisos fora da app.
   Future<void> registerPushDevice(String token, String platform) =>
       _send('POST', '/api/notifications/devices', body: {'token': token, 'platform': platform});
