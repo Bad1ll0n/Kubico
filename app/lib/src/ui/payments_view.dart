@@ -12,9 +12,11 @@ import '../shopping/shopping_repository.dart' show newItemId;
 import 'dates_pt.dart';
 import 'deferred.dart';
 import 'design/components.dart';
+import 'design/house.dart';
 import 'payment_amounts.dart';
 import 'payment_dialogs.dart';
 import 'payment_editor.dart' deferred as editor;
+import 'room_status.dart';
 import 'theme.dart';
 
 IconData paymentIcon(PaymentCategory category) => switch (category) {
@@ -353,6 +355,8 @@ class _PaymentsViewState extends State<PaymentsView> {
   Widget _content(BuildContext context, _Data data) {
     final overview = data.overview;
     final today = overview.today;
+    final me = context.read<SessionController>().user?.id;
+    RoomStatus.report(context, _householdId, HouseRoomKind.money, RoomStatus.money(overview.due, me: me, today: today));
     final nextWeek = DateTime(today.year, today.month, today.day + 7);
     final late = [...overview.due.where((d) => d.state == DueState.overdue)];
     final toConfirm = [...overview.due.where((d) => d.state == DueState.toConfirm)];

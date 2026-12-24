@@ -36,6 +36,7 @@ import 'onboarding_screen.dart';
 import 'pets_screen.dart' deferred as pets;
 import 'polls_screen.dart' deferred as polls;
 import 'rewards_view.dart';
+import 'room_status.dart';
 import 'school_screen.dart' deferred as school;
 import 'settings_screen.dart' deferred as settings;
 import 'shopping_items_view.dart';
@@ -73,6 +74,9 @@ class _HomeScreenState extends State<HomeScreen> {
 
   /// Quantas vezes um aviso ou o Hoje pediram os pagamentos (o Dinheiro volta a esse separador).
   var _paymentsRequests = 0;
+
+  /// O que cada área diz que lá se passa, para o topo dela.
+  final RoomStatuses _statuses = ValueNotifier(const {});
   SessionController? _session;
   StreamSubscription<HouseholdEvent>? _membership;
 
@@ -192,6 +196,7 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void dispose() {
     _membership?.cancel();
+    _statuses.dispose();
     OpenNotification.requested.removeListener(_openNotification);
     _session?.justCreated.removeListener(_showFirstSteps);
     super.dispose();
@@ -549,8 +554,14 @@ class _HomeScreenState extends State<HomeScreen> {
             : Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  RoomHeader(kind: room, title: section!.label),
-                  Expanded(child: content),
+                  ValueListenableBuilder(
+                    valueListenable: _statuses,
+                    builder: (_, statuses, _) =>
+                        RoomHeader(kind: room, title: section!.label, status: statuses[(household.id, room)]),
+                  ),
+                  Expanded(
+                    child: RoomStatusScope(statuses: _statuses, child: content),
+                  ),
                 ],
               );
 

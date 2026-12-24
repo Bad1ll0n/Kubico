@@ -452,7 +452,11 @@ class _NewMemoryScreenState extends State<NewMemoryScreen> {
             maxLines: 6,
             maxLength: 1000,
             textCapitalization: TextCapitalization.sentences,
-            decoration: InputDecoration(labelText: 'O que aconteceu? (opcional com fotografia)'.tr),
+            decoration: InputDecoration(
+              labelText: 'O que aconteceu?'.tr,
+              helperText: 'Com uma fotografia, é opcional.'.tr,
+              helperMaxLines: 2,
+            ),
             onChanged: (_) => setState(() {}),
           ),
           const SizedBox(height: KubicoSpace.s8),

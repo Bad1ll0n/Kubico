@@ -26,6 +26,19 @@ Widget _app({bool reduceMotion = false}) => MaterialApp(
 );
 
 void main() {
+  test('a linha das caixas de texto é inteira, com ou sem etiqueta, e a meio da animação', () {
+    const border = FieldBorder(borderSide: BorderSide(width: 2));
+    const rect = Rect.fromLTWH(0, 0, 200, 56);
+    final between = ShapeBorder.lerp(const FieldBorder(), border, 0.5);
+    expect(between, isA<FieldBorder>());
+    expect(
+      (Canvas canvas) =>
+          border.paint(canvas, rect, gapStart: 12, gapExtent: 60, gapPercentage: 1, textDirection: TextDirection.ltr),
+      // Um só retângulo; com o intervalo, seria um caminho aberto.
+      paints..rrect(),
+    );
+  });
+
   testWidgets('concluir com pontos mostra a estrela com "+5", que desaparece sozinha', (tester) async {
     await tester.pumpWidget(_app());
 

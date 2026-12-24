@@ -12,7 +12,9 @@ import '../session/session_controller.dart';
 import 'allowance_section.dart';
 import 'dates_pt.dart';
 import 'design/components.dart';
+import 'design/house.dart';
 import 'reward_editor.dart';
+import 'room_status.dart';
 import 'theme.dart';
 
 /// Recompensas da casa: o saldo de pontos de cada membro, os pedidos à espera de aprovação, as recompensas
@@ -187,6 +189,7 @@ class _RewardsViewState extends State<RewardsView> {
           : StateView.error(message: errorText(_error!), offline: isOffline(_error!), onRetry: _load);
     }
 
+    RoomStatus.report(context, _householdId, HouseRoomKind.rewards, RoomStatus.rewards(overview, me: _myUserId));
     final me = overview.pointsOf(_myUserId);
     final available = me?.available ?? 0;
     final pending = overview.redemptions.where((r) => r.status == RedemptionStatus.pending).toList();

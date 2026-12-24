@@ -459,7 +459,9 @@ class _Section extends StatelessWidget {
     padding: readablePadding(context, top: 12),
     children: [
       if (onAdd != null)
-        Align(
+        // Alinhado com os cartões e com ar antes do primeiro.
+        Container(
+          padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
           alignment: Alignment.centerLeft,
           child: FilledButton.tonalIcon(onPressed: onAdd, icon: const Icon(Icons.add_rounded), label: Text(addLabel)),
         ),
@@ -678,7 +680,9 @@ class _ApplianceEditorState extends State<_ApplianceEditor> {
             maxLines: null,
             minLines: 2,
             decoration: InputDecoration(
-              labelText: 'Manutenções (uma por linha: "o quê; dias")'.tr,
+              labelText: 'Manutenções'.tr,
+              helperText: 'Uma por linha: o quê; de quantos em quantos dias.'.tr,
+              helperMaxLines: 3,
               hintText: 'Limpar o filtro; 90'.tr,
               alignLabelWithHint: true,
             ),

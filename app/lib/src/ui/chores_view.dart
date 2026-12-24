@@ -18,6 +18,7 @@ import 'dates_pt.dart';
 import 'design/components.dart';
 import 'design/house.dart';
 import 'first_steps.dart';
+import 'room_status.dart';
 import 'theme.dart';
 
 enum ChoreGroup {
@@ -305,6 +306,12 @@ class _ChoresViewState extends State<ChoresView> {
     }
 
     final today = _today;
+    RoomStatus.report(
+      context,
+      _householdId,
+      HouseRoomKind.chores,
+      RoomStatus.chores(chores.values, me: _myUserId, today: today, queued: queued),
+    );
     final grouped = <ChoreGroup, List<Chore>>{};
     final sorted = chores.values.toList()
       ..sort((a, b) {

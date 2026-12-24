@@ -637,10 +637,13 @@ class QuietRoom extends StatelessWidget {
 
 /// O topo de uma área: a parede da divisão acesa, com a mobília, o candeeiro e o nome.
 class RoomHeader extends StatelessWidget {
-  const RoomHeader({required this.kind, required this.title, this.lit = true, this.style, super.key});
+  const RoomHeader({required this.kind, required this.title, this.status, this.lit = true, this.style, super.key});
 
   final HouseRoomKind kind;
   final String title;
+
+  /// O que lá há ("2 por fazer"); com letra grande não se mostra, para não tirar o lugar à lista.
+  final String? status;
 
   /// Apagada quando não há lá nada à espera (no painel de cozinha).
   final bool lit;
@@ -664,13 +667,26 @@ class RoomHeader extends StatelessWidget {
             alignment: Alignment.centerLeft,
             child: Semantics(
               header: true,
-              child: Text(
-                title,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: (style ?? theme.textTheme.headlineMedium)?.copyWith(
-                  color: lit ? c.onLit : theme.colorScheme.onSurface,
-                ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: (style ?? theme.textTheme.headlineMedium)?.copyWith(
+                      color: lit ? c.onLit : theme.colorScheme.onSurface,
+                    ),
+                  ),
+                  if (status case final status? when !hasLargeText(context))
+                    Text(
+                      status,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: lit ? c.onLit : theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                ],
               ),
             ),
           ),

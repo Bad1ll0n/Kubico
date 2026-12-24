@@ -303,6 +303,8 @@ class _ChoreEditorState extends State<_ChoreEditor> {
             Text('Altura do dia'.tr, style: theme.textTheme.titleSmall),
             const SizedBox(height: 8),
             SegmentedButton<ChoreTimeOfDay>(
+              // Sem o visto, "Qualquer" cabe numa linha no telemóvel (a escolha fica preenchida).
+              showSelectedIcon: false,
               segments: [
                 ButtonSegment(
                   value: ChoreTimeOfDay.morning,

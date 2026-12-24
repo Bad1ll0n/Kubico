@@ -28,6 +28,7 @@ import 'pets_screen.dart' deferred as pets;
 import 'poll_card.dart';
 import 'polls_screen.dart' deferred as polls;
 import 'quick_add.dart';
+import 'room_status.dart';
 import 'school_screen.dart' deferred as school;
 import 'theme.dart';
 import 'wall_parts.dart';
@@ -270,90 +271,67 @@ class _TodayViewState extends State<TodayView> {
 
   /// As divisões da casa que esta pessoa pode ver: acesas quando há alguma coisa à espera dela.
   List<HouseRoom> _rooms(_TodayData data, String? me, DateTime today) {
-    HouseRoom room(HouseRoomKind kind, String title, int count, String busy, String quiet, VoidCallback onTap) =>
-        HouseRoom(kind: kind, title: title, status: count > 0 ? busy : quiet, lit: count > 0, onTap: onTap);
+    HouseRoom room(HouseRoomKind kind, String title, RoomState state, VoidCallback onTap) =>
+        HouseRoom(kind: kind, title: title, status: state.text, lit: state.lit, onTap: onTap);
     VoidCallback open(HouseholdModule module) =>
         () => widget.onOpen(module);
-
-    final due = _due(data, me, today, mine: true).length;
-    final toBuy = (data.lists ?? const <ShoppingList>[]).fold(0, (sum, l) => sum + l.pendingCount);
-    final bills = (data.payments ?? const <DuePayment>[]).where((p) => p.concerns(me)).length;
-    final events = _events(data, me, today, mine: true).length;
-    // No mural acendem a luz os avisos fixados e o que os outros escreveram hoje.
-    final notices = data.wall?.pinned.length ?? 0;
-    final posts = (data.wall?.posts ?? const <WallPost>[])
-        .where((p) => p.authorUserId != me && data.details.todayAt(p.createdAt) == today)
-        .length;
-    final points = data.rewards?.pointsOf(me)?.available ?? 0;
-    final within = (data.rewards?.rewards ?? const <Reward>[]).where((r) => r.cost <= points).length;
+    final queued = maybeChoreQueue(context)?.pendingIn(_household.id) ?? const <String>{};
 
     final rooms = [
-      if (data.chores != null)
+      if (data.chores case final chores?)
         room(
           HouseRoomKind.chores,
           'Tarefas'.tr,
-          due,
-          '$due por fazer'.tr,
-          'tudo feito'.tr,
+          RoomStatus.chores(chores, me: me, today: today, queued: queued),
           open(HouseholdModule.chores),
         ),
-      if (data.wall != null)
-        room(
-          HouseRoomKind.wall,
-          'Mural'.tr,
-          notices + posts,
-          notices == 1
-              ? '1 aviso'.tr
-              : notices > 1
-              ? '$notices avisos'.tr
-              : posts == 1
-              ? '1 mensagem hoje'.tr
-              : '$posts mensagens hoje'.tr,
-          'sossegado'.tr,
-          _openWall,
-        ),
-      if (data.lists != null)
-        room(
-          HouseRoomKind.shopping,
-          'Compras'.tr,
-          toBuy,
-          '$toBuy por comprar'.tr,
-          'nada em falta'.tr,
-          open(HouseholdModule.shopping),
-        ),
-      if (data.payments != null)
+      if (data.wall case final wall?)
+        room(HouseRoomKind.wall, 'Mural'.tr, _wallState(data, wall, me, today), _openWall),
+      if (data.lists case final lists?)
+        room(HouseRoomKind.shopping, 'Compras'.tr, RoomStatus.shopping(lists), open(HouseholdModule.shopping)),
+      if (data.payments case final due?)
         room(
           HouseRoomKind.money,
           'Contas'.tr,
-          bills,
-          '$bills por pagar'.tr,
-          'em dia'.tr,
+          RoomStatus.money(due, me: me, today: today),
           open(HouseholdModule.expenses),
         )
-      else if (data.rewards != null)
+      else if (data.rewards case final rewards?)
         room(
           HouseRoomKind.rewards,
           'Recompensas'.tr,
-          within,
-          'já podes escolher'.tr,
-          pointsText(points),
+          RoomStatus.rewards(rewards, me: me),
           open(HouseholdModule.rewards),
         ),
     ];
     // Com um número ímpar de divisões, o calendário completa o andar.
-    if (rooms.length.isOdd && data.calendar != null) {
+    if (data.calendar case final calendar? when rooms.length.isOdd) {
       rooms.add(
         room(
           HouseRoomKind.calendar,
           'Calendário'.tr,
-          events,
-          '$events hoje'.tr,
-          'dia livre'.tr,
+          RoomStatus.calendar(calendar, me: me, today: today),
           open(HouseholdModule.calendar),
         ),
       );
     }
     return rooms;
+  }
+
+  /// No mural acendem a luz os avisos fixados e o que os outros escreveram hoje.
+  RoomState _wallState(_TodayData data, WallPage wall, String? me, DateTime today) {
+    final notices = wall.pinned.length;
+    final posts = wall.posts.where((p) => p.authorUserId != me && data.details.todayAt(p.createdAt) == today).length;
+    return (
+      text: switch ((notices, posts)) {
+        (0, 0) => 'sossegado'.tr,
+        (0, 1) => '1 mensagem hoje'.tr,
+        (0, _) => '$posts mensagens hoje'.tr,
+        (1, _) => '1 aviso'.tr,
+        _ => '$notices avisos'.tr,
+      },
+      lit: notices + posts > 0,
+    );
   }
 
   /// As boleias que me tocam: as que dou e, para quem participa, quem me leva e quem me vem buscar.
@@ -470,11 +448,7 @@ class _TodayViewState extends State<TodayView> {
     final queued = maybeChoreQueue(context)?.pendingIn(_household.id) ?? const <String>{};
     return [
       for (final c in data.chores ?? const <Chore>[])
-        if (!c.isDone &&
-            !queued.contains(c.id) &&
-            c.dueDate != null &&
-            !c.dueDate!.isAfter(today) &&
-            c.isAvailableOn(today) &&
+        if (RoomStatus.isDue(c, today: today, queued: queued) &&
             (c.assigneeUserId == null || c.assigneeUserId == me) == mine)
           c,
     ]..sort((a, b) {

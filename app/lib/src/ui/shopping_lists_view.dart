@@ -13,6 +13,7 @@ import 'deferred.dart';
 import 'design/components.dart';
 import 'design/house.dart';
 import 'list_templates_screen.dart' deferred as templates;
+import 'room_status.dart';
 import 'theme.dart';
 
 class ShoppingListsView extends StatefulWidget {
@@ -165,6 +166,9 @@ class _ShoppingListsViewState extends State<ShoppingListsView> {
   Widget build(BuildContext context) {
     final canManage = widget.household.accessTo(HouseholdModule.shopping).canManage;
     final lists = _lists;
+    if (lists != null) {
+      RoomStatus.report(context, widget.household.id, HouseRoomKind.shopping, RoomStatus.shopping(lists));
+    }
 
     Widget body;
     if (lists == null && _error != null) {

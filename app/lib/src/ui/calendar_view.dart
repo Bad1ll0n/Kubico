@@ -19,8 +19,10 @@ import 'calendar_reminder.dart';
 import 'calendar_week_grid.dart';
 import 'dates_pt.dart';
 import 'design/components.dart';
+import 'design/house.dart';
 import 'payment_amounts.dart';
 import 'payments_view.dart' show describeDue, paymentIcon;
+import 'room_status.dart';
 import 'theme.dart';
 
 enum CalendarMode {
@@ -425,6 +427,18 @@ class _CalendarViewState extends State<CalendarView> {
   @override
   Widget build(BuildContext context) {
     final calendar = _calendar;
+    final today = _details?.todayAt(clock.now());
+    // Só com o dia de hoje carregado: noutro mês, o topo fica com o que já dizia.
+    if ((calendar, _loadedRange, today) case (final range?, (final first, final last), final today?)
+        when !today.isBefore(first) && !today.isAfter(last)) {
+      final me = context.read<SessionController>().user?.id;
+      RoomStatus.report(
+        context,
+        _householdId,
+        HouseRoomKind.calendar,
+        RoomStatus.calendar(range, me: me, today: today),
+      );
+    }
     return Scaffold(
       floatingActionButton: _access.canParticipate
           ? FloatingActionButton.extended(

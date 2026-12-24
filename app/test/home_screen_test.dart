@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:kubico/src/api/api_client.dart';
+import 'package:kubico/src/api/models.dart';
 import 'package:kubico/src/notifications/notification_center.dart';
 import 'package:kubico/src/notifications/open_notification.dart';
 import 'package:kubico/src/notifications/push_registration.dart';
@@ -14,6 +15,7 @@ import 'package:kubico/src/session/token_store.dart';
 import 'package:kubico/src/shopping/shopping_repository.dart';
 import 'package:kubico/src/storage/key_value_store.dart';
 import 'package:kubico/src/ui/chores_view.dart';
+import 'package:kubico/src/ui/design/house.dart';
 import 'package:kubico/src/ui/expenses_view.dart';
 import 'package:kubico/src/ui/home_screen.dart';
 import 'package:kubico/src/ui/payments_view.dart';
@@ -32,6 +34,7 @@ Future<HouseholdRealtime> _pumpHome(
   required bool child,
   Size size = const Size(390, 800),
   double textScale = 1,
+  List<Map<String, Object?>>? lists,
 }) async {
   tester.platformDispatcher.textScaleFactorTestValue = textScale;
   addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
@@ -52,6 +55,7 @@ Future<HouseholdRealtime> _pumpHome(
         ],
       });
     }
+    if (lists != null && request.url.path == '/api/households/h1/lists') return _json(lists);
     return http.Response('', 404);
   });
   final api = ApiClient(baseUrl: 'http://api', httpClient: server)..accessToken = 't';
@@ -187,6 +191,32 @@ void main() {
     expect(find.text('Terminar sessão'), findsNothing);
     expect(find.text('Dispositivos com sessão iniciada'), findsNothing);
     expect(find.text('Terminar sessão em todos os dispositivos'), findsNothing);
+    await _close(tester, realtime);
+  });
+
+  testWidgets('o topo da área diz o que lá há, e acompanha as mudanças', (tester) async {
+    Map<String, Object?> list(int pending) => {
+      'id': 'l1',
+      'householdId': 'h1',
+      'name': 'Semana',
+      'itemCount': 3,
+      'checkedCount': 3 - pending,
+    };
+    final realtime = await _pumpHome(tester, child: false, size: const Size(390, 860), lists: [list(2)]);
+    final header = find.byType(RoomHeader);
+    await tester.tap(find.byType(NavigationDestination).at(3));
+    await tester.pumpAndSettle();
+    expect(find.descendant(of: header, matching: find.text('Compras')), findsOneWidget);
+    expect(find.descendant(of: header, matching: find.text('2 por comprar')), findsOneWidget);
+
+    realtime.emitForTest(ShoppingListUpserted(ShoppingList.fromJson(list(0))));
+    await tester.pumpAndSettle();
+    expect(find.descendant(of: header, matching: find.text('nada em falta')), findsOneWidget);
+
+    // Uma área que ainda não respondeu fica só com o nome.
+    await tester.tap(find.byType(NavigationDestination).at(2));
+    await tester.pumpAndSettle();
+    expect(find.descendant(of: header, matching: find.byType(Text)), findsOneWidget);
     await _close(tester, realtime);
   });
 
