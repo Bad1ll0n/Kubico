@@ -45,9 +45,9 @@ class _MoneyViewState extends State<MoneyView> with SingleTickerProviderStateMix
           isScrollable: hasLargeText(context),
           tabAlignment: hasLargeText(context) ? TabAlignment.start : null,
           tabs: [
-            Tab(icon: const Icon(Icons.event_repeat_rounded), text: 'Pagamentos'.tr),
-            Tab(icon: const Icon(Icons.receipt_long_rounded), text: 'Despesas'.tr),
-            Tab(icon: const Icon(Icons.savings_rounded), text: 'Orçamento'.tr),
+            Tab(text: 'Pagamentos'.tr),
+            Tab(text: 'Despesas'.tr),
+            Tab(text: 'Orçamento'.tr),
           ],
         ),
         Expanded(

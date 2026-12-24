@@ -95,13 +95,13 @@ public static class WeeklyEmailContent
         foreach (var (heading, lines, late) in blocks)
         {
             // O atraso é um aviso (âmbar), nunca vermelho.
-            var color = late ? "#8a5a00" : "#3d5a80";
+            var color = late ? "#8a5a00" : "#3b5f4c";
             body.Append($"""<h2 style="margin:24px 0 8px;font-size:17px;color:{color}">{H(heading)}</h2>""")
                 .Append("""<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse">""");
             foreach (var line in lines)
             {
                 body.Append("<tr>")
-                    .Append($"""<td valign="top" style="width:92px;padding:6px 12px 6px 0;color:#5a6472;font-size:15px">{H(line.Tag)}</td>""")
+                    .Append($"""<td valign="top" style="width:92px;padding:6px 12px 6px 0;color:#53635b;font-size:15px">{H(line.Tag)}</td>""")
                     .Append($"""<td valign="top" style="padding:6px 0;font-size:15px">{H(line.Text)}</td>""")
                     .Append("</tr>\n");
             }
@@ -116,18 +116,18 @@ public static class WeeklyEmailContent
 
         var link = unsubscribeUrl is null
             ? ""
-            : $"""<br><a href="{H(unsubscribeUrl)}" style="color:#3d5a80">{H(stop)}</a>""";
+            : $"""<br><a href="{H(unsubscribeUrl)}" style="color:#3b5f4c">{H(stop)}</a>""";
         return $"""
             <!doctype html>
             <html lang="{(language == Texts.English ? "en" : "pt-PT")}">
             <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{H(title)}</title></head>
-            <body style="margin:0;padding:24px 12px;background:#f6f4ef;color:#1b2430;font-family:system-ui,-apple-system,'Segoe UI',Arial,sans-serif;line-height:1.45">
+            <body style="margin:0;padding:24px 12px;background:#e9eee6;color:#26332e;font-family:system-ui,-apple-system,'Segoe UI',Arial,sans-serif;line-height:1.45">
             <table role="presentation" align="center" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;margin:0 auto">
-            <tr><td style="padding:24px;background:#fffdf8;border-top:6px solid #e07a5f;border-radius:12px">
-            <h1 style="margin:0 0 8px;font-size:22px;color:#1b2430">{H(title)}</h1>
+            <tr><td style="padding:24px;background:#fbf6ea;border-top:6px solid #b5573c;border-radius:12px">
+            <h1 style="margin:0 0 8px;font-size:22px;color:#26332e">{H(title)}</h1>
             <p style="margin:0;font-size:15px">{H(intro)}</p>
             {body}</td></tr>
-            <tr><td style="padding:16px 24px;font-size:13px;color:#5a6472">{H(why)}{link}</td></tr>
+            <tr><td style="padding:16px 24px;font-size:13px;color:#53635b">{H(why)}{link}</td></tr>
             </table>
             </body>
             </html>

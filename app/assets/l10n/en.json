@@ -1503,5 +1503,22 @@
   "A minha semana por email": "My week by email",
   "Ao domingo às 19h: o que tens nos 7 dias seguintes. Vai sem valores, sem nada de saúde e sem o título dos eventos privados.": "On Sundays at 7 pm: what you have in the next 7 days. It leaves out amounts, anything about health and the titles of private events.",
   "Enviar-me um exemplo agora": "Send me an example now",
-  "Exemplo enviado. Vê o teu email.": "Example sent. Check your email."
+  "Exemplo enviado. Vê o teu email.": "Example sent. Check your email.",
+  "tudo feito": "all done",
+  "1 aviso": "1 notice",
+  "{0} avisos": "{0} notices",
+  "1 mensagem hoje": "1 message today",
+  "{0} mensagens hoje": "{0} messages today",
+  "sossegado": "quiet",
+  "nada em falta": "nothing missing",
+  "Contas": "Bills",
+  "{0} por pagar": "{0} to pay",
+  "em dia": "up to date",
+  "já podes escolher": "you can choose now",
+  "{0} hoje": "{0} today",
+  "dia livre": "free day",
+  "{0} por fazer": "{0} to do",
+  "A casa está sossegada: não há nada à tua espera.": "The house is quiet: nothing is waiting for you.",
+  "Há uma divisão acesa à tua espera.": "One room is lit, waiting for you.",
+  "Há {0} divisões acesas à tua espera.": "{0} rooms are lit, waiting for you."
 }

@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kubico/src/ui/design/components.dart';
+import 'package:kubico/src/ui/design/house.dart';
 import 'package:kubico/src/ui/theme.dart';
 
 /// O contraste das cores do design system (WCAG 2.2): texto ≥ 4,5:1, gráficos e ícones ≥ 3:1. Uma cor nova que
@@ -67,6 +68,20 @@ void main() {
     });
   }
 
+  for (final (name, scheme, house) in [
+    ('claro', KubicoPalette.light, HouseColors.light),
+    ('escuro', KubicoPalette.dark, HouseColors.dark),
+  ]) {
+    test('tema $name: a casa lê-se, acesa e apagada', () {
+      expectContrast(house.onLit, house.lit, 4.5, 'texto numa divisão acesa');
+      expectContrast(house.onLit, house.glow, 4.5, 'texto sobre a luz do candeeiro');
+      expectContrast(scheme.onSurface, house.off, 4.5, 'nome de uma divisão apagada');
+      expectContrast(scheme.onSurfaceVariant, house.off, 4.5, 'estado de uma divisão apagada');
+      expectContrast(house.done, house.off, 3, 'o visto na janela apagada');
+      expectContrast(house.quiet, house.wall, 3, 'símbolos da barra');
+    });
+  }
+
   test('os hex antigos dos membros passam para a paleta nova, e um hex desconhecido usa-se como vem', () {
     expect(MemberPalette.resolve('#F2CC8F').key, 'mostarda');
     expect(MemberPalette.resolve('#4f7cac').key, 'azul');
@@ -98,7 +113,7 @@ void main() {
 
   test('os textos só usam símbolos das nossas fontes (senão aparecem quadrados até o motor da web ir à Google)', () {
     final fonts = [
-      for (final name in ['Nunito', 'AtkinsonHyperlegibleNext'])
+      for (final name in ['BricolageGrotesque', 'AtkinsonHyperlegibleNext'])
         _charactersOf(File('assets/fonts/$name.ttf').readAsBytesSync()),
     ];
     final missing = <String>{};

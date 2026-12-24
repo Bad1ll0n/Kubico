@@ -11,6 +11,7 @@ import '../realtime/household_realtime.dart';
 import '../shopping/shopping_repository.dart';
 import 'deferred.dart';
 import 'design/components.dart';
+import 'design/house.dart';
 import 'list_templates_screen.dart' deferred as templates;
 import 'theme.dart';
 
@@ -195,7 +196,8 @@ class _ShoppingListsViewState extends State<ShoppingListsView> {
               key: ValueKey(list.id),
               child: ListTile(
                 selected: list.id == widget.selectedListId,
-                leading: const Icon(Icons.shopping_cart_rounded),
+                // O cesto acende enquanto há o que comprar.
+                leading: AreaSymbol(KubicoArea.shopping, selected: list.pendingCount > 0, size: 30),
                 title: Text(list.name),
                 subtitle: Text(list.pendingCount == 0 ? 'Tudo comprado'.tr : '${list.pendingCount} por comprar'.tr),
                 trailing: canManage

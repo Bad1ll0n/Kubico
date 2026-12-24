@@ -20,12 +20,12 @@ public static class WebPage
             <title>{{Html(title)}} · Kubico</title>
             <style>
             body { font-family: system-ui, sans-serif; max-width: 32rem; margin: 15vh auto; padding: 0 1rem; line-height: 1.5;
-                   background: #f6f4ef; color: #1b2430; }
-            @media (prefers-color-scheme: dark) { body { background: #161d27; color: #e6eaf0; } }
+                   background: #e9eee6; color: #26332e; }
+            @media (prefers-color-scheme: dark) { body { background: #17212b; color: #eee9dc; } }
             h1 { font-size: 1.4rem; }
             button { font: inherit; padding: .5rem 1.2rem; margin-right: .5rem; border-radius: 1.2rem; border: 1px solid #7a665c;
                      background: transparent; color: inherit; }
-            button[value=connect] { background: #3d5a80; color: #fff; border-color: #3d5a80; }
+            button[value=connect] { background: #3b5f4c; color: #fff; border-color: #3b5f4c; }
             </style>
             </head>
             <body>

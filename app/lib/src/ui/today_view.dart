@@ -11,26 +11,27 @@ import '../offline/chore_queue.dart';
 import '../realtime/household_realtime.dart';
 import '../realtime/live_loader.dart';
 import '../session/session_controller.dart';
+import '../shopping/shopping_repository.dart' show newItemId;
 import 'calendar_privacy.dart' show eventTitle;
+import 'chores_view.dart' show describeChoreDue;
 import 'complete_chore.dart';
 import 'dates_pt.dart';
-import 'design/components.dart';
-import 'payment_amounts.dart';
-import 'chores_view.dart' show describeChoreDue;
-import 'payments_view.dart' show describeDue, paymentIcon;
 import 'deferred.dart';
-import 'quick_add.dart';
+import 'design/components.dart';
+import 'design/house.dart';
 import 'health_screen.dart' deferred as health;
 import 'memories_screen.dart' deferred as memories;
+import 'payment_amounts.dart';
+import 'payments_view.dart' show describeDue, paymentIcon;
 import 'pet_words.dart';
 import 'pets_screen.dart' deferred as pets;
 import 'poll_card.dart';
 import 'polls_screen.dart' deferred as polls;
+import 'quick_add.dart';
 import 'school_screen.dart' deferred as school;
+import 'theme.dart';
 import 'wall_parts.dart';
 import 'wall_screen.dart' deferred as wall;
-import '../shopping/shopping_repository.dart' show newItemId;
-import 'theme.dart';
 
 /// O meu dia, num só ecrã (é o ecrã inicial): quem está em casa, os meus pontos, a minha agenda e as minhas tarefas
 /// (com as que são de qualquer pessoa), as compras por fazer e o que está à espera de aprovação. O que é dos outros
@@ -157,12 +158,21 @@ class _TodayViewState extends State<TodayView> {
     final me = context.watch<SessionController>().user;
     // O dia na casa (o telemóvel pode estar noutro fuso).
     final today = data.details.todayAt(clock.now());
+    final rooms = _rooms(data, me?.id, today);
     final blocks = <Widget>[
-      _Greeting(name: data.details.member(me?.id)?.displayName ?? me?.displayName ?? '', today: today),
+      _Greeting(
+        name: data.details.member(me?.id)?.displayName ?? me?.displayName ?? '',
+        today: today,
+        lit: rooms.where((r) => r.lit).length,
+      ),
+      HouseView(key: const ValueKey('house'), rooms: rooms),
       _WhoIsHome(details: data.details, absences: data.absences, today: today),
       if (data.notes case final notes? when notes.isNotEmpty) _notes(notes),
       if (data.polls case final votes? when votes.isNotEmpty) _polls(data, votes, me?.id),
       if (data.medications case final doses? when doses.isNotEmpty) _medications(data, doses, me?.id),
+      if (data.calendar != null) _agenda(data, me?.id, today),
+      if (data.chores != null) _chores(data, me?.id, today),
+      if (data.payments != null) ?_payments(data, me?.id, today),
       if (data.school case final students? when students.isNotEmpty) _school(data, students, me?.id, today),
       if (data.pets case final animals? when animals.isNotEmpty) _pets(data, animals, today),
       if (data.checkIns case final checkIns?) _checkIns(data, checkIns, me?.id),
@@ -170,9 +180,6 @@ class _TodayViewState extends State<TodayView> {
       if (data.memories case final past? when past.isNotEmpty) _memories(data, past, today),
       if (data.wall case final wall?) _wall(data, wall),
       if (data.rewards != null) ?_myPoints(data, me?.id),
-      if (data.calendar != null) _agenda(data, me?.id, today),
-      if (data.chores != null) _chores(data, me?.id, today),
-      if (data.payments != null) ?_payments(data, me?.id, today),
       if (data.lists != null) _shopping(data.lists!),
       if (data.rewards != null && _household.accessTo(HouseholdModule.rewards).canManage) ?_waiting(data),
       ?_restOfHouse(data, me?.id, today),
@@ -182,15 +189,15 @@ class _TodayViewState extends State<TodayView> {
       onRefresh: _loader.load,
       child: LayoutBuilder(
         builder: (context, constraints) {
-          // Num ecrã largo, duas colunas: a agenda e as tarefas à esquerda, o resto à direita.
+          // Num ecrã largo, duas colunas: a casa e o resto à esquerda, a agenda e as tarefas à direita.
           final wide = constraints.maxWidth >= 840;
           final padding = EdgeInsets.symmetric(horizontal: wide ? KubicoSpace.s32 : KubicoSpace.s16, vertical: 8);
           if (!wide) {
             return ListView(padding: padding.copyWith(bottom: 96), children: blocks);
           }
-          final [greeting, who, ...rest] = blocks;
-          final left = rest.where((b) => b.key == const ValueKey('agenda') || b.key == const ValueKey('chores'));
-          final right = rest.where((b) => !left.contains(b));
+          final [greeting, house, who, ...rest] = blocks;
+          final day = rest.where((b) => _dayBlocks.contains(b.key));
+          final others = rest.where((b) => !day.contains(b));
           return ListView(
             padding: padding.copyWith(bottom: 96),
             children: [
@@ -201,13 +208,18 @@ class _TodayViewState extends State<TodayView> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       greeting,
-                      who,
                       Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Expanded(flex: 3, child: Column(children: [...left])),
-                          const SizedBox(width: KubicoSpace.s24),
-                          Expanded(flex: 2, child: Column(children: [...right])),
+                          Expanded(
+                            flex: 5,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [house, who, ...others],
+                            ),
+                          ),
+                          const SizedBox(width: KubicoSpace.s32),
+                          Expanded(flex: 6, child: Column(children: [...day])),
                         ],
                       ),
                     ],
@@ -251,6 +263,97 @@ class _TodayViewState extends State<TodayView> {
       if (a.$1.isAllDay != b.$1.isAllDay) return a.$1.isAllDay ? -1 : 1;
       return (a.$1.startsAt ?? a.$1.startDate!).compareTo(b.$1.startsAt ?? b.$1.startDate!);
     });
+  }
+
+  /// O dia, na coluna da direita dos ecrãs largos.
+  static const _dayBlocks = [ValueKey('agenda'), ValueKey('chores'), ValueKey('payments')];
+
+  /// As divisões da casa que esta pessoa pode ver: acesas quando há alguma coisa à espera dela.
+  List<HouseRoom> _rooms(_TodayData data, String? me, DateTime today) {
+    HouseRoom room(HouseRoomKind kind, String title, int count, String busy, String quiet, VoidCallback onTap) =>
+        HouseRoom(kind: kind, title: title, status: count > 0 ? busy : quiet, lit: count > 0, onTap: onTap);
+    VoidCallback open(HouseholdModule module) =>
+        () => widget.onOpen(module);
+
+    final due = _due(data, me, today, mine: true).length;
+    final toBuy = (data.lists ?? const <ShoppingList>[]).fold(0, (sum, l) => sum + l.pendingCount);
+    final bills = (data.payments ?? const <DuePayment>[]).where((p) => p.concerns(me)).length;
+    final events = _events(data, me, today, mine: true).length;
+    // No mural acendem a luz os avisos fixados e o que os outros escreveram hoje.
+    final notices = data.wall?.pinned.length ?? 0;
+    final posts = (data.wall?.posts ?? const <WallPost>[])
+        .where((p) => p.authorUserId != me && data.details.todayAt(p.createdAt) == today)
+        .length;
+    final points = data.rewards?.pointsOf(me)?.available ?? 0;
+    final within = (data.rewards?.rewards ?? const <Reward>[]).where((r) => r.cost <= points).length;
+
+    final rooms = [
+      if (data.chores != null)
+        room(
+          HouseRoomKind.chores,
+          'Tarefas'.tr,
+          due,
+          '$due por fazer'.tr,
+          'tudo feito'.tr,
+          open(HouseholdModule.chores),
+        ),
+      if (data.wall != null)
+        room(
+          HouseRoomKind.wall,
+          'Mural'.tr,
+          notices + posts,
+          notices == 1
+              ? '1 aviso'.tr
+              : notices > 1
+              ? '$notices avisos'.tr
+              : posts == 1
+              ? '1 mensagem hoje'.tr
+              : '$posts mensagens hoje'.tr,
+          'sossegado'.tr,
+          _openWall,
+        ),
+      if (data.lists != null)
+        room(
+          HouseRoomKind.shopping,
+          'Compras'.tr,
+          toBuy,
+          '$toBuy por comprar'.tr,
+          'nada em falta'.tr,
+          open(HouseholdModule.shopping),
+        ),
+      if (data.payments != null)
+        room(
+          HouseRoomKind.money,
+          'Contas'.tr,
+          bills,
+          '$bills por pagar'.tr,
+          'em dia'.tr,
+          open(HouseholdModule.expenses),
+        )
+      else if (data.rewards != null)
+        room(
+          HouseRoomKind.rewards,
+          'Recompensas'.tr,
+          within,
+          'já podes escolher'.tr,
+          pointsText(points),
+          open(HouseholdModule.rewards),
+        ),
+    ];
+    // Com um número ímpar de divisões, o calendário completa o andar.
+    if (rooms.length.isOdd && data.calendar != null) {
+      rooms.add(
+        room(
+          HouseRoomKind.calendar,
+          'Calendário'.tr,
+          events,
+          '$events hoje'.tr,
+          'dia livre'.tr,
+          open(HouseholdModule.calendar),
+        ),
+      );
+    }
+    return rooms;
   }
 
   /// As boleias que me tocam: as que dou e, para quem participa, quem me leva e quem me vem buscar.
@@ -349,7 +452,7 @@ class _TodayViewState extends State<TodayView> {
     }
     return IconButton(
       tooltip: 'Marcar «${chore.title}» como feita'.tr,
-      icon: Icon(Icons.radio_button_unchecked_rounded, color: color),
+      icon: const WindowPane(),
       onPressed: () => completeChore(
         context,
         household: _household,
@@ -607,10 +710,15 @@ class _TodayViewState extends State<TodayView> {
                   },
             title: d.userId == me ? d.label : '${data.details.member(d.userId)?.displayName ?? ''}: ${d.label}',
             subtitle: d.taken ? 'Tomado às ${formatTime(d.takenAt!.toLocal())}'.tr : 'Às ${d.time}'.tr,
-            trailing: Checkbox(
-              value: d.taken,
-              semanticLabel: 'Já tomou ${d.label} das ${d.time}'.tr,
-              onChanged: (taken) => _markDose(d, taken ?? false),
+            trailing: WindowCheckTheme(
+              child: Transform.scale(
+                scale: WindowCheckTheme.scale,
+                child: Checkbox(
+                  value: d.taken,
+                  semanticLabel: 'Já tomou ${d.label} das ${d.time}'.tr,
+                  onChanged: (taken) => _markDose(d, taken ?? false),
+                ),
+              ),
             ),
           ),
       ],
@@ -654,10 +762,15 @@ class _TodayViewState extends State<TodayView> {
               leading: avatar(s) ?? Icon(w.kind.icon),
               title: w.label,
               subtitle: '${w.kind.label} · ${describeSchoolDue(w.dueDate, today)}',
-              trailing: Checkbox(
-                value: w.done,
-                semanticLabel: 'Feito: ${w.label}'.tr,
-                onChanged: (done) => _markSchoolWork(w, done ?? false),
+              trailing: WindowCheckTheme(
+                child: Transform.scale(
+                  scale: WindowCheckTheme.scale,
+                  child: Checkbox(
+                    value: w.done,
+                    semanticLabel: 'Feito: ${w.label}'.tr,
+                    onChanged: (done) => _markSchoolWork(w, done ?? false),
+                  ),
+                ),
               ),
             ),
         ],
@@ -1045,10 +1158,13 @@ class _TodayViewState extends State<TodayView> {
 }
 
 class _Greeting extends StatelessWidget {
-  const _Greeting({required this.name, required this.today});
+  const _Greeting({required this.name, required this.today, required this.lit});
 
   final String name;
   final DateTime today;
+
+  /// Quantas divisões da casa estão acesas (à espera desta pessoa).
+  final int lit;
 
   @override
   Widget build(BuildContext context) {
@@ -1065,7 +1181,13 @@ class _Greeting extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(hello, style: theme.textTheme.headlineMedium),
+          Text(hello, style: theme.textTheme.headlineLarge),
+          const SizedBox(height: 4),
+          Text(switch (lit) {
+            0 => 'A casa está sossegada: não há nada à tua espera.'.tr,
+            1 => 'Há uma divisão acesa à tua espera.'.tr,
+            _ => 'Há $lit divisões acesas à tua espera.'.tr,
+          }, style: theme.textTheme.bodyLarge),
           const SizedBox(height: 2),
           Text(
             capitalize(formatLongDate(today)),
@@ -1189,7 +1311,7 @@ class _PointsCard extends StatelessWidget {
   }
 }
 
-/// Um bloco do ecrã: um cartão com o cabeçalho da secção e as linhas.
+/// Um bloco do ecrã: o cabeçalho da secção e as linhas, separadas por um traço fino (sem cartões).
 class _Block extends StatelessWidget {
   const _Block({required this.header, required this.children, super.key});
 
@@ -1198,14 +1320,19 @@ class _Block extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(top: KubicoSpace.s12),
-    child: Card(
-      margin: EdgeInsets.zero,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(KubicoRadius.lg)),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(KubicoSpace.s16, 0, KubicoSpace.s8, KubicoSpace.s8),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [header, ...children]),
-      ),
+    padding: const EdgeInsets.only(top: KubicoSpace.s8),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        header,
+        for (final child in children)
+          DecoratedBox(
+            decoration: BoxDecoration(
+              border: Border(top: BorderSide(color: Theme.of(context).colorScheme.outlineVariant)),
+            ),
+            child: child,
+          ),
+      ],
     ),
   );
 }

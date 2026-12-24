@@ -7,8 +7,8 @@ import 'package:provider/provider.dart';
 import '../api/api_client.dart';
 import '../api/models.dart';
 import '../l10n/strings.dart';
-import '../realtime/coalesced_reload.dart';
 import '../offline/chore_queue.dart';
+import '../realtime/coalesced_reload.dart';
 import '../realtime/household_realtime.dart';
 import '../session/session_controller.dart';
 import 'chore_editor.dart';
@@ -16,6 +16,7 @@ import 'chore_history_screen.dart';
 import 'complete_chore.dart';
 import 'dates_pt.dart';
 import 'design/components.dart';
+import 'design/house.dart';
 import 'first_steps.dart';
 import 'theme.dart';
 
@@ -463,14 +464,14 @@ class _ChoreTile extends StatelessWidget {
             ? 'Só podes ver as tarefas'.tr
             : 'Atribuída a outra pessoa'.tr,
         onPressed: canComplete ? onComplete : null,
-        icon: Icon(switch (chore.timeOfDay) {
-          _ when queued => Icons.cloud_upload_rounded,
-          _ when waitsUntil != null => Icons.check_circle_outline_rounded,
-          ChoreTimeOfDay.morning when chore.isRoutine => Icons.wb_sunny_rounded,
-          ChoreTimeOfDay.evening when chore.isRoutine => Icons.bedtime_rounded,
-          _ => Icons.radio_button_unchecked_rounded,
-        }),
-        selectedIcon: const Icon(Icons.check_circle_rounded),
+        icon: switch (chore.timeOfDay) {
+          _ when queued => const Icon(Icons.cloud_upload_rounded),
+          _ when waitsUntil != null => const WindowPane(done: true),
+          ChoreTimeOfDay.morning when chore.isRoutine => const Icon(Icons.wb_sunny_rounded),
+          ChoreTimeOfDay.evening when chore.isRoutine => const Icon(Icons.bedtime_rounded),
+          // A de outra pessoa não se marca daqui: a janela esbate-se.
+          _ => Opacity(opacity: canComplete ? 1 : 0.45, child: const WindowPane()),
+        },
       ),
       title: Text(chore.title),
       subtitle: details.isEmpty ? null : Text(details),
@@ -508,26 +509,30 @@ class _ChoreTile extends StatelessWidget {
                 onComplete();
                 return false;
               },
-              child: Card(child: tile),
+              child: _row(context, tile),
             )
-          : Card(child: tile);
+          : _row(context, tile);
     }
-    return Card(
-      child: Column(
+    return _row(
+      context,
+      Column(
         children: [
           tile,
           for (final (i, step) in chore.steps.indexed)
-            CheckboxListTile(
-              dense: true,
-              contentPadding: const EdgeInsets.only(left: 72, right: 16),
-              controlAffinity: ListTileControlAffinity.leading,
-              value: chore.doneSteps.contains(i),
-              onChanged: canComplete ? (done) => onStep(i, done ?? false) : null,
-              title: Text(
-                step,
-                style: chore.doneSteps.contains(i)
-                    ? TextStyle(decoration: TextDecoration.lineThrough, color: theme.colorScheme.onSurfaceVariant)
-                    : null,
+            WindowCheckTheme(
+              child: CheckboxListTile(
+                checkboxScaleFactor: WindowCheckTheme.scale,
+                dense: true,
+                contentPadding: const EdgeInsets.only(left: 72, right: 16),
+                controlAffinity: ListTileControlAffinity.leading,
+                value: chore.doneSteps.contains(i),
+                onChanged: canComplete ? (done) => onStep(i, done ?? false) : null,
+                title: Text(
+                  step,
+                  style: chore.doneSteps.contains(i)
+                      ? TextStyle(decoration: TextDecoration.lineThrough, color: theme.colorScheme.onSurfaceVariant)
+                      : null,
+                ),
               ),
             ),
           const SizedBox(height: 4),
@@ -535,6 +540,14 @@ class _ChoreTile extends StatelessWidget {
       ),
     );
   }
+
+  /// Uma linha da lista, separada da seguinte por um traço fino.
+  static Widget _row(BuildContext context, Widget child) => DecoratedBox(
+    decoration: BoxDecoration(
+      border: Border(bottom: BorderSide(color: Theme.of(context).colorScheme.outlineVariant)),
+    ),
+    child: child,
+  );
 }
 
 class _StatsCard extends StatelessWidget {

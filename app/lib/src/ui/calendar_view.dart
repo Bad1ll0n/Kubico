@@ -12,15 +12,15 @@ import '../realtime/coalesced_reload.dart';
 import '../realtime/household_realtime.dart';
 import '../session/session_controller.dart';
 import 'calendar_event_editor.dart';
+import 'calendar_feed_dialog.dart' deferred as feed;
 import 'calendar_people.dart';
 import 'calendar_privacy.dart';
 import 'calendar_reminder.dart';
-import 'payment_amounts.dart';
-import 'payments_view.dart' show describeDue, paymentIcon;
 import 'calendar_week_grid.dart';
-import 'calendar_feed_dialog.dart' deferred as feed;
 import 'dates_pt.dart';
 import 'design/components.dart';
+import 'payment_amounts.dart';
+import 'payments_view.dart' show describeDue, paymentIcon;
 import 'theme.dart';
 
 enum CalendarMode {

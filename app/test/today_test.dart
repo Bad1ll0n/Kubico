@@ -10,12 +10,13 @@ import 'package:kubico/src/api/models.dart';
 import 'package:kubico/src/realtime/household_realtime.dart';
 import 'package:kubico/src/session/session_controller.dart';
 import 'package:kubico/src/session/token_store.dart';
-import 'package:kubico/src/ui/design/screen_awake.dart';
-import 'package:kubico/src/ui/theme.dart';
 import 'package:kubico/src/shopping/shopping_repository.dart';
 import 'package:kubico/src/storage/key_value_store.dart';
+import 'package:kubico/src/ui/design/house.dart';
+import 'package:kubico/src/ui/design/screen_awake.dart';
 import 'package:kubico/src/ui/kitchen_panel.dart';
 import 'package:kubico/src/ui/quick_add.dart';
+import 'package:kubico/src/ui/theme.dart';
 import 'package:kubico/src/ui/today_view.dart';
 import 'package:provider/provider.dart';
 
@@ -90,46 +91,48 @@ class _Server {
         'calendar': _read('/api/households/h1/events'),
         'lists': _read('/api/households/h1/lists'),
         'rewards': _read('/api/households/h1/rewards'),
-        'payments': [
-          if (role != 'Child') ...[
-            {
-              'paymentId': 'p1',
-              'name': 'Renda',
-              'category': 'Energy',
-              'dueDate': '2026-11-08',
-              'amountCents': 75000,
-              'isEstimate': false,
-              'state': 'Overdue',
-              'isPersonal': false,
-              'responsibleUserId': 'mae',
-              'canPay': true,
-            },
-            {
-              'paymentId': 'p2',
-              'name': 'Ginásio',
-              'category': 'Energy',
-              'dueDate': '2026-11-12',
-              'amountCents': 2990,
-              'isEstimate': false,
-              'state': 'Upcoming',
-              'isPersonal': true,
-              'responsibleUserId': null,
-              'canPay': true,
-            },
-            {
-              'paymentId': 'p3',
-              'name': 'Seguro do carro',
-              'category': 'Energy',
-              'dueDate': '2026-11-11',
-              'amountCents': 24000,
-              'isEstimate': false,
-              'state': 'Upcoming',
-              'isPersonal': false,
-              'responsibleUserId': 'rui',
-              'canPay': true,
-            },
-          ],
-        ],
+        'payments': role == 'Child'
+            ? null
+            : [
+                if (role != 'Child') ...[
+                  {
+                    'paymentId': 'p1',
+                    'name': 'Renda',
+                    'category': 'Energy',
+                    'dueDate': '2026-11-08',
+                    'amountCents': 75000,
+                    'isEstimate': false,
+                    'state': 'Overdue',
+                    'isPersonal': false,
+                    'responsibleUserId': 'mae',
+                    'canPay': true,
+                  },
+                  {
+                    'paymentId': 'p2',
+                    'name': 'Ginásio',
+                    'category': 'Energy',
+                    'dueDate': '2026-11-12',
+                    'amountCents': 2990,
+                    'isEstimate': false,
+                    'state': 'Upcoming',
+                    'isPersonal': true,
+                    'responsibleUserId': null,
+                    'canPay': true,
+                  },
+                  {
+                    'paymentId': 'p3',
+                    'name': 'Seguro do carro',
+                    'category': 'Energy',
+                    'dueDate': '2026-11-11',
+                    'amountCents': 24000,
+                    'isEstimate': false,
+                    'state': 'Upcoming',
+                    'isPersonal': false,
+                    'responsibleUserId': 'rui',
+                    'canPay': true,
+                  },
+                ],
+              ],
         'medications': [
           {
             'medicationId': 'm1',
@@ -432,7 +435,7 @@ void main() {
       expect(find.text('Pôr a mesa'), findsOneWidget);
       expect(find.text('Aspirar'), findsNothing, reason: 'é para daqui a dois dias');
       expect(find.text('Supermercado'), findsOneWidget);
-      expect(find.text('8 por comprar'), findsOneWidget);
+      expect(find.text('8 por comprar'), findsNWidgets(2), reason: 'na lista e na divisão das Compras');
       expect(find.text('Farmácia'), findsNothing, reason: 'já está tudo comprado');
       expect(find.text('À espera de ti'), findsOneWidget);
 
@@ -460,6 +463,47 @@ void main() {
       expect(find.text('30,00 € / 120,00 € · faltam 90,00 €'), findsOneWidget);
       expect(find.text('À espera de ti'), findsNothing);
     });
+  });
+
+  testWidgets('a casa: cada divisão diz o que lá há e abre a área; a criança vê as Recompensas em vez das Contas', (
+    tester,
+  ) async {
+    final house = find.byType(HouseView);
+    Map<String, bool> rooms() => {
+      for (final r in tester.widget<HouseView>(house).rooms) '${r.title}: ${r.status}': r.lit,
+    };
+    await withClock(Clock.fixed(morning), () async {
+      final opened = await _pump(tester, _Server(me: 'mae', role: 'Admin'));
+      expect(rooms().keys.map((r) => r.split(':').first), ['Tarefas', 'Compras', 'Contas', 'Calendário']);
+      expect(rooms(), containsPair('Compras: 8 por comprar', true));
+      final lit = rooms().values.where((l) => l).length;
+      expect(find.text('Há $lit divisões acesas à tua espera.'), findsOneWidget);
+      await tester.tap(find.descendant(of: house, matching: find.text('Compras')));
+      expect(opened, [HouseholdModule.shopping]);
+
+      await tester.pumpWidget(const SizedBox());
+      await _pump(tester, _Server(me: 'rita', role: 'Child'));
+      expect(rooms().keys.map((r) => r.split(':').first), contains('Recompensas'));
+      expect(rooms().keys.map((r) => r.split(':').first), isNot(contains('Contas')));
+    });
+  });
+
+  testWidgets('a casa no leitor de ecrã: cada divisão é um botão com o nome e o estado', (tester) async {
+    final handle = tester.ensureSemantics();
+    await withClock(Clock.fixed(morning), () async {
+      await _pump(tester, _Server(me: 'mae', role: 'Admin'));
+      expect(
+        tester.getSemantics(find.bySemanticsLabel(RegExp(r'^Compras\n8 por comprar$'))),
+        matchesSemantics(
+          label: 'Compras\n8 por comprar',
+          isButton: true,
+          hasTapAction: true,
+          hasFocusAction: true,
+          isFocusable: true,
+        ),
+      );
+    });
+    handle.dispose();
   });
 
   testWidgets('o círculo conclui a tarefa no próprio Hoje e dá para desfazer', (tester) async {
@@ -630,6 +674,10 @@ void main() {
       await _pump(tester, _Server(me: 'mae', role: 'Admin'), textScale: 2);
       expect(tester.takeException(), isNull);
       expect(find.text('A minha agenda'), findsOneWidget);
+      // As divisões ficam umas por baixo das outras, com a largura toda.
+      final house = find.byType(HouseView);
+      double top(String room) => tester.getTopLeft(find.descendant(of: house, matching: find.text(room))).dy;
+      expect(top('Compras'), greaterThan(top('Tarefas')));
       final time = find.textContaining(RegExp(r'^\d\d:30'));
       expect(tester.getTopLeft(time).dy, greaterThanOrEqualTo(tester.getBottomLeft(find.text('Natação')).dy));
     });

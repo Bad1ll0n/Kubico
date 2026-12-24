@@ -11,8 +11,8 @@ import 'package:kubico/src/notifications/open_notification.dart';
 import 'package:kubico/src/realtime/household_realtime.dart';
 import 'package:kubico/src/session/session_controller.dart';
 import 'package:kubico/src/session/token_store.dart';
-import 'package:kubico/src/ui/pdf_preview_screen.dart';
 import 'package:kubico/src/ui/home_area_screen.dart';
+import 'package:kubico/src/ui/pdf_preview_screen.dart';
 import 'package:provider/provider.dart';
 
 http.Response _json(Object body, [int status = 200]) => http.Response.bytes(

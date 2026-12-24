@@ -6,7 +6,7 @@ import 'design/tokens.dart';
 
 export 'design/tokens.dart';
 
-/// O tema do Kubico: as cores do design system (`design/tokens.dart`), Nunito nos títulos e números e Atkinson
+/// O tema do Kubico: as cores do design system (`design/tokens.dart`), Bricolage Grotesque nos títulos e números e Atkinson
 /// Hyperlegible Next no texto (feita para baixa visão: distingue I, l e 1), densidade normal em todas as plataformas
 /// (no Windows a "adaptativa" encolhia os alvos de toque para ~40 dp num tablet de cozinha).
 ThemeData buildTheme(Brightness brightness) {
@@ -47,21 +47,42 @@ ThemeData buildTheme(Brightness brightness) {
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
         minimumSize: const Size(64, 48),
-        shape: const StadiumBorder(),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(KubicoRadius.lg)),
         textStyle: text.labelLarge,
       ),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
         minimumSize: const Size(64, 48),
-        shape: const StadiumBorder(),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(KubicoRadius.lg)),
         textStyle: text.labelLarge,
       ),
     ),
-    textButtonTheme: TextButtonThemeData(style: TextButton.styleFrom(textStyle: text.labelLarge)),
+    textButtonTheme: TextButtonThemeData(
+      style: TextButton.styleFrom(
+        textStyle: text.labelLarge,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(KubicoRadius.lg)),
+      ),
+    ),
+    segmentedButtonTheme: SegmentedButtonThemeData(
+      style: SegmentedButton.styleFrom(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(KubicoRadius.lg)),
+      ),
+    ),
+    dividerTheme: DividerThemeData(color: scheme.outlineVariant),
+    tabBarTheme: TabBarThemeData(
+      labelStyle: text.labelLarge,
+      unselectedLabelStyle: text.labelLarge,
+      labelColor: scheme.onSurface,
+      unselectedLabelColor: scheme.onSurfaceVariant,
+      indicatorColor: scheme.secondary,
+      indicatorSize: TabBarIndicatorSize.tab,
+      dividerColor: scheme.outlineVariant,
+    ),
     floatingActionButtonTheme: FloatingActionButtonThemeData(
-      backgroundColor: scheme.primaryContainer,
-      foregroundColor: scheme.onPrimaryContainer,
+      backgroundColor: scheme.primary,
+      foregroundColor: scheme.onPrimary,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(KubicoRadius.xl)),
       extendedTextStyle: text.labelLarge,
     ),
     chipTheme: ChipThemeData(
@@ -71,12 +92,15 @@ ThemeData buildTheme(Brightness brightness) {
     navigationBarTheme: NavigationBarThemeData(
       height: 72,
       labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
-      backgroundColor: scheme.surfaceContainer,
+      // O símbolo aberto está aceso (AreaSymbol): não precisa de uma pílula à volta.
+      indicatorColor: Colors.transparent,
+      backgroundColor: scheme.brightness == Brightness.dark ? scheme.surfaceContainerHigh : scheme.surfaceContainerLow,
       // 5 destinos num telemóvel de 360 dp: "Recompensas" tem de caber numa linha.
       labelTextStyle: WidgetStatePropertyAll(text.labelSmall?.copyWith(fontSize: 11, letterSpacing: -0.2)),
     ),
     navigationRailTheme: NavigationRailThemeData(
-      backgroundColor: scheme.surfaceContainer,
+      indicatorColor: Colors.transparent,
+      backgroundColor: scheme.brightness == Brightness.dark ? scheme.surfaceContainerHigh : scheme.surfaceContainerLow,
       selectedLabelTextStyle: text.labelSmall?.copyWith(color: scheme.onSurface),
       unselectedLabelTextStyle: text.labelSmall?.copyWith(color: scheme.onSurfaceVariant),
     ),
@@ -97,20 +121,26 @@ ThemeData buildTheme(Brightness brightness) {
       backgroundColor: scheme.surfaceContainerHigh,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(KubicoRadius.lg))),
     ),
-    dividerTheme: DividerThemeData(color: scheme.outlineVariant),
     progressIndicatorTheme: ProgressIndicatorThemeData(linearTrackColor: scheme.surfaceContainerHighest),
   );
 }
 
 /// A família dos títulos, botões e números.
-const kubicoDisplayFont = 'Nunito';
+const kubicoDisplayFont = 'BricolageGrotesque';
 
 /// A família do texto corrido.
 const kubicoTextFont = 'AtkinsonHyperlegibleNext';
 
 TextTheme _textTheme(ColorScheme scheme) {
-  TextStyle display(double size, double height, FontWeight weight) =>
-      TextStyle(fontFamily: kubicoDisplayFont, fontSize: size, height: height / size, fontWeight: weight);
+  TextStyle display(double size, double height, FontWeight weight) => TextStyle(
+    fontFamily: kubicoDisplayFont,
+    fontSize: size,
+    height: height / size,
+    fontWeight: weight,
+    letterSpacing: size >= 22 ? -0.4 : 0.1,
+    // O desenho da letra para este tamanho (mais aberto nos pequenos), que o Flutter não escolhe sozinho.
+    fontVariations: [FontVariation.opticalSize(size.clamp(12, 96).toDouble())],
+  );
   TextStyle body(double size, double height) =>
       TextStyle(fontFamily: kubicoTextFont, fontSize: size, height: height / size, fontWeight: FontWeight.w400);
   return TextTheme(

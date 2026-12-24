@@ -11,6 +11,7 @@ import '../session/session_controller.dart';
 import '../shopping/shopping_repository.dart' show newItemId;
 import 'dates_pt.dart';
 import 'design/components.dart';
+import 'design/house.dart';
 import 'theme.dart';
 
 class _HealthData {
@@ -238,12 +239,15 @@ class _HealthScreenState extends State<HealthScreen> {
               const SizedBox(height: KubicoSpace.s8),
               Text('Hoje'.tr, style: theme.textTheme.titleSmall),
               for (final d in person.today)
-                CheckboxListTile(
-                  contentPadding: EdgeInsets.zero,
-                  value: d.taken,
-                  title: Text('${d.time} · ${d.label}'),
-                  subtitle: d.taken ? Text('Tomado às ${formatTime(d.takenAt!.toLocal())}'.tr) : null,
-                  onChanged: (taken) => _run(() => _api.markDose(_householdId, d, taken: taken ?? false)),
+                WindowCheckTheme(
+                  child: CheckboxListTile(
+                    checkboxScaleFactor: WindowCheckTheme.scale,
+                    contentPadding: EdgeInsets.zero,
+                    value: d.taken,
+                    title: Text('${d.time} · ${d.label}'),
+                    subtitle: d.taken ? Text('Tomado às ${formatTime(d.takenAt!.toLocal())}'.tr) : null,
+                    onChanged: (taken) => _run(() => _api.markDose(_householdId, d, taken: taken ?? false)),
+                  ),
                 ),
             ],
             if (person.canEdit)

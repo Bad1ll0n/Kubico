@@ -10,6 +10,7 @@ import '../realtime/live_loader.dart';
 import '../shopping/shopping_repository.dart' show newItemId;
 import 'dates_pt.dart';
 import 'design/components.dart';
+import 'design/house.dart';
 import 'pet_words.dart';
 import 'theme.dart';
 
@@ -258,17 +259,20 @@ class _PetsScreenState extends State<PetsScreen> {
   Widget _meal(_PetsData data, Pet pet, int number) {
     final meal = pet.meal(number);
     final who = meal == null ? null : data.details.member(meal.userId)?.displayName;
-    return CheckboxListTile(
-      contentPadding: EdgeInsets.zero,
-      controlAffinity: ListTileControlAffinity.leading,
-      value: meal != null,
-      title: Text(pet.mealsPerDay == 1 ? 'Já comeu'.tr : '$number.ª refeição'.tr),
-      subtitle: meal == null
-          ? null
-          : Text(who == null ? 'Às ${formatTime(meal.at)}'.tr : '$who, às ${formatTime(meal.at)}'.tr),
-      onChanged: _access.canParticipate
-          ? (fed) => _run(() => _api.feedPet(_id, pet.id, number, fed: fed ?? false))
-          : null,
+    return WindowCheckTheme(
+      child: CheckboxListTile(
+        checkboxScaleFactor: WindowCheckTheme.scale,
+        contentPadding: EdgeInsets.zero,
+        controlAffinity: ListTileControlAffinity.leading,
+        value: meal != null,
+        title: Text(pet.mealsPerDay == 1 ? 'Já comeu'.tr : '$number.ª refeição'.tr),
+        subtitle: meal == null
+            ? null
+            : Text(who == null ? 'Às ${formatTime(meal.at)}'.tr : '$who, às ${formatTime(meal.at)}'.tr),
+        onChanged: _access.canParticipate
+            ? (fed) => _run(() => _api.feedPet(_id, pet.id, number, fed: fed ?? false))
+            : null,
+      ),
     );
   }
 
@@ -287,7 +291,7 @@ class _PetsScreenState extends State<PetsScreen> {
       trailing: _access.canManage
           ? IconButton(
               tooltip: 'Marcar «${care.title}» como feito'.tr,
-              icon: const Icon(Icons.check_circle_outline_rounded),
+              icon: const WindowPane(),
               onPressed: () => _complete(care, today),
             )
           : null,

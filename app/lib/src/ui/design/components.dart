@@ -59,7 +59,7 @@ class MemberAvatar extends StatelessWidget {
         style: emoji != null
             ? TextStyle(fontSize: size * 0.5, height: 1)
             : TextStyle(
-                fontFamily: 'Nunito',
+                fontFamily: 'BricolageGrotesque',
                 fontWeight: FontWeight.w800,
                 fontSize: size * 0.42,
                 height: 1,
@@ -160,6 +160,8 @@ class SectionHeader extends StatelessWidget {
   final String title;
   final int? count;
   final IconData? icon;
+
+  /// A cor do ícone (o título fica na cor do texto, para o ecrã não ter uma cor por secção).
   final Color? color;
   final Widget? action;
 
@@ -186,7 +188,6 @@ class SectionHeader extends StatelessWidget {
                     overflow: hasLargeText(context) ? null : TextOverflow.ellipsis,
                     // No telemóvel, um pouco mais pequeno: o título, o contador e a ação cabem numa linha.
                     style: theme.textTheme.titleLarge?.copyWith(
-                      color: color ?? theme.colorScheme.onSurface,
                       fontSize: MediaQuery.sizeOf(context).width < 600 ? 19 : null,
                     ),
                   ),

@@ -15,6 +15,7 @@ import '../shopping/shopping_repository.dart';
 import 'calendar_privacy.dart' show eventTitle;
 import 'dates_pt.dart';
 import 'design/components.dart';
+import 'design/house.dart';
 import 'design/screen_awake.dart';
 import 'theme.dart';
 
@@ -229,32 +230,33 @@ class _KitchenPanelScreenState extends State<KitchenPanelScreen> {
     final today = data.details.todayAt(_now);
     final tomorrow = DateTime(today.year, today.month, today.day + 1);
     final wide = MediaQuery.sizeOf(context).width >= 900;
+    final due = [
+      for (final c in data.chores ?? const <Chore>[])
+        if (!c.isDone && c.dueDate != null && !c.dueDate!.isAfter(today) && c.isAvailableOn(today)) c,
+    ];
     final tiles = [
       if (data.calendar != null)
         _Tile(
-          area: KubicoArea.calendar,
-          icon: Icons.calendar_month_rounded,
+          room: HouseRoomKind.calendar,
+          lit: data.calendar!.on(today).isNotEmpty,
           title: 'Agenda'.tr,
           child: _Agenda(calendar: data.calendar!, details: data.details, today: today, tomorrow: tomorrow),
         ),
       if (data.chores != null)
         _Tile(
-          area: KubicoArea.chores,
-          icon: Icons.check_circle_rounded,
+          room: HouseRoomKind.chores,
+          lit: due.isNotEmpty,
           title: 'Tarefas de hoje'.tr,
           child: _Chores(
-            chores: [
-              for (final c in data.chores!)
-                if (!c.isDone && c.dueDate != null && !c.dueDate!.isAfter(today) && c.isAvailableOn(today)) c,
-            ],
+            chores: due,
             details: data.details,
             onComplete: _household.accessTo(HouseholdModule.chores).canParticipate ? _complete : null,
           ),
         ),
       if (data.list != null)
         _Tile(
-          area: KubicoArea.shopping,
-          icon: Icons.shopping_basket_rounded,
+          room: HouseRoomKind.shopping,
+          lit: data.items.isNotEmpty,
           title: data.list!.name,
           child: _Shopping(
             items: data.items,
@@ -341,46 +343,30 @@ class _KitchenPanelScreenState extends State<KitchenPanelScreen> {
   }
 }
 
-/// Um mosaico do painel: cartão branco (no claro), cantos de 32, o ícone e o nome da área na cor dela.
+/// Uma coluna do painel: uma divisão da casa, acesa quando há lá alguma coisa para hoje.
 class _Tile extends StatelessWidget {
-  const _Tile({required this.area, required this.icon, required this.title, required this.child});
+  const _Tile({required this.room, required this.lit, required this.title, required this.child});
 
-  final KubicoArea area;
-  final IconData icon;
+  final HouseRoomKind room;
+  final bool lit;
   final String title;
   final Widget child;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colors = context.kubico.area(area);
     return Material(
-      color: theme.colorScheme.surfaceContainerLowest,
+      color: theme.colorScheme.surfaceContainerLow,
       borderRadius: BorderRadius.circular(KubicoRadius.xl),
-      elevation: theme.brightness == Brightness.light ? 1 : 0,
-      child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                Icon(icon, size: 28, color: colors.color),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.titleLarge?.copyWith(color: colors.color),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Expanded(child: child),
-          ],
-        ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          RoomHeader(kind: room, title: title, lit: lit, style: theme.textTheme.titleLarge),
+          Expanded(
+            child: Padding(padding: const EdgeInsets.fromLTRB(20, 12, 20, 0), child: child),
+          ),
+        ],
       ),
     );
   }
@@ -477,10 +463,7 @@ class _Chores extends StatelessWidget {
                     iconSize: 40,
                     constraints: const BoxConstraints(minWidth: 64, minHeight: 64),
                     tooltip: 'Marcar «${chore.title}» como feita'.tr,
-                    icon: Icon(
-                      Icons.radio_button_unchecked_rounded,
-                      color: context.kubico.area(KubicoArea.chores).color,
-                    ),
+                    icon: const WindowPane(size: 40),
                     onPressed: () => onComplete!(chore),
                   )
                 else
@@ -533,11 +516,7 @@ class _Shopping extends StatelessWidget {
               constraints: const BoxConstraints(minHeight: 64),
               child: Row(
                 children: [
-                  Icon(
-                    Icons.radio_button_unchecked_rounded,
-                    size: 32,
-                    color: context.kubico.area(KubicoArea.shopping).color,
-                  ),
+                  const WindowPane(size: 32),
                   const SizedBox(width: 12),
                   Expanded(child: Text(item.name, style: theme.textTheme.titleMedium)),
                   if (item.quantity != null)

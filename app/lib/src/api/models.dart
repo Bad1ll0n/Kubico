@@ -1,9 +1,9 @@
 /// Modelos que espelham os DTOs da API (backend/src/Kubico.Api).
 library;
 
-import 'emojis.dart';
 import '../l10n/strings.dart';
 import 'budget_models.dart';
+import 'emojis.dart';
 import 'health_models.dart';
 import 'payment_models.dart';
 import 'pet_models.dart';

@@ -4,17 +4,18 @@ import 'package:flutter/material.dart';
 /// marca num castanho e dava a mesma cor a todos os contentores), espaçamentos, raios e movimento. Todos os pares de
 /// texto e fundo foram verificados (WCAG AA); o `design_tokens_test.dart` volta a verificá-los.
 abstract final class KubicoPalette {
-  // Claro (marca A): azul-ardósia sobre creme quente, sem branco puro (cansa menos os olhos); o coral dá o calor.
+  // Claro: a casa de dia. Paredes creme sobre um verde-jardim muito claro, sem branco puro (cansa menos os olhos); a
+  // porta verde (primary), a telha (secondary) e a luz acesa (secondaryContainer: o que está aberto ou escolhido).
   static const light = ColorScheme(
     brightness: Brightness.light,
-    primary: Color(0xFF3D5A80),
+    primary: Color(0xFF3B5F4C),
     onPrimary: Color(0xFFFFFFFF),
-    primaryContainer: Color(0xFFD9E3F0),
-    onPrimaryContainer: Color(0xFF142740),
-    secondary: Color(0xFFA4472D),
+    primaryContainer: Color(0xFFCFE0D1),
+    onPrimaryContainer: Color(0xFF16301F),
+    secondary: Color(0xFF9A4830),
     onSecondary: Color(0xFFFFFFFF),
-    secondaryContainer: Color(0xFFFBDDD3),
-    onSecondaryContainer: Color(0xFF3F160A),
+    secondaryContainer: Color(0xFFF6D98A),
+    onSecondaryContainer: Color(0xFF4F3808),
     tertiary: Color(0xFF7A5600),
     onTertiary: Color(0xFFFFFFFF),
     tertiaryContainer: Color(0xFFFBE3A6),
@@ -23,37 +24,36 @@ abstract final class KubicoPalette {
     onError: Color(0xFFFFFFFF),
     errorContainer: Color(0xFFF9DEDC),
     onErrorContainer: Color(0xFF410E0B),
-    surface: Color(0xFFF6F4EF),
-    onSurface: Color(0xFF1B2430),
-    surfaceContainerLowest: Color(0xFFFBFAF7),
-    surfaceContainerLow: Color(0xFFF0EEE8),
-    surfaceContainer: Color(0xFFEAE8E2),
-    surfaceContainerHigh: Color(0xFFE4E2DC),
-    surfaceContainerHighest: Color(0xFFDDDBD5),
-    onSurfaceVariant: Color(0xFF47505C),
-    outline: Color(0xFF646C78),
-    outlineVariant: Color(0xFFC6CBD2),
-    inverseSurface: Color(0xFF2B3442),
-    onInverseSurface: Color(0xFFEDF0F5),
-    inversePrimary: Color(0xFF98C1D9),
+    surface: Color(0xFFE9EEE6),
+    onSurface: Color(0xFF26332E),
+    surfaceContainerLowest: Color(0xFFFFFCF3),
+    surfaceContainerLow: Color(0xFFFBF6EA),
+    surfaceContainer: Color(0xFFF5F1E4),
+    surfaceContainerHigh: Color(0xFFEFEBDD),
+    surfaceContainerHighest: Color(0xFFDBE1D3),
+    onSurfaceVariant: Color(0xFF4A5952),
+    outline: Color(0xFF5C6A62),
+    outlineVariant: Color(0xFFC2CABD),
+    inverseSurface: Color(0xFF2C3843),
+    onInverseSurface: Color(0xFFF1EDE1),
+    inversePrimary: Color(0xFFF0C566),
     shadow: Color(0xFF000000),
     scrim: Color(0xFF000000),
-    surfaceTint: Color(0xFF3D5A80),
+    surfaceTint: Color(0xFF3B5F4C),
   );
 
-  // Escuro: noite azulada, sem pretos puros nem brancos puros (o texto é um branco-azulado suave).
+  // Escuro: a casa de noite, sem pretos nem brancos puros. A luz dos candeeiros passa a ser a cor principal.
   static const dark = ColorScheme(
     brightness: Brightness.dark,
-    primary: Color(0xFF98C1D9),
-    onPrimary: Color(0xFF0E2A3D),
-    primaryContainer: Color(0xFF2C4566),
-    onPrimaryContainer: Color(0xFFD9E3F0),
-    secondary: Color(0xFFF2A48D),
-    onSecondary: Color(0xFF4A1A0C),
-    // Azul-céu escurecido (não o tijolo de antes): é o que marca o separador aberto, a escolha feita e os botões
-    // secundários, e tem de assentar na noite azulada.
-    secondaryContainer: Color(0xFF33506A),
-    onSecondaryContainer: Color(0xFFD9ECF7),
+    primary: Color(0xFFF0C566),
+    onPrimary: Color(0xFF3A2A04),
+    primaryContainer: Color(0xFF594718),
+    onPrimaryContainer: Color(0xFFFBE9B7),
+    secondary: Color(0xFFEDA58B),
+    onSecondary: Color(0xFF451A0C),
+    // A luz, em baixo: marca o que está aberto ou escolhido.
+    secondaryContainer: Color(0xFF594718),
+    onSecondaryContainer: Color(0xFFFBE9B7),
     tertiary: Color(0xFFE9C46A),
     onTertiary: Color(0xFF3A2A00),
     tertiaryContainer: Color(0xFF574000),
@@ -62,22 +62,22 @@ abstract final class KubicoPalette {
     onError: Color(0xFF690005),
     errorContainer: Color(0xFF8C1D18),
     onErrorContainer: Color(0xFFF9DEDC),
-    surface: Color(0xFF161D27),
-    onSurface: Color(0xFFE4E9F0),
-    surfaceContainerLowest: Color(0xFF10161E),
-    surfaceContainerLow: Color(0xFF1C2430),
-    surfaceContainer: Color(0xFF212A36),
-    surfaceContainerHigh: Color(0xFF2B3441),
-    surfaceContainerHighest: Color(0xFF36404D),
-    onSurfaceVariant: Color(0xFFC0C8D3),
-    outline: Color(0xFF8A93A0),
-    outlineVariant: Color(0xFF3F4855),
-    inverseSurface: Color(0xFFE4E9F0),
-    onInverseSurface: Color(0xFF2B3442),
-    inversePrimary: Color(0xFF3D5A80),
+    surface: Color(0xFF17212B),
+    onSurface: Color(0xFFEEE9DC),
+    surfaceContainerLowest: Color(0xFF111921),
+    surfaceContainerLow: Color(0xFF202B35),
+    surfaceContainer: Color(0xFF26323D),
+    surfaceContainerHigh: Color(0xFF2C3843),
+    surfaceContainerHighest: Color(0xFF374450),
+    onSurfaceVariant: Color(0xFFBCC5C9),
+    outline: Color(0xFF939EA4),
+    outlineVariant: Color(0xFF3D4A55),
+    inverseSurface: Color(0xFFEEE9DC),
+    onInverseSurface: Color(0xFF2C3843),
+    inversePrimary: Color(0xFF3B5F4C),
     shadow: Color(0xFF000000),
     scrim: Color(0xFF000000),
-    surfaceTint: Color(0xFF98C1D9),
+    surfaceTint: Color(0xFFF0C566),
   );
 }
 
@@ -225,15 +225,15 @@ class KubicoColors extends ThemeExtension<KubicoColors> {
     warningContainer: Color(0xFFFFE0B2),
     onWarningContainer: Color(0xFF3D2600),
     info: Color(0xFF1F5F99),
-    infoContainer: Color(0xFFD3E4FF),
-    onInfoContainer: Color(0xFF0A2E52),
+    infoContainer: Color(0xFFD3E2EF),
+    onInfoContainer: Color(0xFF10293F),
     areas: {
-      KubicoArea.today: AreaColors(Color(0xFFA4472D), Color(0xFFFBDDD3), Color(0xFF3F160A)),
-      KubicoArea.shopping: AreaColors(Color(0xFF1F6A6A), Color(0xFFCDEBEA), Color(0xFF002E2E)),
-      KubicoArea.chores: AreaColors(Color(0xFF2E6B4A), Color(0xFFD2EBDC), Color(0xFF0B2E1B)),
-      KubicoArea.calendar: AreaColors(Color(0xFF66558F), Color(0xFFE6DEF7), Color(0xFF251A47)),
-      KubicoArea.rewards: AreaColors(Color(0xFF7A5600), Color(0xFFFBE3A6), Color(0xFF2E2000)),
-      KubicoArea.money: AreaColors(Color(0xFF2C5F8A), Color(0xFFD3E4F5), Color(0xFF0A2A47)),
+      KubicoArea.today: AreaColors(Color(0xFF9A4830), Color(0xFFF6DDD1), Color(0xFF3F160A)),
+      KubicoArea.shopping: AreaColors(Color(0xFF2F6D62), Color(0xFFCDE7DF), Color(0xFF0A2E28)),
+      KubicoArea.chores: AreaColors(Color(0xFF3F6A45), Color(0xFFD3E6D0), Color(0xFF12301A)),
+      KubicoArea.calendar: AreaColors(Color(0xFF3E6488), Color(0xFFD3E2EF), Color(0xFF10293F)),
+      KubicoArea.rewards: AreaColors(Color(0xFF7A5600), Color(0xFFF8E1A2), Color(0xFF2E2000)),
+      KubicoArea.money: AreaColors(Color(0xFF7A5236), Color(0xFFEEDDCB), Color(0xFF33200F)),
     },
   );
 
@@ -245,15 +245,15 @@ class KubicoColors extends ThemeExtension<KubicoColors> {
     warningContainer: Color(0xFF5C3A00),
     onWarningContainer: Color(0xFFFFE0B2),
     info: Color(0xFF9CCBFF),
-    infoContainer: Color(0xFF13406B),
-    onInfoContainer: Color(0xFFD3E4FF),
+    infoContainer: Color(0xFF284862),
+    onInfoContainer: Color(0xFFD3E2EF),
     areas: {
-      KubicoArea.today: AreaColors(Color(0xFFF2A48D), Color(0xFF7A3420), Color(0xFFFBDDD3)),
-      KubicoArea.shopping: AreaColors(Color(0xFF8AD3D1), Color(0xFF0F4F4F), Color(0xFFCDEBEA)),
-      KubicoArea.chores: AreaColors(Color(0xFF9AD3B2), Color(0xFF1E4D35), Color(0xFFD2EBDC)),
-      KubicoArea.calendar: AreaColors(Color(0xFFCBBEF2), Color(0xFF4A3D72), Color(0xFFE6DEF7)),
+      KubicoArea.today: AreaColors(Color(0xFFEDA58B), Color(0xFF6D3828), Color(0xFFFBDDD3)),
+      KubicoArea.shopping: AreaColors(Color(0xFF8CCFC2), Color(0xFF1D4E46), Color(0xFFCDE7DF)),
+      KubicoArea.chores: AreaColors(Color(0xFFA3CFA6), Color(0xFF274C2E), Color(0xFFD3E6D0)),
+      KubicoArea.calendar: AreaColors(Color(0xFFA3C6E3), Color(0xFF284862), Color(0xFFD3E2EF)),
       KubicoArea.rewards: AreaColors(Color(0xFFE9C46A), Color(0xFF574000), Color(0xFFFBE3A6)),
-      KubicoArea.money: AreaColors(Color(0xFF9CC5EE), Color(0xFF1F4466), Color(0xFFD3E4F5)),
+      KubicoArea.money: AreaColors(Color(0xFFDDB592), Color(0xFF573C27), Color(0xFFEEDDCB)),
     },
   );
 
@@ -311,12 +311,13 @@ abstract final class KubicoSpace {
 }
 
 abstract final class KubicoRadius {
-  static const xs = 6.0;
-  static const sm = 10.0;
-  static const field = 12.0;
-  static const md = 16.0;
-  static const lg = 24.0;
-  static const xl = 32.0;
+  // Cantos quase direitos, como as divisões de uma casa.
+  static const xs = 3.0;
+  static const sm = 6.0;
+  static const field = 8.0;
+  static const md = 8.0;
+  static const lg = 10.0;
+  static const xl = 12.0;
 }
 
 abstract final class KubicoMotion {

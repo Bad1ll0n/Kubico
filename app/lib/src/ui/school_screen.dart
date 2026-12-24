@@ -11,6 +11,7 @@ import '../session/session_controller.dart';
 import '../shopping/shopping_repository.dart' show newItemId;
 import 'dates_pt.dart';
 import 'design/components.dart';
+import 'design/house.dart';
 import 'theme.dart';
 
 class _SchoolData {
@@ -272,28 +273,31 @@ class _SchoolScreenState extends State<SchoolScreen> {
   Widget _work(Student student, SchoolWork w, String? me, DateTime today) {
     final canChange = student.canEdit || w.createdByUserId == me;
     final late = w.dueDate.isBefore(today) && w.isPending(today);
-    return CheckboxListTile(
-      contentPadding: EdgeInsets.zero,
-      controlAffinity: ListTileControlAffinity.leading,
-      value: w.done,
-      title: Text(w.label),
-      subtitle: Text(
-        [
-          w.kind.label,
-          describeSchoolDue(w.dueDate, today),
-          if (w.result case final result?) 'nota: $result'.tr,
-          ?w.notes,
-        ].join(' · '),
-        style: late ? TextStyle(color: context.kubico.warning) : null,
+    return WindowCheckTheme(
+      child: CheckboxListTile(
+        checkboxScaleFactor: WindowCheckTheme.scale,
+        contentPadding: EdgeInsets.zero,
+        controlAffinity: ListTileControlAffinity.leading,
+        value: w.done,
+        title: Text(w.label),
+        subtitle: Text(
+          [
+            w.kind.label,
+            describeSchoolDue(w.dueDate, today),
+            if (w.result case final result?) 'nota: $result'.tr,
+            ?w.notes,
+          ].join(' · '),
+          style: late ? TextStyle(color: context.kubico.warning) : null,
+        ),
+        secondary: canChange
+            ? IconButton(
+                tooltip: 'Mudar «${w.title}»'.tr,
+                icon: const Icon(Icons.edit_rounded),
+                onPressed: () => _editWork(student, w, today),
+              )
+            : null,
+        onChanged: (done) => _run(() => _api.markSchoolWork(_id, w.id, done: done ?? false)),
       ),
-      secondary: canChange
-          ? IconButton(
-              tooltip: 'Mudar «${w.title}»'.tr,
-              icon: const Icon(Icons.edit_rounded),
-              onPressed: () => _editWork(student, w, today),
-            )
-          : null,
-      onChanged: (done) => _run(() => _api.markSchoolWork(_id, w.id, done: done ?? false)),
     );
   }
 }

@@ -6,8 +6,8 @@ import '../api/models.dart';
 import '../households/invite_link.dart';
 import '../l10n/strings.dart';
 import '../session/session_controller.dart';
+import 'design/house.dart';
 import 'scanner_support.dart';
-import 'design/illustrations.dart';
 import 'theme.dart';
 
 /// Criar uma casa nova ou entrar numa existente com um código de convite.
@@ -97,7 +97,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Center(child: IllustrationView(KubicoIllustration.house, color: theme.colorScheme.primary, size: 120)),
+                const Center(child: HousePicture(width: 200)),
                 const SizedBox(height: 16),
                 Card(
                   child: Padding(

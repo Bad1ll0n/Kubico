@@ -13,10 +13,10 @@ import '../realtime/live_loader.dart';
 import '../session/session_controller.dart';
 import 'dates_pt.dart';
 import 'deferred.dart';
+import 'design/components.dart';
 import 'pdf_preview_screen.dart' deferred as pdf;
 import 'pick_file.dart';
 import 'smart_home_view.dart';
-import 'design/components.dart';
 import 'theme.dart';
 
 /// A área Casa (F4-07, F4-08, F4-12, F4-13): o quadro de recados, os equipamentos (garantias, manutenções e, num

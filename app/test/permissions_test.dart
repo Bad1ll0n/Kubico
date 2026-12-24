@@ -9,11 +9,11 @@ import 'package:kubico/src/api/models.dart';
 import 'package:kubico/src/realtime/household_realtime.dart';
 import 'package:kubico/src/session/session_controller.dart';
 import 'package:kubico/src/session/token_store.dart';
+import 'package:kubico/src/shopping/shopping_repository.dart';
+import 'package:kubico/src/storage/key_value_store.dart';
 import 'package:kubico/src/ui/chores_view.dart';
 import 'package:kubico/src/ui/permissions_screen.dart';
 import 'package:kubico/src/ui/shopping_items_view.dart';
-import 'package:kubico/src/shopping/shopping_repository.dart';
-import 'package:kubico/src/storage/key_value_store.dart';
 import 'package:provider/provider.dart';
 
 http.Response _json(Object body, [int status = 200]) => http.Response.bytes(

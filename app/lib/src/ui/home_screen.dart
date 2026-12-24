@@ -16,37 +16,38 @@ import '../shopping/shopping_repository.dart';
 import 'account_screen.dart' deferred as account;
 import 'activity_screen.dart' deferred as activity;
 import 'calendar_view.dart';
-import 'design/brand.dart';
-import 'design/components.dart';
 import 'chores_view.dart';
 import 'deferred.dart';
+import 'design/brand.dart';
+import 'design/components.dart';
+import 'design/house.dart';
 import 'devices_screen.dart' deferred as devices;
+import 'first_steps.dart';
 import 'health_screen.dart' deferred as health;
 import 'help_screen.dart' deferred as help;
+import 'home_area_screen.dart' deferred as homearea;
 import 'household_screen.dart' deferred as members;
 import 'kitchen_panel.dart' deferred as kitchen;
-import 'pets_screen.dart' deferred as pets;
-import 'memories_screen.dart' deferred as memories;
-import 'polls_screen.dart' deferred as polls;
-import 'school_screen.dart' deferred as school;
-import 'settings_screen.dart' deferred as settings;
-import 'money_view.dart';
-import 'first_steps.dart';
-import 'home_area_screen.dart' deferred as homearea;
 import 'meals_view.dart';
+import 'memories_screen.dart' deferred as memories;
+import 'money_view.dart';
 import 'notifications_screen.dart';
 import 'onboarding_screen.dart';
+import 'pets_screen.dart' deferred as pets;
+import 'polls_screen.dart' deferred as polls;
 import 'rewards_view.dart';
+import 'school_screen.dart' deferred as school;
+import 'settings_screen.dart' deferred as settings;
 import 'shopping_items_view.dart';
 import 'shopping_lists_view.dart';
 import 'theme.dart';
 import 'today_view.dart';
 
 /// Uma área dentro de uma secção (com mais de uma, são separadores).
-typedef _Tab = ({HouseholdModule module, String label, IconData icon, Widget view});
+typedef _Tab = ({HouseholdModule module, String label, Widget view});
 
 /// Um destino da navegação. Sem [tabs], é o Hoje.
-typedef _Section = ({KubicoArea area, String label, IconData icon, IconData selectedIcon, List<_Tab> tabs});
+typedef _Section = ({KubicoArea area, String label, List<_Tab> tabs});
 
 /// Ecrã principal de uma casa: abre no Hoje (o meu dia) e tem o Calendário, as Tarefas (com as Recompensas), as
 /// Compras (com as Refeições) e o Dinheiro. As crianças têm as Recompensas na barra e não têm o Dinheiro. O que é
@@ -277,82 +278,53 @@ class _HomeScreenState extends State<HomeScreen> {
     final calendar = (
       module: HouseholdModule.calendar,
       label: HouseholdModule.calendar.label,
-      icon: Icons.calendar_month_rounded,
       view: CalendarView(key: ValueKey('calendar-$id'), household: household),
     );
     final chores = (
       module: HouseholdModule.chores,
       label: HouseholdModule.chores.label,
-      icon: Icons.checklist_rounded,
       view: ChoresView(key: ValueKey('chores-$id'), household: household),
     );
     final rewards = (
       module: HouseholdModule.rewards,
       label: HouseholdModule.rewards.label,
-      icon: Icons.star_rounded,
       view: RewardsView(key: ValueKey('rewards-$id'), household: household),
     );
     // Para as crianças, as recompensas são um destino só delas; para os adultos, são um separador das Tarefas.
     final rewardsApart = household.role == HouseholdRole.child || !sees(HouseholdModule.chores);
 
     // Com uma só área à vista, a secção tem o nome dela.
-    _Section section(KubicoArea area, String label, IconData icon, IconData selected, List<_Tab> all) {
+    _Section section(KubicoArea area, String label, List<_Tab> all) {
       final tabs = [...all.where((t) => sees(t.module))];
       return (
         area: area,
         label: tabs.length == 1 && area != KubicoArea.money ? tabs.single.module.label : label,
-        icon: icon,
-        selectedIcon: selected,
         tabs: tabs,
       );
     }
 
     final areas = [
-      section(KubicoArea.calendar, 'Calendário'.tr, Icons.calendar_month_outlined, Icons.calendar_month_rounded, [
-        calendar,
-      ]),
-      section(KubicoArea.chores, 'Tarefas'.tr, Icons.check_circle_outline_rounded, Icons.check_circle_rounded, [
-        chores,
-        if (!rewardsApart) rewards,
-      ]),
-      section(KubicoArea.shopping, 'Compras'.tr, Icons.shopping_cart_outlined, Icons.shopping_cart_rounded, [
-        (module: HouseholdModule.shopping, label: 'Listas'.tr, icon: Icons.checklist_rounded, view: shoppingLists),
+      section(KubicoArea.calendar, 'Calendário'.tr, [calendar]),
+      section(KubicoArea.chores, 'Tarefas'.tr, [chores, if (!rewardsApart) rewards]),
+      section(KubicoArea.shopping, 'Compras'.tr, [
+        (module: HouseholdModule.shopping, label: 'Listas'.tr, view: shoppingLists),
         (
           module: HouseholdModule.meals,
           label: HouseholdModule.meals.label,
-          icon: Icons.restaurant_menu_rounded,
           view: MealsView(key: ValueKey('meals-$id'), household: household),
         ),
       ]),
       // Os pagamentos que se repetem e as despesas são a mesma área: os separadores são do MoneyView.
-      section(
-        KubicoArea.money,
-        'Dinheiro'.tr,
-        Icons.account_balance_wallet_outlined,
-        Icons.account_balance_wallet_rounded,
-        [
-          (
-            module: HouseholdModule.expenses,
-            label: HouseholdModule.expenses.label,
-            icon: Icons.receipt_long_rounded,
-            view: MoneyView(key: ValueKey('money-$id'), household: household, paymentsRequest: _paymentsRequests),
-          ),
-        ],
-      ),
-      if (rewardsApart)
-        section(KubicoArea.rewards, 'Recompensas'.tr, Icons.star_outline_rounded, Icons.star_rounded, [rewards]),
-    ].where((s) => s.tabs.isNotEmpty);
-    return [
-      if (areas.isNotEmpty)
+      section(KubicoArea.money, 'Dinheiro'.tr, [
         (
-          area: KubicoArea.today,
-          label: 'Hoje'.tr,
-          icon: Icons.home_outlined,
-          selectedIcon: Icons.home_rounded,
-          tabs: const <_Tab>[],
+          module: HouseholdModule.expenses,
+          label: HouseholdModule.expenses.label,
+          view: MoneyView(key: ValueKey('money-$id'), household: household, paymentsRequest: _paymentsRequests),
         ),
-      ...areas,
-    ];
+      ]),
+      if (rewardsApart) section(KubicoArea.rewards, 'Recompensas'.tr, [rewards]),
+    ].where((s) => s.tabs.isNotEmpty);
+    return [if (areas.isNotEmpty) (area: KubicoArea.today, label: 'Hoje'.tr, tabs: const <_Tab>[]), ...areas];
   }
 
   static PopupMenuItem<VoidCallback> _menuItem(IconData icon, String label, VoidCallback onTap) => PopupMenuItem(
@@ -543,7 +515,7 @@ class _HomeScreenState extends State<HomeScreen> {
         void select(int i) => setState(() => _module = sections[i].tabs.firstOrNull?.module);
         final Widget content = switch (section) {
           null => const _NoAreas(),
-          (tabs: [], area: _, label: _, icon: _, selectedIcon: _) => TodayView(
+          (tabs: [], area: _, label: _) => TodayView(
             key: ValueKey('today-${household.id}'),
             household: household,
             onOpen: (module) => setState(() {
@@ -551,7 +523,7 @@ class _HomeScreenState extends State<HomeScreen> {
               if (module == HouseholdModule.expenses) _paymentsRequests++;
             }),
           ),
-          (tabs: [final only], area: _, label: _, icon: _, selectedIcon: _) => only.view,
+          (tabs: [final only], area: _, label: _) => only.view,
           _ => _SectionTabs(
             // Com outras áreas, outros separadores.
             key: ValueKey((household.id, section.tabs.map((t) => t.module).join())),
@@ -562,6 +534,25 @@ class _HomeScreenState extends State<HomeScreen> {
         };
         // As barras de navegação precisam de pelo menos duas áreas.
         final navigation = sections.length >= 2;
+        // Abrir uma área é entrar na divisão dela: no topo, a parede acesa com a mobília.
+        final room = switch (section?.area) {
+          KubicoArea.chores when _module == HouseholdModule.rewards => HouseRoomKind.rewards,
+          KubicoArea.chores => HouseRoomKind.chores,
+          KubicoArea.shopping => HouseRoomKind.shopping,
+          KubicoArea.money => HouseRoomKind.money,
+          KubicoArea.calendar => HouseRoomKind.calendar,
+          KubicoArea.rewards => HouseRoomKind.rewards,
+          _ => null,
+        };
+        final inRoom = room == null || !RoomHeader.fits(context)
+            ? content
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  RoomHeader(kind: room, title: section!.label),
+                  Expanded(child: content),
+                ],
+              );
 
         return Scaffold(
           appBar: AppBar(
@@ -588,18 +579,17 @@ class _HomeScreenState extends State<HomeScreen> {
                             destinations: [
                               for (final s in sections)
                                 NavigationRailDestination(
-                                  icon: Icon(s.icon),
-                                  selectedIcon: Icon(s.selectedIcon, color: context.kubico.area(s.area).onContainer),
-                                  indicatorColor: context.kubico.area(s.area).container,
+                                  icon: AreaSymbol(s.area),
+                                  selectedIcon: AreaSymbol(s.area, selected: true),
                                   label: Text(s.label),
                                 ),
                             ],
                           ),
                           const VerticalDivider(width: 1),
-                          Expanded(child: content),
+                          Expanded(child: inRoom),
                         ],
                       )
-                    : content,
+                    : inRoom,
               ),
             ],
           ),
@@ -608,12 +598,11 @@ class _HomeScreenState extends State<HomeScreen> {
               : NavigationBar(
                   selectedIndex: index,
                   onDestinationSelected: select,
-                  indicatorColor: context.kubico.area(sections[index].area).container,
                   destinations: [
                     for (final s in sections)
                       NavigationDestination(
-                        icon: Icon(s.icon),
-                        selectedIcon: Icon(s.selectedIcon, color: context.kubico.area(s.area).onContainer),
+                        icon: AreaSymbol(s.area),
+                        selectedIcon: AreaSymbol(s.area, selected: true),
                         // "Recompensas" não cabe num quinto do ecrã com letra grande.
                         label: s.area == KubicoArea.rewards && hasLargeText(context) ? 'Prémios'.tr : s.label,
                       ),
@@ -749,7 +738,7 @@ class _SectionTabsState extends State<_SectionTabs> with SingleTickerProviderSta
         // Com letra grande, os separadores deslizam em vez de cortar o nome.
         isScrollable: hasLargeText(context),
         tabAlignment: hasLargeText(context) ? TabAlignment.start : null,
-        tabs: [for (final t in widget.tabs) Tab(icon: Icon(t.icon), text: t.label)],
+        tabs: [for (final t in widget.tabs) Tab(text: t.label)],
       ),
       Expanded(
         child: TabBarView(
@@ -840,7 +829,7 @@ class _EmptyDetail extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(Icons.shopping_basket_rounded, size: 48, color: theme.colorScheme.outline),
+          const QuietRoom(HouseRoomKind.shopping),
           const SizedBox(height: 12),
           Text('Escolhe uma lista'.tr, style: theme.textTheme.titleMedium),
         ],

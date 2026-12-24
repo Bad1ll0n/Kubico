@@ -13,6 +13,7 @@ import '../shopping/shopping_order.dart';
 import '../shopping/shopping_repository.dart';
 import '../shopping/voice_input.dart';
 import 'design/components.dart';
+import 'design/house.dart';
 import 'first_steps.dart';
 import 'scanner_support.dart';
 import 'shopping_add_dialogs.dart';
@@ -581,27 +582,30 @@ class _ShoppingItemsViewState extends State<ShoppingItemsView> {
                 },
               }
             : const {},
-        child: CheckboxListTile(
-          value: item.isChecked,
-          onChanged: widget.canEdit ? (_) => _toggle(item) : null,
-          secondary: widget.canEdit
-              ? IconButton(
-                  tooltip: 'Repetir «${item.name}»'.tr,
-                  icon: const Icon(Icons.repeat_rounded),
-                  onPressed: () => _repeat(item),
-                )
-              : null,
-          controlAffinity: ListTileControlAffinity.leading,
-          // Marcar risca o nome com uma pequena animação (F4-05), sem ela com menos movimento pedido.
-          title: AnimatedDefaultTextStyle(
-            duration: animate ? const Duration(milliseconds: 250) : Duration.zero,
-            style: (theme.textTheme.bodyLarge ?? const TextStyle()).copyWith(
-              decoration: item.isChecked ? TextDecoration.lineThrough : TextDecoration.none,
-              color: item.isChecked ? theme.colorScheme.onSurfaceVariant : theme.colorScheme.onSurface,
+        child: WindowCheckTheme(
+          child: CheckboxListTile(
+            checkboxScaleFactor: WindowCheckTheme.scale,
+            value: item.isChecked,
+            onChanged: widget.canEdit ? (_) => _toggle(item) : null,
+            secondary: widget.canEdit
+                ? IconButton(
+                    tooltip: 'Repetir «${item.name}»'.tr,
+                    icon: const Icon(Icons.repeat_rounded),
+                    onPressed: () => _repeat(item),
+                  )
+                : null,
+            controlAffinity: ListTileControlAffinity.leading,
+            // Marcar risca o nome com uma pequena animação (F4-05), sem ela com menos movimento pedido.
+            title: AnimatedDefaultTextStyle(
+              duration: animate ? const Duration(milliseconds: 250) : Duration.zero,
+              style: (theme.textTheme.bodyLarge ?? const TextStyle()).copyWith(
+                decoration: item.isChecked ? TextDecoration.lineThrough : TextDecoration.none,
+                color: item.isChecked ? theme.colorScheme.onSurfaceVariant : theme.colorScheme.onSurface,
+              ),
+              child: Text(item.name),
             ),
-            child: Text(item.name),
+            subtitle: subtitle.isEmpty ? null : Text(subtitle),
           ),
-          subtitle: subtitle.isEmpty ? null : Text(subtitle),
         ),
       ),
     );

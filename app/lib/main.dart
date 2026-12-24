@@ -4,8 +4,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-import 'src/ui/calendar_people.dart';
-import 'src/ui/design/components.dart' show AvatarPhotos;
 import 'src/api/api_client.dart';
 import 'src/config.dart';
 import 'src/households/invite_link.dart';
@@ -13,9 +11,9 @@ import 'src/l10n/strings.dart';
 import 'src/notifications/firebase_push.dart';
 import 'src/notifications/notification_center.dart';
 import 'src/notifications/push_registration.dart';
-import 'src/realtime/household_realtime.dart';
 import 'src/offline/chore_queue.dart';
 import 'src/offline/response_cache.dart';
+import 'src/realtime/household_realtime.dart';
 import 'src/session/child_device.dart';
 import 'src/session/device_kind.dart';
 import 'src/session/session_controller.dart';
@@ -24,9 +22,11 @@ import 'src/shopping/shopping_order.dart';
 import 'src/shopping/shopping_repository.dart';
 import 'src/storage/key_value_store.dart';
 import 'src/ui/app.dart';
-import 'src/ui/first_steps.dart';
+import 'src/ui/calendar_people.dart';
 import 'src/ui/design/app_theme.dart';
+import 'src/ui/design/components.dart' show AvatarPhotos;
 import 'src/ui/design/reading_mode.dart';
+import 'src/ui/first_steps.dart';
 import 'src/ui/payment_amounts.dart';
 
 Future<void> main() async {

@@ -6,8 +6,9 @@ import '../l10n/strings.dart';
 import '../session/child_device.dart';
 import '../session/session_controller.dart';
 import 'child_sign_in_screen.dart';
-import 'design/brand.dart';
 import 'deferred.dart';
+import 'design/brand.dart';
+import 'design/house.dart';
 import 'forgot_password_screen.dart' deferred as forgot;
 import 'theme.dart';
 
@@ -183,9 +184,16 @@ class _AuthScreenState extends State<AuthScreen> {
                             AppLanguage.set(AppLanguage.isEnglish ? AppLanguage.portuguese : AppLanguage.english),
                       ),
                     ),
-                    const Center(child: KubicoMark(size: 72)),
-                    const SizedBox(height: 12),
-                    Text('Kubico', textAlign: TextAlign.center, style: theme.textTheme.headlineMedium),
+                    const Center(child: HousePicture()),
+                    const SizedBox(height: 16),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        const ExcludeSemantics(child: KubicoMark(size: 36)),
+                        const SizedBox(width: 10),
+                        Text('Kubico', style: theme.textTheme.headlineMedium),
+                      ],
+                    ),
                     const SizedBox(height: 4),
                     Text(
                       'A casa toda, organizada em conjunto.'.tr,

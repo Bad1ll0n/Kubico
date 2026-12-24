@@ -1,25 +1,21 @@
 import 'package:flutter/material.dart';
 
-/// As cores do símbolo: o azul-ardósia da marca, o creme, o coral e o azul-céu (as mesmas da paleta, suaves para os
-/// olhos).
+/// As cores do símbolo: a telha da casa e o papel creme do K (as mesmas da paleta, suaves para os olhos).
 abstract final class KubicoBrand {
-  static const slate = Color(0xFF3D5A80);
-  static const cream = Color(0xFFF6F4EF);
-  static const coral = Color(0xFFE07A5F);
-  static const sky = Color(0xFF98C1D9);
-  static const night = Color(0xFF1B2430);
+  static const roof = Color(0xFFB5573C);
+  static const cream = Color(0xFFFBF6EA);
 
   /// O braço de cima do K, mais claro do que o creme (a face do papel virada para a luz).
   static const paper = Color(0xFFFCFAF6);
 
   /// A sombra da dobra, onde o braço passa por trás da haste.
-  static const fold = Color(0xFFC25A42);
+  static const fold = Color(0xFF8E3F2A);
 
   /// A perna do K, de papel virado para o lado da sombra.
-  static const blush = Color(0xFFF4D2C5);
+  static const blush = Color(0xFFEFC9B8);
 }
 
-/// O símbolo do Kubico: um K de papel dobrado sobre o coral, cujo braço de cima sobe como um telhado. O mesmo desenho
+/// O símbolo do Kubico: um K de papel dobrado sobre a telha, cujo braço de cima sobe como um telhado. O mesmo desenho
 /// serve para o logótipo na app e para os ícones das plataformas (`tool/brand_icons_test.dart`), por isso não depende
 /// de imagens.
 class KubicoMark extends StatelessWidget {
@@ -38,7 +34,7 @@ class KubicoMark extends StatelessWidget {
 /// Pinta o símbolo num quadrado. Com [fullBleed], o fundo ocupa tudo e o desenho fica na zona segura central (80 %),
 /// como pedem os ícones "maskable" da web e os adaptativos do Android; sem ele, o fundo é um quadrado arredondado.
 class KubicoMarkPainter extends CustomPainter {
-  const KubicoMarkPainter({this.fullBleed = false, this.background = KubicoBrand.coral});
+  const KubicoMarkPainter({this.fullBleed = false, this.background = KubicoBrand.roof});
 
   final bool fullBleed;
   final Color background;

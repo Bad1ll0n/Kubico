@@ -15,8 +15,8 @@ import 'package:kubico/src/shopping/shopping_repository.dart';
 import 'package:kubico/src/storage/key_value_store.dart';
 import 'package:kubico/src/ui/chores_view.dart';
 import 'package:kubico/src/ui/expenses_view.dart';
-import 'package:kubico/src/ui/payments_view.dart';
 import 'package:kubico/src/ui/home_screen.dart';
+import 'package:kubico/src/ui/payments_view.dart';
 import 'package:kubico/src/ui/rewards_view.dart';
 import 'package:provider/provider.dart';
 

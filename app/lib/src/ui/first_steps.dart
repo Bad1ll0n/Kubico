@@ -3,8 +3,8 @@ import 'package:flutter/material.dart';
 
 import '../l10n/strings.dart';
 import '../storage/key_value_store.dart';
-import 'design/components.dart';
 import 'deferred.dart';
+import 'design/components.dart';
 import 'household_screen.dart' deferred as members;
 import 'theme.dart';
 

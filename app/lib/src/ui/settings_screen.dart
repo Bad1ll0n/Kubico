@@ -125,6 +125,8 @@ class ThemeCard extends StatelessWidget {
             ValueListenableBuilder<AppThemeChoice>(
               valueListenable: AppThemeChoice.current,
               builder: (context, choice, _) => SegmentedButton<AppThemeChoice>(
+                // Sem o visto, "Automático" cabe numa linha no telemóvel (a escolha fica preenchida).
+                showSelectedIcon: false,
                 segments: [for (final c in AppThemeChoice.values) ButtonSegment(value: c, label: Text(c.label))],
                 selected: {choice},
                 onSelectionChanged: (selected) => AppThemeChoice.set(selected.single),
