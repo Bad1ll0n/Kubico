@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -137,9 +138,74 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Email ou palavra-passe incorretos.'), findsOneWidget);
 
+    // Com o "Esqueceste-te da palavra-passe?", o botão pode ficar abaixo do ecrã de teste (800 x 600).
+    await tester.ensureVisible(find.text('Criar uma conta nova'));
     await tester.tap(find.text('Criar uma conta nova'));
     await tester.pumpAndSettle();
     expect(find.widgetWithText(TextFormField, 'Nome'), findsOneWidget);
     expect(find.widgetWithText(FilledButton, 'Criar conta'), findsOneWidget);
+  });
+
+  testWidgets('quando a sessão acaba, o que estava aberto por cima fecha-se', (tester) async {
+    final api = ApiClient(baseUrl: 'http://api', httpClient: _fakeServer());
+    final session = SessionController(api: api, store: MemoryTokenStore());
+    await session.signIn('filipe@kubico.test', 'certa-certa');
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          Provider.value(value: api),
+          ChangeNotifierProvider.value(value: session),
+          Provider.value(
+            value: HouseholdRealtime(baseUrl: 'http://api', accessToken: () => ''),
+          ),
+        ],
+        child: const KubicoApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final navigator = tester.state<NavigatorState>(find.byType(Navigator).first);
+    unawaited(navigator.push(MaterialPageRoute<void>(builder: (_) => const Scaffold(body: Text('O cofre')))));
+    await tester.pumpAndSettle();
+    unawaited(
+      showDialog<void>(
+        context: navigator.context,
+        builder: (_) => const AlertDialog(title: Text('Passaporte')),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Passaporte'), findsOneWidget);
+
+    // Outra pessoa terminou a sessão "em todos os dispositivos", por exemplo.
+    await session.forgetDeletedAccount();
+    await tester.pumpAndSettle();
+    expect(find.text('Passaporte'), findsNothing);
+    expect(find.text('O cofre'), findsNothing);
+    expect(find.widgetWithText(FilledButton, 'Entrar'), findsOneWidget);
+  });
+
+  testWidgets('a app fala português de Portugal (botões e relógio de 24 horas)', (tester) async {
+    final api = ApiClient(baseUrl: 'http://api', httpClient: _fakeServer());
+    final session = SessionController(api: api, store: MemoryTokenStore());
+    await session.restore();
+
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          Provider.value(value: api),
+          ChangeNotifierProvider.value(value: session),
+          Provider.value(
+            value: HouseholdRealtime(baseUrl: 'http://api', accessToken: () => ''),
+          ),
+        ],
+        child: const KubicoApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final context = tester.element(find.byType(Scaffold).first);
+    final localizations = MaterialLocalizations.of(context);
+    expect(Localizations.localeOf(context), kubicoLocale);
+    expect(localizations.cancelButtonLabel, 'Cancelar');
+    expect(localizations.formatTimeOfDay(const TimeOfDay(hour: 18, minute: 5)), '18:05');
   });
 }
