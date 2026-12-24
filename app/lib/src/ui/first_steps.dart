@@ -60,8 +60,12 @@ class FirstStepsScreen extends StatelessWidget {
       ),
     );
 
-    void openMembers() =>
-        pushDeferred<void>(context, members.loadLibrary, () => members.HouseholdScreen(householdId: householdId));
+    // Abre logo o convite (ou o perfil), sem ter de voltar a carregar no mesmo botão nos membros.
+    void openMembers({bool invite = false, bool createChild = false}) => pushDeferred<void>(
+      context,
+      members.loadLibrary,
+      () => members.HouseholdScreen(householdId: householdId, startInvite: invite, startChild: createChild),
+    );
 
     return Scaffold(
       appBar: AppBar(title: Text('Primeiros passos'.tr)),
@@ -76,7 +80,7 @@ class FirstStepsScreen extends StatelessWidget {
             'Convida a família'.tr,
             'Mostra o QR ou partilha o convite: entram logo nesta casa.'.tr,
             action: 'Convidar'.tr,
-            onAction: openMembers,
+            onAction: () => openMembers(invite: true),
           ),
           step(
             2,
@@ -84,7 +88,7 @@ class FirstStepsScreen extends StatelessWidget {
             'Cria os perfis das crianças'.tr,
             'Sem email: entram com o código da família e um PIN, e têm as suas rotinas.'.tr,
             action: 'Criar perfil'.tr,
-            onAction: openMembers,
+            onAction: () => openMembers(createChild: true),
           ),
           step(
             3,

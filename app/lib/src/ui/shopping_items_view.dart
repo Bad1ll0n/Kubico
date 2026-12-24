@@ -275,6 +275,8 @@ class _ShoppingItemsViewState extends State<ShoppingItemsView> {
       ..showSnackBar(
         SnackBar(
           content: Text('«${item.name}» saiu da lista.'.tr),
+          persist: false,
+          duration: const Duration(seconds: 6),
           action: SnackBarAction(
             label: 'Desfazer'.tr,
             onPressed: () => _upsert(

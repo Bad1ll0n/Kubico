@@ -292,6 +292,14 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Leite'), findsOneWidget, reason: 'volta à lista (e o servidor recebe-o outra vez)');
 
+    // Se ninguém lhe tocar, sai sozinho: não fica a tapar os botões à espera de um toque enganado.
+    await tester.drag(find.text('Leite'), const Offset(-600, 0));
+    await tester.pumpAndSettle();
+    expect(find.text('Desfazer'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 7));
+    await tester.pumpAndSettle();
+    expect(find.text('Desfazer'), findsNothing);
+
     await tester.pumpWidget(const SizedBox());
     shopping.dispose();
   });

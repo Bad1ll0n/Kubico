@@ -135,6 +135,12 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  /// Mudar de área: o "Desfazer" do que se fez na outra não fica por cima dos botões desta.
+  void _show(HouseholdModule? module) {
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
+    setState(() => _module = module);
+  }
+
   /// Chegou-se por um link de convite já com casas: pergunta se quer entrar na casa do convite.
   Future<void> _offerPendingInvite() async {
     final session = context.read<SessionController>();
@@ -517,7 +523,7 @@ class _HomeScreenState extends State<HomeScreen> {
             sections.where((s) => s.tabs.any((t) => t.module == _module)).firstOrNull ?? sections.firstOrNull;
         if (section != null && !section.tabs.any((t) => t.module == _module)) _module = null;
         final index = section == null ? 0 : sections.indexOf(section);
-        void select(int i) => setState(() => _module = sections[i].tabs.firstOrNull?.module);
+        void select(int i) => _show(sections[i].tabs.firstOrNull?.module);
         final Widget content = switch (section) {
           null => const _NoAreas(),
           (tabs: [], area: _, label: _) => TodayView(
@@ -534,7 +540,7 @@ class _HomeScreenState extends State<HomeScreen> {
             key: ValueKey((household.id, section.tabs.map((t) => t.module).join())),
             tabs: section.tabs,
             selected: section.tabs.indexWhere((t) => t.module == _module),
-            onSelected: (i) => setState(() => _module = section.tabs[i].module),
+            onSelected: (i) => _show(section.tabs[i].module),
           ),
         };
         // As barras de navegação precisam de pelo menos duas áreas.

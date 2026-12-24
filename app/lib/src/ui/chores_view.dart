@@ -597,7 +597,7 @@ class _StatsCard extends StatelessWidget {
                       children: [
                         Text(s.displayName, style: theme.textTheme.titleSmall),
                         Text(
-                          '${s.points} pts · ${s.completed} ${s.completed == 1 ? 'tarefa'.tr : 'tarefas'.tr}',
+                          '${pointsText(s.points)} · ${s.completed} ${s.completed == 1 ? 'tarefa'.tr : 'tarefas'.tr}',
                           style: theme.textTheme.bodySmall?.copyWith(
                             color: theme.colorScheme.onSurfaceVariant,
                             fontFeatures: tabularFigures,

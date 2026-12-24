@@ -208,7 +208,12 @@ Future<bool> confirmPointsDebt(BuildContext context, ApiException error) async =
 
 /// Um saldo de pontos: "12 pts", ou "deve 5 pts" quando ficou negativo (pontos trocados de uma tarefa que depois
 /// não foi aceite).
-String pointsText(int points) => points < 0 ? 'deve ${-points} pts'.tr : '$points pts';
+String pointsText(int points) => switch (points) {
+  -1 => 'deve 1 pt'.tr,
+  < 0 => 'deve ${-points} pts'.tr,
+  1 => '1 pt',
+  _ => '$points pts',
+};
 
 /// O pedido falhou por falta de ligação (não por uma resposta do servidor).
 bool isOffline(Object error) => error is ApiException && error.statusCode == 0;

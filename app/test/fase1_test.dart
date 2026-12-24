@@ -411,6 +411,8 @@ void main() {
   test('T8: um saldo negativo lê-se como uma dívida', () {
     expect(pointsText(12), '12 pts');
     expect(pointsText(-5), 'deve 5 pts');
+    expect(pointsText(1), '1 pt');
+    expect(pointsText(-1), 'deve 1 pt');
   });
 
   test('S12 e S18: quando a sessão acaba noutro lado, a app apaga o que guardou; terminar em todo o lado renova o calendário', () async {

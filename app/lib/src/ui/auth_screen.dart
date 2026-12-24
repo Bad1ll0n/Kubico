@@ -25,6 +25,10 @@ class _AuthScreenState extends State<AuthScreen> {
   final _email = TextEditingController();
   final _password = TextEditingController();
   bool _isRegister = false;
+  bool _showPassword = false;
+
+  /// Chegou-se por um link de convite: diz-se logo, e começa-se por criar a conta (quem é convidado quase nunca a tem).
+  bool _invited = false;
   bool _busy = false;
 
   /// Depois da palavra-passe certa, numa conta com verificação em dois passos: falta o código.
@@ -35,6 +39,8 @@ class _AuthScreenState extends State<AuthScreen> {
   @override
   void initState() {
     super.initState();
+    _invited = context.read<SessionController>().pendingInvite != null;
+    _isRegister = _invited;
     // "Mudar de criança": vai direto ao "Quem és tu?".
     if (ChildDevice.openPickerOnSignIn) {
       ChildDevice.openPickerOnSignIn = false;
@@ -204,6 +210,24 @@ class _AuthScreenState extends State<AuthScreen> {
                     if (_challenge != null)
                       ..._codeStep(theme)
                     else ...[
+                      if (_invited) ...[
+                        DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: theme.colorScheme.secondaryContainer,
+                            borderRadius: BorderRadius.circular(KubicoRadius.md),
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.all(12),
+                            child: Text(
+                              _isRegister
+                                  ? 'Tens um convite para uma casa. Cria a tua conta para entrares nela.'.tr
+                                  : 'Tens um convite para uma casa. Entra na tua conta para o aceitares.'.tr,
+                              style: TextStyle(color: theme.colorScheme.onSecondaryContainer),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                      ],
                       if (_isRegister) ...[
                         TextFormField(
                           controller: _name,
@@ -224,8 +248,16 @@ class _AuthScreenState extends State<AuthScreen> {
                       const SizedBox(height: 16),
                       TextFormField(
                         controller: _password,
-                        decoration: InputDecoration(labelText: 'Palavra-passe'.tr),
-                        obscureText: true,
+                        decoration: InputDecoration(
+                          labelText: 'Palavra-passe'.tr,
+                          helperText: _isRegister ? 'Pelo menos 8 caracteres.'.tr : null,
+                          suffixIcon: IconButton(
+                            tooltip: _showPassword ? 'Esconder a palavra-passe'.tr : 'Mostrar a palavra-passe'.tr,
+                            icon: Icon(_showPassword ? Icons.visibility_off_rounded : Icons.visibility_rounded),
+                            onPressed: () => setState(() => _showPassword = !_showPassword),
+                          ),
+                        ),
+                        obscureText: !_showPassword,
                         autofillHints: [_isRegister ? AutofillHints.newPassword : AutofillHints.password],
                         onFieldSubmitted: (_) => _submit(),
                         validator: (v) => (_isRegister && (v == null || v.length < 8))

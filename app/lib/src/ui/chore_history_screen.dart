@@ -287,7 +287,7 @@ class _ChoreHistoryScreenState extends State<ChoreHistoryScreen> {
           [
             name,
             formatTime(item.completedAt),
-            if (item.points > 0) '${item.points} pts',
+            if (item.points > 0) pointsText(item.points),
             if (item.rejected) 'não aceite'.tr,
           ].join(' · '),
         ),

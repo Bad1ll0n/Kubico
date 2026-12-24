@@ -450,7 +450,7 @@ class _RedemptionTile extends StatelessWidget {
       child: ListTile(
         leading: MemberAvatar(name: name, color: member?.color ?? '', size: 40),
         title: Text(redemption.rewardTitle),
-        subtitle: Text('$name · ${redemption.points} pts · $status'),
+        subtitle: Text('$name · ${pointsText(redemption.points)} · $status'),
         trailing: Row(
           mainAxisSize: MainAxisSize.min,
           children: [

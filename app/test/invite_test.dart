@@ -9,6 +9,7 @@ import 'package:kubico/src/households/invite_link.dart';
 import 'package:kubico/src/realtime/household_realtime.dart';
 import 'package:kubico/src/session/session_controller.dart';
 import 'package:kubico/src/session/token_store.dart';
+import 'package:kubico/src/ui/auth_screen.dart';
 import 'package:kubico/src/ui/household_screen.dart';
 import 'package:kubico/src/ui/onboarding_screen.dart';
 import 'package:provider/provider.dart';
@@ -106,6 +107,38 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.widgetWithText(TextField, 'K7M2QX9P'), findsOneWidget);
+    // Não vê a criação de casas, para não criar outra por engano, mas pode ir lá.
+    expect(find.textContaining('Ficas a administrar a casa e podes convidar a família.'), findsNothing);
+    await tester.tap(find.text('Criar uma casa'));
+    await tester.pumpAndSettle();
     expect(find.textContaining('Ficas a administrar a casa e podes convidar a família.'), findsOneWidget);
+  });
+
+  testWidgets('quem chega por um link sem ter entrado sabe que tem um convite e começa por criar conta', (
+    tester,
+  ) async {
+    final session = await _session();
+    session.pendingInvite = 'K7M2QX9P';
+    await tester.pumpWidget(_app(session, const AuthScreen()));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Cria a tua conta para entrares nela.'), findsOneWidget);
+    expect(find.text('Criar conta'), findsOneWidget);
+    expect(find.text('Pelo menos 8 caracteres.'), findsOneWidget);
+    await tester.ensureVisible(find.byTooltip('Mostrar a palavra-passe'));
+    await tester.tap(find.byTooltip('Mostrar a palavra-passe'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Esconder a palavra-passe'), findsOneWidget);
+    await tester.ensureVisible(find.text('Já tenho conta'));
+    await tester.tap(find.text('Já tenho conta'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Entra na tua conta para o aceitares.'), findsOneWidget);
+  });
+
+  testWidgets('dos primeiros passos, "Convidar" abre logo o convite', (tester) async {
+    final session = await _session();
+    await tester.pumpWidget(_app(session, const HouseholdScreen(householdId: 'h1', startInvite: true)));
+    await tester.pumpAndSettle();
+    expect(find.text('Convidar como…'), findsOneWidget);
   });
 }

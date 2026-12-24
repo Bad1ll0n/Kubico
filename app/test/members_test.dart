@@ -225,13 +225,24 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('O PIN tem de ter 4 a 6 algarismos.'), findsOneWidget);
 
-    await tester.enterText(find.widgetWithText(TextFormField, 'PIN (4 a 6 algarismos)'), '1234');
-    await tester.enterText(find.widgetWithText(TextFormField, 'Repetir o PIN'), '1234');
+    // Um PIN fácil diz-se ali mesmo, sem fechar a janela nem perder o nome.
+    for (final easy in ['1234', '4321', '7777', '2015']) {
+      await tester.enterText(find.widgetWithText(TextFormField, 'PIN (4 a 6 algarismos)'), easy);
+      await tester.enterText(find.widgetWithText(TextFormField, 'Repetir o PIN'), easy);
+      await tester.tap(find.text('Criar perfil'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Escolhe um PIN mais difícil de adivinhar'), findsOneWidget, reason: easy);
+      expect(find.widgetWithText(TextFormField, 'Rita'), findsOneWidget);
+    }
+    expect(server.requests, isNot(contains('POST /api/households/h1/children')));
+
+    await tester.enterText(find.widgetWithText(TextFormField, 'PIN (4 a 6 algarismos)'), '7294');
+    await tester.enterText(find.widgetWithText(TextFormField, 'Repetir o PIN'), '7294');
     await tester.tap(find.text('Criar perfil'));
     await tester.pumpAndSettle();
 
     expect(server.requests, contains('POST /api/households/h1/children'));
-    expect(server.bodies.firstWhere((b) => b.containsKey('pin')), {'displayName': 'Rita', 'pin': '1234'});
+    expect(server.bodies.firstWhere((b) => b.containsKey('pin')), {'displayName': 'Rita', 'pin': '7294'});
     expect(find.text('Criança · entra com PIN'), findsOneWidget);
     expect(find.text('FAMILIA23'), findsOneWidget);
 
@@ -241,8 +252,8 @@ void main() {
     expect(find.text('Apagar perfil'), findsNothing);
     await tester.tap(find.text('Mudar PIN'));
     await tester.pumpAndSettle();
-    await tester.enterText(find.widgetWithText(TextFormField, 'PIN (4 a 6 algarismos)'), '9876');
-    await tester.enterText(find.widgetWithText(TextFormField, 'Repetir o PIN'), '9876');
+    await tester.enterText(find.widgetWithText(TextFormField, 'PIN (4 a 6 algarismos)'), '8362');
+    await tester.enterText(find.widgetWithText(TextFormField, 'Repetir o PIN'), '8362');
     await tester.tap(find.widgetWithText(FilledButton, 'Mudar PIN'));
     await tester.pumpAndSettle();
     expect(server.requests, contains('PUT /api/households/h1/children/rita/pin'));

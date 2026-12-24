@@ -22,9 +22,19 @@ import 'theme.dart';
 /// Membros da casa: convites e papéis (administradores), perfis de criança com PIN e o código da família (adultos),
 /// e sair da casa.
 class HouseholdScreen extends StatefulWidget {
-  const HouseholdScreen({super.key, required this.householdId, this.pickAbsenceDates = _pickDates});
+  const HouseholdScreen({
+    super.key,
+    required this.householdId,
+    this.pickAbsenceDates = _pickDates,
+    this.startInvite = false,
+    this.startChild = false,
+  });
 
   final String householdId;
+
+  /// Vindo dos primeiros passos: abre logo o convite ou o perfil de criança.
+  final bool startInvite;
+  final bool startChild;
 
   /// Escolhe os dias de uma ausência (nos testes, devolve-os logo).
   final Future<DateTimeRange?> Function(BuildContext context) pickAbsenceDates;
@@ -64,7 +74,14 @@ class _HouseholdScreenState extends State<HouseholdScreen> {
     _events = context.read<HouseholdRealtime>().events.listen((event) {
       if ((event is MembersChanged && event.householdId == widget.householdId) || event is AbsencesChanged) _load();
     });
-    _load();
+    _start();
+  }
+
+  Future<void> _start() async {
+    await _load();
+    if (!mounted || _details == null) return;
+    if (widget.startInvite) await _invite();
+    if (widget.startChild) await _createChild();
   }
 
   @override
@@ -129,7 +146,10 @@ class _HouseholdScreenState extends State<HouseholdScreen> {
   }) => showModalBottomSheet<HouseholdRole>(
     context: context,
     showDragHandle: true,
-    builder: (context) => SafeArea(
+    // Com letra grande ou um ecrã baixo, desliza.
+    isScrollControlled: true,
+    useSafeArea: true,
+    builder: (context) => SingleChildScrollView(
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -655,9 +675,11 @@ class _HouseholdScreenState extends State<HouseholdScreen> {
 
   static String _roleDescription(HouseholdRole role) => switch (role) {
     HouseholdRole.admin => 'Gere a casa, os membros e os convites'.tr,
-    HouseholdRole.adult => 'Cria e gere listas e conteúdos'.tr,
-    HouseholdRole.child => 'Vê e adiciona artigos, sem apagar listas'.tr,
-    HouseholdRole.guest => 'Acesso limitado (ama, visitas)'.tr,
+    HouseholdRole.adult => 'Para quem vive na casa: usa e organiza tudo.'.tr,
+    HouseholdRole.child =>
+      'Faz tarefas e usa as listas, sem ver as contas. Sem email? Cria antes um perfil com PIN.'.tr,
+    HouseholdRole.guest =>
+      'Para avós, amas ou visitas: usa as listas, as tarefas e as despesas, e só vê o calendário.'.tr,
   };
 }
 
@@ -732,13 +754,24 @@ class _InviteDialog extends StatelessWidget {
 }
 
 /// O PIN tem 4 a 6 algarismos; escreve-se duas vezes, para não haver enganos.
-String? _validatePin(String? pin) =>
-    pin != null && RegExp(r'^\d{4,6}$').hasMatch(pin) ? null : 'O PIN tem de ter 4 a 6 algarismos.'.tr;
+String? _validatePin(String? pin) => pin == null || !RegExp(r'^\d{4,6}$').hasMatch(pin)
+    ? 'O PIN tem de ter 4 a 6 algarismos.'.tr
+    : _isEasyPin(pin)
+    ? 'Escolhe um PIN mais difícil de adivinhar: sem algarismos repetidos ou seguidos, nem um ano.'.tr
+    : null;
+
+/// As regras do servidor (`ChildProfileEndpoints.IsEasyToGuess`), para o dizer sem fechar a janela nem perder o nome.
+bool _isEasyPin(String pin) {
+  final digits = pin.codeUnits;
+  final steps = {for (var i = 1; i < digits.length; i++) digits[i] - digits[i - 1]};
+  final repeatedOrSequence = steps.length == 1 && steps.first.abs() <= 1;
+  return repeatedOrSequence || (pin.length == 4 && (pin.startsWith('19') || pin.startsWith('20')));
+}
 
 List<Widget> _pinFields(TextEditingController pin, TextEditingController repeat) => [
   TextFormField(
     controller: pin,
-    decoration: InputDecoration(labelText: 'PIN (4 a 6 algarismos)'.tr),
+    decoration: InputDecoration(labelText: 'PIN (4 a 6 algarismos)'.tr, errorMaxLines: 4),
     keyboardType: TextInputType.number,
     obscureText: true,
     maxLength: 6,

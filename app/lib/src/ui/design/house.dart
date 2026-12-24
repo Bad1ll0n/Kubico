@@ -401,8 +401,11 @@ class _RoomPainter extends CustomPainter {
     final ground = size.height - (floor ? 6 : 0);
     final scale = math.min(furnitureHeight, ground * 0.78) / 80;
     final width = 90 * scale;
-    // O candeeiro por cima da mobília.
-    final x = size.width - width * 0.55 - 6;
+    // O candeeiro por cima da mobília; na casa, o das recompensas chega-se à parede, para não tapar o nome comprido.
+    final x = kind == HouseRoomKind.rewards && !floor ? size.width - 24 : size.width - width * 0.55 - 6;
+    canvas
+      ..save()
+      ..clipRect(Offset.zero & size);
     if (lit) {
       canvas.drawPath(
         Path()..addPolygon([
@@ -426,6 +429,7 @@ class _RoomPainter extends CustomPainter {
         Path()..addPolygon([Offset(x - 9, 22), Offset(x - 4, 12), Offset(x + 4, 12), Offset(x + 9, 22)], true),
         Paint()..color = lit ? c.roof : Color.alphaBlend(c.quiet.withValues(alpha: 0.7), c.off),
       )
+      ..restore()
       ..save()
       ..translate(size.width - width - 6, ground - 80 * scale)
       ..scale(scale);
@@ -464,6 +468,8 @@ class HouseView extends StatelessWidget {
 
   final List<HouseRoom> rooms;
 
+  static HouseRoom _widest(List<HouseRoom> row) => row.reduce((a, b) => b.title.length > a.title.length ? b : a);
+
   @override
   Widget build(BuildContext context) {
     final c = HouseColors.of(context);
@@ -501,8 +507,14 @@ class HouseView extends StatelessWidget {
                               children: [
                                 for (final (j, room) in row.indexed) ...[
                                   if (j > 0) const SizedBox(width: 6),
-                                  // As paredes não ficam alinhadas de andar para andar, como numa casa a sério.
-                                  Expanded(flex: i.isEven ? 10 : (j == 0 ? 12 : 9), child: _RoomTile(room)),
+                                  // As paredes não ficam alinhadas de andar para andar, como numa casa a sério: a
+                                  // divisão maior é a do nome maior ("Recompensas" não cabia na pequena).
+                                  Expanded(
+                                    flex: i.isEven
+                                        ? 10
+                                        : (room == _widest(row) ? (j == 0 ? 12 : 11) : (j == 0 ? 10 : 9)),
+                                    child: _RoomTile(room),
+                                  ),
                                 ],
                               ],
                             ),

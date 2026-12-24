@@ -29,6 +29,10 @@ class _PinPadState extends State<PinPad> {
   void initState() {
     super.initState();
     widget.controller.addListener(_changed);
+    // Quem chegou aqui com um toque ou o teclado traz o foco de outro sítio, e o `autofocus` não o tira de lá.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _focus.requestFocus();
+    });
   }
 
   @override

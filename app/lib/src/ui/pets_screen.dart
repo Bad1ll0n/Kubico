@@ -105,6 +105,8 @@ class _PetsScreenState extends State<PetsScreen> {
       ..showSnackBar(
         SnackBar(
           content: Text('«${care.title}» está feito.'.tr),
+          persist: false,
+          duration: const Duration(seconds: 6),
           action: SnackBarAction(
             label: 'Desfazer'.tr,
             onPressed: () {

@@ -108,6 +108,9 @@ Future<void> completeChore(
               if (next != null && updated.rotates) 'Agora é a vez de $next.'.tr,
             ].join(' '),
           ),
+          // Sai sozinho: ficando, um toque no botão que está por baixo desfazia sem querer.
+          persist: false,
+          duration: const Duration(seconds: 6),
           action: activityId == null
               ? null
               : SnackBarAction(

@@ -77,11 +77,23 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Família com crianças'), findsOneWidget);
-    expect(find.textContaining('2 listas · 3 tarefas · 1 recompensa'), findsOneWidget);
 
-    await tester.enterText(find.widgetWithText(TextField, 'Nome'), 'Casa da Amora');
+    // O que o modelo traz só se abre no escolhido.
+    expect(find.textContaining('2 listas · 3 tarefas · 1 recompensa'), findsNothing);
     await tester.tap(find.text('Família com crianças'));
     await tester.pump();
+    expect(find.textContaining('2 listas · 3 tarefas · 1 recompensa'), findsOneWidget);
+
+    // Sem nome, diz o que falta em vez de não fazer nada.
+    await tester.ensureVisible(find.text('Criar casa'));
+    await tester.tap(find.text('Criar casa'));
+    await tester.pumpAndSettle();
+    expect(find.text('Dá um nome à casa.'), findsOneWidget);
+    expect(created, isEmpty);
+
+    await tester.enterText(find.widgetWithText(TextField, 'Nome da casa'), 'Casa da Amora');
+    await tester.pump();
+    await tester.ensureVisible(find.text('Criar casa'));
     await tester.tap(find.text('Criar casa'));
     await tester.pumpAndSettle();
 

@@ -909,6 +909,8 @@ class _TodayViewState extends State<TodayView> {
       ..showSnackBar(
         SnackBar(
           content: Text('${pet.name} já comeu.'.tr),
+          persist: false,
+          duration: const Duration(seconds: 6),
           action: SnackBarAction(label: 'Desfazer'.tr, onPressed: () => mark(fed: false).ignore()),
         ),
       );
