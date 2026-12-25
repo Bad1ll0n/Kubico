@@ -106,31 +106,37 @@ void main() {
       expect(server.requests, contains('GET /api/households/h1/meals?from=2026-11-09&to=2026-11-15 '));
       expect(find.text('Sopa de legumes'), findsOneWidget);
 
-      // Segunda ao almoço: Bacalhau à Brás.
-      await tester.tap(find.text('—').first);
+      // Terça é hoje: a segunda já passou e fica recolhida. Hoje ao almoço: Bacalhau à Brás.
+      expect(find.text('Segunda-feira, 9 de novembro'), findsNothing);
+      expect(find.text('9 – 15 de novembro'), findsOneWidget);
+      await tester.tap(find.text('Escolher').first);
       await tester.pumpAndSettle();
       await tester.tap(find.text('Bacalhau à Brás'));
       await tester.pumpAndSettle();
-      expect(server.requests, contains('PUT /api/households/h1/meals/2026-11-09/Lunch {"recipeId":"r2"}'));
+      expect(server.requests, contains('PUT /api/households/h1/meals/2026-11-10/Lunch {"recipeId":"r2"}'));
 
       await tester.tap(find.text('Pôr os ingredientes na lista'));
       await tester.pumpAndSettle();
       expect(
         server.requests.last,
-        'POST /api/households/h1/meals/to-list {"from":"2026-11-09","to":"2026-11-15","listId":"l1"}',
+        'POST /api/households/h1/meals/to-list {"from":"2026-11-10","to":"2026-11-15","listId":"l1"}',
       );
       expect(find.text('Foram para a lista «Supermercado»: Cenoura.'), findsOneWidget);
+
+      await tester.tap(find.text('Ver os dias que já passaram'));
+      await tester.pumpAndSettle();
+      expect(find.text('Segunda-feira, 9 de novembro'), findsOneWidget);
 
       // Uma semana que não se consegue ler não parece uma semana sem nada marcado.
       server.failWeek = '2026-11-16';
       await tester.tap(find.byTooltip('Semana seguinte'));
       await tester.pumpAndSettle();
       expect(find.text('Não foi possível ler esta semana.'), findsOneWidget);
-      expect(find.text('—'), findsNothing);
+      expect(find.text('Escolher'), findsNothing);
       server.failWeek = null;
       await tester.tap(find.text('Tentar de novo'));
       await tester.pumpAndSettle();
-      expect(find.text('—'), findsWidgets);
+      expect(find.text('Escolher'), findsWidgets);
     });
   });
 }

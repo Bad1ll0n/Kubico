@@ -10,6 +10,7 @@ import 'package:kubico/src/notifications/open_notification.dart';
 import 'package:kubico/src/realtime/household_realtime.dart';
 import 'package:kubico/src/session/session_controller.dart';
 import 'package:kubico/src/session/token_store.dart';
+import 'package:kubico/src/ui/design/components.dart';
 import 'package:kubico/src/ui/health_screen.dart';
 import 'package:provider/provider.dart';
 
@@ -132,11 +133,13 @@ void main() {
     await tester.pumpAndSettle();
     expect(sent, contains('PUT /api/households/h1/health/medications/m1/doses/2026-11-04/20:00 '));
 
-    await tester.tap(find.text('Cartão de emergência').last);
+    expect(find.text('Preencher a ficha'), findsOneWidget, reason: 'sem ficha, não há cartão para mostrar');
+    await tester.tap(find.text('Cartão de emergência'));
     await tester.pumpAndSettle();
     expect(find.text('Numa emergência, liga 112.'), findsOneWidget);
     expect(find.text('Amendoins'), findsOneWidget);
-    expect(find.text('912345678'), findsOneWidget);
+    expect(find.text('Ligar para 912345678'), findsOneWidget);
+    expect(find.text('Ligar para 112'), findsOneWidget);
   });
 
   testWidgets('uma criança vê a sua ficha mas não a muda', (tester) async {
@@ -151,6 +154,13 @@ void main() {
     expect(find.text('Mudar a ficha'), findsNothing);
     expect(find.text('Juntar medicamento'), findsNothing);
     expect(find.text('Só tu e os adultos que tratam de ti veem a tua ficha. Fica guardada cifrada.'), findsOneWidget);
+  });
+
+  test('só se liga para o que é um número de telefone', () {
+    expect(phoneUri('+351 912 345 678').toString(), 'tel:+351912345678');
+    expect(phoneUri('112').toString(), 'tel:112');
+    expect(phoneUri('prof2026@escola.test'), isNull);
+    expect(phoneUri('à tarde'), isNull);
   });
 
   test('o lembrete de um medicamento abre a casa no Hoje', () {

@@ -508,7 +508,7 @@ class HouseView extends StatelessWidget {
                                 for (final (j, room) in row.indexed) ...[
                                   if (j > 0) const SizedBox(width: 6),
                                   // As paredes não ficam alinhadas de andar para andar, como numa casa a sério: a
-                                  // divisão maior é a do nome maior ("Recompensas" não cabia na pequena).
+                                  // divisão maior é a do nome maior.
                                   Expanded(
                                     flex: i.isEven
                                         ? 10

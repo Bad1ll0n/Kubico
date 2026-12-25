@@ -140,8 +140,8 @@ void main() {
 
   testWidgets('uma criança tem as Recompensas na barra e não tem o Dinheiro', (tester) async {
     final realtime = await _pumpHome(tester, child: true);
-    expect(destinations(tester), ['Hoje', 'Calendário', 'Tarefas', 'Compras', 'Recompensas']);
-    await tester.tap(find.text('Recompensas'));
+    expect(destinations(tester), ['Hoje', 'Calendário', 'Tarefas', 'Compras', 'Prémios']);
+    await tester.tap(find.text('Prémios'));
     await tester.pumpAndSettle();
     expect(find.byType(RewardsView), findsOneWidget);
     expect(find.byType(Tab), findsNothing);

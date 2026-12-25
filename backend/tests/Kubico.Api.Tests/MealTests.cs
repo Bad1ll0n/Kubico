@@ -86,6 +86,25 @@ public class MealTests(KubicoApiFactory factory) : IClassFixture<KubicoApiFactor
     }
 
     [Fact]
+    public async Task Two_people_sending_the_same_meals_to_the_list_do_not_repeat_ingredients()
+    {
+        var (admin, _, household) = await Fase1.HouseholdAsync(factory);
+        var list = await NotificationTests.Post<ShoppingListDto>(admin, $"/api/households/{household}/lists", new CreateShoppingListRequest("Supermercado"));
+        var soup = await NotificationTests.Post<RecipeDto>(admin, $"/api/households/{household}/recipes", new SaveRecipeRequest(
+            "Sopa", Ingredients: [new IngredientDto("Cebola", "1"), new IngredientDto("Cenoura", "3")]));
+        var day = factory.Today;
+        var url = $"/api/households/{household}/meals";
+        (await admin.PutAsJsonAsync($"{url}/{day:yyyy-MM-dd}/Lunch", new SaveMealRequest(soup.Id), TestJson.Options)).EnsureSuccessStatusCode();
+
+        var parallel = await Fase1.ParallelAsync(6, i => admin.PostAsJsonAsync($"{url}/to-list", new MealsToListRequest(day, day, list.Id), TestJson.Options));
+        var items = await admin.GetFromJsonAsync<List<ShoppingItemDto>>($"/api/households/{household}/lists/{list.Id}/items", TestJson.Options);
+
+        Assert.Contains(HttpStatusCode.OK, parallel);
+        Assert.All(parallel, status => Assert.True(status is HttpStatusCode.OK or HttpStatusCode.Conflict, $"{status}"));
+        Assert.Equal(["Cebola", "Cenoura"], items!.Select(i => i.Name).Order());
+    }
+
+    [Fact]
     public async Task A_household_from_a_template_starts_with_portuguese_recipes()
     {
         var (admin, _) = await factory.CreateUserAsync("Mãe");

@@ -451,6 +451,7 @@ class _NewMemoryScreenState extends State<NewMemoryScreen> {
             minLines: 2,
             maxLines: 6,
             maxLength: 1000,
+            buildCounter: quietCounter,
             textCapitalization: TextCapitalization.sentences,
             decoration: InputDecoration(
               labelText: 'O que aconteceu?'.tr,

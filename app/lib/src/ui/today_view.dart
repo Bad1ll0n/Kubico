@@ -297,12 +297,7 @@ class _TodayViewState extends State<TodayView> {
           open(HouseholdModule.expenses),
         )
       else if (data.rewards case final rewards?)
-        room(
-          HouseRoomKind.rewards,
-          'Recompensas'.tr,
-          RoomStatus.rewards(rewards, me: me),
-          open(HouseholdModule.rewards),
-        ),
+        room(HouseRoomKind.rewards, 'Prémios'.tr, RoomStatus.rewards(rewards, me: me), open(HouseholdModule.rewards)),
     ];
     // Com um número ímpar de divisões, o calendário completa o andar.
     if (data.calendar case final calendar? when rooms.length.isOdd) {
@@ -1493,6 +1488,7 @@ class _CheckInSheetState extends State<_CheckInSheet> {
             controller: _label,
             autofocus: true,
             maxLength: 60,
+            buildCounter: quietCounter,
             textCapitalization: TextCapitalization.sentences,
             decoration: InputDecoration(labelText: 'Onde?'.tr, hintText: 'Natação, casa da avó…'.tr, errorText: _error),
             onSubmitted: (_) => _send(),
@@ -1558,6 +1554,7 @@ class _AskToCheckInSheetState extends State<_AskToCheckInSheet> {
         TextField(
           controller: _where,
           maxLength: 60,
+          buildCounter: quietCounter,
           textCapitalization: TextCapitalization.sentences,
           decoration: InputDecoration(labelText: 'Onde? (opcional)'.tr),
         ),

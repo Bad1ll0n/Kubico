@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../l10n/strings.dart';
+import 'design/components.dart';
 
 /// Pede um nome novo (o atual vem preenchido). Devolve o nome sem espaços à volta, ou null se se cancelar.
 Future<String?> askName(BuildContext context, {required String title, required String current}) => showDialog<String>(
@@ -41,6 +42,7 @@ class _RenameDialogState extends State<_RenameDialog> {
         controller: _name,
         autofocus: true,
         maxLength: 100,
+        buildCounter: quietCounter,
         textCapitalization: TextCapitalization.words,
         decoration: InputDecoration(labelText: 'Nome'.tr),
         validator: (v) => (v ?? '').trim().isEmpty ? 'Escreve um nome.'.tr : null,

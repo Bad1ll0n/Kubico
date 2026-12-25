@@ -2,6 +2,7 @@ using System.ComponentModel.DataAnnotations;
 using System.Security.Claims;
 using Kubico.Api.Activity;
 using Kubico.Api.Common;
+using Kubico.Api.Households;
 using Kubico.Api.Realtime;
 using Kubico.Api.Shopping;
 using Kubico.Domain.Households;
@@ -328,6 +329,8 @@ public static class MealEndpoints
             return Results.NotFound();
         }
 
+        // Duas pessoas a pôr as mesmas refeições na lista ao mesmo tempo: a segunda recebe 409, e os ingredientes não se repetem.
+        await MemberEndpoints.LockHouseholdAsync(db, householdId, ct);
         var recipeIds = await db.MealPlan.AsNoTracking()
             .Where(m => m.HouseholdId == householdId && m.Date >= request.From && m.Date <= request.To && m.RecipeId != null)
             .Select(m => m.RecipeId!.Value)

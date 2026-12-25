@@ -240,6 +240,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
           minLines: 2,
           maxLines: 5,
           maxLength: 1000,
+          buildCounter: quietCounter,
           textInputAction: TextInputAction.newline,
           decoration: InputDecoration(
             labelText: 'O que queres fazer?'.tr,

@@ -301,7 +301,8 @@ class _HomeScreenState extends State<HomeScreen> {
       label: HouseholdModule.rewards.label,
       view: RewardsView(key: ValueKey('rewards-$id'), household: household),
     );
-    // Para as crianças, as recompensas são um destino só delas; para os adultos, são um separador das Tarefas.
+    // Para as crianças, as recompensas são um destino só delas ("Prémios": o nome inteiro não cabia na barra nem na
+    // divisão da casa num telemóvel); para os adultos, são um separador das Tarefas.
     final rewardsApart = household.role == HouseholdRole.child || !sees(HouseholdModule.chores);
 
     // Com uma só área à vista, a secção tem o nome dela.
@@ -309,7 +310,9 @@ class _HomeScreenState extends State<HomeScreen> {
       final tabs = [...all.where((t) => sees(t.module))];
       return (
         area: area,
-        label: tabs.length == 1 && area != KubicoArea.money ? tabs.single.module.label : label,
+        label: tabs.length == 1 && area != KubicoArea.money && area != KubicoArea.rewards
+            ? tabs.single.module.label
+            : label,
         tabs: tabs,
       );
     }
@@ -333,7 +336,7 @@ class _HomeScreenState extends State<HomeScreen> {
           view: MoneyView(key: ValueKey('money-$id'), household: household, paymentsRequest: _paymentsRequests),
         ),
       ]),
-      if (rewardsApart) section(KubicoArea.rewards, 'Recompensas'.tr, [rewards]),
+      if (rewardsApart) section(KubicoArea.rewards, 'Prémios'.tr, [rewards]),
     ].where((s) => s.tabs.isNotEmpty);
     return [if (areas.isNotEmpty) (area: KubicoArea.today, label: 'Hoje'.tr, tabs: const <_Tab>[]), ...areas];
   }
@@ -621,7 +624,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         icon: AreaSymbol(s.area),
                         selectedIcon: AreaSymbol(s.area, selected: true),
                         // "Recompensas" não cabe num quinto do ecrã com letra grande.
-                        label: s.area == KubicoArea.rewards && hasLargeText(context) ? 'Prémios'.tr : s.label,
+                        label: s.label,
                       ),
                   ],
                 ),

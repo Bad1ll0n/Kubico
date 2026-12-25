@@ -183,6 +183,50 @@ void main() {
     });
   });
 
+  testWidgets('uma aula junta-se a vários dias de uma vez, e avisa se num deles já houver outra', (tester) async {
+    await withClock(_clock, () async {
+      final sent = await _pump(tester, role: HouseholdRole.admin, me: 'me', students: [_mine, _kid()]);
+      await tester.tap(find.text('Horário'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Mudar o horário'));
+      await tester.pumpAndSettle();
+
+      // Quarta às 08:30, e também à segunda, onde já há Matemática a essa hora.
+      await tester.tap(find.byKey(const ValueKey('add-lesson-3')));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.widgetWithText(TextField, 'Disciplina'), 'Inglês');
+      await tester.tap(find.widgetWithText(FilterChip, 'Segunda-feira'));
+      await tester.tap(find.widgetWithText(FilterChip, 'Sexta-feira'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Guardar'));
+      await tester.pumpAndSettle();
+      expect(find.text('Há duas aulas à mesma hora.'), findsOneWidget);
+
+      await tester.tap(find.widgetWithText(FilterChip, 'Segunda-feira'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Guardar'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(TextButton, 'Guardar'));
+      await tester.pumpAndSettle();
+      for (final day in ['Wednesday', 'Friday']) {
+        expect(sent.single, contains('{"day":"$day","start":"08:30","end":"09:20","subject":"Inglês","room":null}'));
+      }
+    });
+  });
+
+  testWidgets('à sexta, um trabalho novo é para segunda-feira', (tester) async {
+    await withClock(Clock.fixed(DateTime(2026, 11, 6, 10)), () async {
+      await _pump(tester, role: HouseholdRole.admin, me: 'me', students: [_mine, _kid()]);
+      await tester.tap(find.text('Juntar trabalho ou teste'));
+      await tester.pumpAndSettle();
+      expect(find.text('Para segunda-feira, 9 de novembro'), findsOneWidget);
+      expect(find.textContaining('/200'), findsNothing, reason: 'o contador só aparece perto do limite');
+      await tester.enterText(find.widgetWithText(TextField, 'O quê?'), 'a' * 190);
+      await tester.pumpAndSettle();
+      expect(find.text('190/200'), findsOneWidget);
+    });
+  });
+
   testWidgets('sair do horário com mudanças por guardar pergunta antes', (tester) async {
     await withClock(_clock, () async {
       final sent = await _pump(tester, role: HouseholdRole.admin, me: 'me', students: [_mine, _kid()]);

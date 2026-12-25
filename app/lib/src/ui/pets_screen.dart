@@ -242,7 +242,10 @@ class _PetsScreenState extends State<PetsScreen> {
                 ),
             ]),
             if (facts.isNotEmpty)
-              _section('Dados e veterinário'.tr, [for (final (label, value) in facts) _Fact(label, value)]),
+              _section('Dados e veterinário'.tr, [
+                if (pet.vetPhone case final phone?) ...[CallButton(phone), const SizedBox(height: KubicoSpace.s8)],
+                for (final (label, value) in facts) _Fact(label, value),
+              ]),
           ],
         ),
       ),
@@ -280,6 +283,8 @@ class _PetsScreenState extends State<PetsScreen> {
 
   Widget _care(Pet pet, PetCare care, DateTime today) {
     final late = care.nextDate.isBefore(today);
+    // A janela só acende quando está na altura: uma vacina de daqui a um ano não está por fazer.
+    final soon = !care.nextDate.isAfter(DateTime(today.year, today.month, today.day + 7));
     final when = [
       capitalize(describePetDue(care.nextDate, today)),
       if (care.every case final every?) care.unit.describe(every).toLowerCase(),
@@ -293,7 +298,7 @@ class _PetsScreenState extends State<PetsScreen> {
       trailing: _access.canManage
           ? IconButton(
               tooltip: 'Marcar «${care.title}» como feito'.tr,
-              icon: const WindowPane(),
+              icon: soon ? const WindowPane() : const Icon(Icons.check_rounded),
               onPressed: () => _complete(care, today),
             )
           : null,

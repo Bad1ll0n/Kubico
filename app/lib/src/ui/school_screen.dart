@@ -65,13 +65,24 @@ class _SchoolScreenState extends State<SchoolScreen> {
     }
   }
 
+  /// O próximo dia de escola: de segunda a sexta, e ao sábado só com aulas (à sexta, "amanhã" não servia).
+  static DateTime _nextSchoolDay(Student student, DateTime today) {
+    final days = {1, 2, 3, 4, 5, for (final l in student.lessons) l.weekday};
+    return [for (var n = 1; n <= 7; n++) DateTime(today.year, today.month, today.day + n)]
+        .firstWhere((d) => days.contains(d.weekday));
+  }
+
   Future<void> _editWork(Student student, SchoolWork? work, DateTime today) async {
     final result = await showModalBottomSheet<_WorkResult>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
-      builder: (_) =>
-          _WorkSheet(work: work, today: today, subjects: {for (final l in student.lessons) l.subject}.toList()..sort()),
+      builder: (_) => _WorkSheet(
+        work: work,
+        today: today,
+        firstDue: _nextSchoolDay(student, today),
+        subjects: {for (final l in student.lessons) l.subject}.toList()..sort(),
+      ),
     );
     switch (result) {
       case null:
@@ -248,8 +259,8 @@ class _SchoolScreenState extends State<SchoolScreen> {
               title: Text('Contactos da escola'.tr, style: theme.textTheme.titleMedium),
               children: [
                 if (card?.teacher case final v?) _Fact('Professor ou diretor de turma'.tr, v),
-                if (card?.teacherContact case final v?) _Fact('Contacto'.tr, v),
-                if (card?.schoolPhone case final v?) _Fact('Telefone da escola'.tr, v),
+                if (card?.teacherContact case final v?) ...[_Fact('Contacto'.tr, v), CallButton(v)],
+                if (card?.schoolPhone case final v?) ...[_Fact('Telefone da escola'.tr, v), CallButton(v)],
                 if (card?.notes case final v?) _Fact('Notas'.tr, v),
                 if (card?.teacher == null &&
                     card?.teacherContact == null &&
@@ -360,10 +371,13 @@ String? _textOf(TextEditingController c) => c.text.trim().isEmpty ? null : c.tex
 
 /// Juntar ou mudar um trabalho, um teste ou algo a levar.
 class _WorkSheet extends StatefulWidget {
-  const _WorkSheet({required this.work, required this.today, required this.subjects});
+  const _WorkSheet({required this.work, required this.today, required this.firstDue, required this.subjects});
 
   final SchoolWork? work;
   final DateTime today;
+
+  /// O dia que um trabalho novo propõe.
+  final DateTime firstDue;
 
   /// As disciplinas do horário, para escolher com um toque.
   final List<String> subjects;
@@ -378,7 +392,7 @@ class _WorkSheetState extends State<_WorkSheet> {
   late final _subject = TextEditingController(text: widget.work?.subject ?? '');
   late final _notes = TextEditingController(text: widget.work?.notes ?? '');
   late final _result = TextEditingController(text: widget.work?.result ?? '');
-  late DateTime _due = widget.work?.dueDate ?? DateTime(widget.today.year, widget.today.month, widget.today.day + 1);
+  late DateTime _due = widget.work?.dueDate ?? widget.firstDue;
   String? _error;
 
   @override
@@ -452,6 +466,7 @@ class _WorkSheetState extends State<_WorkSheet> {
       TextField(
         controller: _title,
         maxLength: 200,
+        buildCounter: quietCounter,
         textCapitalization: TextCapitalization.sentences,
         decoration: InputDecoration(
           labelText: 'O quê?'.tr,
@@ -466,6 +481,7 @@ class _WorkSheetState extends State<_WorkSheet> {
       TextField(
         controller: _subject,
         maxLength: 60,
+        buildCounter: quietCounter,
         textCapitalization: TextCapitalization.sentences,
         decoration: InputDecoration(labelText: 'Disciplina (opcional)'.tr),
       ),
@@ -489,11 +505,13 @@ class _WorkSheetState extends State<_WorkSheet> {
         TextField(
           controller: _result,
           maxLength: 20,
+          buildCounter: quietCounter,
           decoration: InputDecoration(labelText: 'Nota (quando a souberes)'.tr),
         ),
       TextField(
         controller: _notes,
         maxLength: 1000,
+        buildCounter: quietCounter,
         minLines: 1,
         maxLines: 4,
         textCapitalization: TextCapitalization.sentences,
@@ -546,6 +564,7 @@ class _CardSheetState extends State<_CardSheet> {
       TextField(
         controller: controller,
         maxLength: max,
+        buildCounter: quietCounter,
         minLines: 1,
         maxLines: lines,
         keyboardType: keyboard,
@@ -613,7 +632,7 @@ class _TimetableEditorState extends State<TimetableEditor> {
 
   Future<void> _edit(int day, SchoolLesson? lesson) async {
     final before = _on(day);
-    final result = await showModalBottomSheet<(SchoolLesson?,)>(
+    final result = await showModalBottomSheet<List<SchoolLesson>>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
@@ -622,7 +641,7 @@ class _TimetableEditorState extends State<TimetableEditor> {
         lesson: lesson,
         // A aula seguinte costuma começar quando acaba a última.
         startAt: before.isEmpty ? '08:30' : before.last.end,
-        others: before.where((l) => !identical(l, lesson)).toList(),
+        others: _lessons.where((l) => !identical(l, lesson)).toList(),
         subjects: {for (final l in _lessons) l.subject}.toList()..sort(),
       ),
     );
@@ -630,7 +649,7 @@ class _TimetableEditorState extends State<TimetableEditor> {
     setState(() {
       _changed = true;
       if (lesson != null) _lessons.remove(lesson);
-      if (result.$1 case final saved?) _lessons.add(saved);
+      _lessons.addAll(result);
     });
   }
 
@@ -701,7 +720,7 @@ class _TimetableEditorState extends State<TimetableEditor> {
   }
 }
 
-/// Uma aula: disciplina, sala e horas. Devolve `(aula,)`, ou `(null,)` para a tirar.
+/// Uma aula: disciplina, sala e horas. Devolve a aula (e as iguais noutros dias), ou nada para a tirar.
 class _LessonSheet extends StatefulWidget {
   const _LessonSheet({
     required this.day,
@@ -714,6 +733,8 @@ class _LessonSheet extends StatefulWidget {
   final int day;
   final SchoolLesson? lesson;
   final String startAt;
+
+  /// As outras aulas da semana.
   final List<SchoolLesson> others;
   final List<String> subjects;
 
@@ -726,6 +747,9 @@ class _LessonSheetState extends State<_LessonSheet> {
   late final _room = TextEditingController(text: widget.lesson?.room ?? '');
   late String _start = widget.lesson?.start ?? widget.startAt;
   late String _end = widget.lesson?.end ?? _plus(widget.startAt, 50);
+
+  /// Os dias em que há esta aula: ao juntar, escolhem-se vários de uma vez (o horário tem umas 25 aulas).
+  late final _days = {widget.day};
   String? _error;
 
   static String _format(int minutes) =>
@@ -769,28 +793,32 @@ class _LessonSheetState extends State<_LessonSheet> {
         ? 'Diz a disciplina.'.tr
         : _end.compareTo(_start) <= 0
         ? 'Uma aula acaba depois de começar.'.tr
-        : widget.others.any((l) => l.start.compareTo(_end) < 0 && _start.compareTo(l.end) < 0)
+        : widget.others.any(
+            (l) => _days.contains(l.weekday) && l.start.compareTo(_end) < 0 && _start.compareTo(l.end) < 0,
+          )
         ? 'Há duas aulas à mesma hora.'.tr
         : null;
     if (error != null) {
       setState(() => _error = error);
       return;
     }
-    Navigator.pop(context, (
-      SchoolLesson(weekday: widget.day, start: _start, end: _end, subject: subject!, room: _textOf(_room)),
-    ));
+    Navigator.pop(context, [
+      for (final day in _days)
+        SchoolLesson(weekday: day, start: _start, end: _end, subject: subject!, room: _textOf(_room)),
+    ]);
   }
 
   @override
   Widget build(BuildContext context) => _SheetBody(
     title: capitalize(weekdayName(widget.day)),
     onSave: _save,
-    onDelete: widget.lesson == null ? null : () => Navigator.pop(context, (null,)),
+    onDelete: widget.lesson == null ? null : () => Navigator.pop(context, const <SchoolLesson>[]),
     deleteLabel: 'Tirar'.tr,
     children: [
       TextField(
         controller: _subject,
         maxLength: 60,
+        buildCounter: quietCounter,
         textCapitalization: TextCapitalization.sentences,
         decoration: InputDecoration(labelText: 'Disciplina'.tr),
       ),
@@ -809,6 +837,7 @@ class _LessonSheetState extends State<_LessonSheet> {
       TextField(
         controller: _room,
         maxLength: 40,
+        buildCounter: quietCounter,
         decoration: InputDecoration(labelText: 'Sala (opcional)'.tr),
       ),
       Wrap(
@@ -827,6 +856,27 @@ class _LessonSheetState extends State<_LessonSheet> {
           ),
         ],
       ),
+      if (widget.lesson == null) ...[
+        const SizedBox(height: KubicoSpace.s16),
+        Text('Também noutros dias'.tr, style: Theme.of(context).textTheme.titleSmall),
+        const SizedBox(height: KubicoSpace.s8),
+        Wrap(
+          spacing: KubicoSpace.s8,
+          runSpacing: KubicoSpace.s8,
+          children: [
+            for (var day = 1; day <= 6; day++)
+              if (day != widget.day)
+                FilterChip(
+                  label: Text(capitalize(weekdayName(day))),
+                  selected: _days.contains(day),
+                  onSelected: (on) => setState(() {
+                    _error = null;
+                    on ? _days.add(day) : _days.remove(day);
+                  }),
+                ),
+          ],
+        ),
+      ],
       if (_error case final error?)
         Padding(
           padding: const EdgeInsets.only(top: KubicoSpace.s8),

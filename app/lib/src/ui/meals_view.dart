@@ -65,7 +65,16 @@ class _MealsViewState extends State<MealsView> {
     super.dispose();
   }
 
+  /// Esta semana, os dias que já passaram ficam recolhidos: o que interessa é hoje e o que vem.
+  bool _showPast = false;
+
+  DateTime get _today => DateUtils.dateOnly(clock.now());
+
+  /// Os dias por viver da semana à vista (todos, numa semana que não é a de hoje).
+  List<DateTime> get _ahead => _days.contains(_today) ? _days.where((d) => !d.isBefore(_today)).toList() : _days;
+
   void _week(int delta) {
+    _showPast = false;
     setState(() => _monday = DateTime(_monday.year, _monday.month, _monday.day + 7 * delta));
     _loader.load();
   }
@@ -122,7 +131,8 @@ class _MealsViewState extends State<MealsView> {
           );
     if (list == null || !mounted) return;
     try {
-      final days = _days;
+      // O que já se comeu não volta para a lista.
+      final days = _ahead;
       final names = await _api.mealsToList(_householdId, days.first, days.last, list.id);
       if (!mounted) return;
       final added = names.join(', ');
@@ -182,7 +192,9 @@ class _MealsViewState extends State<MealsView> {
   Widget _weekView() {
     final theme = Theme.of(context);
     final days = _days;
-    final today = DateUtils.dateOnly(clock.now());
+    final today = _today;
+    final ahead = _ahead;
+    final hidden = days.length - ahead.length;
     final canPlan = _access.canParticipate;
     // A semana pedida ainda não chegou (ou falhou): diz-se, em vez de a mostrar vazia.
     final ready = _loader.data?.monday == days.first;
@@ -201,7 +213,8 @@ class _MealsViewState extends State<MealsView> {
               ),
               Expanded(
                 child: Text(
-                  '${formatDayMonth(days.first)} – ${formatDayMonth(days.last)}',
+                  // "21 – 27 de dezembro" (com os dois meses, só quando a semana apanha os dois).
+                  '${days.first.month == days.last.month ? days.first.day : formatDayMonth(days.first)} – ${formatDayMonth(days.last)}',
                   textAlign: TextAlign.center,
                   style: theme.textTheme.titleMedium,
                 ),
@@ -213,7 +226,7 @@ class _MealsViewState extends State<MealsView> {
               ),
             ],
           ),
-          if (canShop && ready && _plan.values.any((e) => e.recipeId != null))
+          if (canShop && ready && _plan.entries.any((e) => e.value.recipeId != null && ahead.contains(e.key.$1)))
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 8),
               child: FilledButton.tonalIcon(
@@ -231,8 +244,17 @@ class _MealsViewState extends State<MealsView> {
                     : Text('Não foi possível ler esta semana.'.tr, textAlign: TextAlign.center),
               ),
             )
-          else
-            for (final day in days)
+          else ...[
+            if (hidden > 0)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  onPressed: () => setState(() => _showPast = !_showPast),
+                  icon: Icon(_showPast ? Icons.expand_less_rounded : Icons.expand_more_rounded),
+                  label: Text(_showPast ? 'Esconder os dias que já passaram'.tr : 'Ver os dias que já passaram'.tr),
+                ),
+              ),
+            for (final day in _showPast ? days : ahead)
               Card(
                 color: day == today ? theme.colorScheme.primaryContainer.withValues(alpha: 0.4) : null,
                 child: Padding(
@@ -250,7 +272,13 @@ class _MealsViewState extends State<MealsView> {
                           leading: Icon(
                             slot == MealSlot.lunch ? Icons.wb_sunny_rounded : Icons.nightlight_round_rounded,
                           ),
-                          title: Text(_describe(_plan[(day, slot)])),
+                          title: switch (_describe(_plan[(day, slot)])) {
+                            final meal? => Text(meal),
+                            null => Text(
+                              canPlan ? 'Escolher'.tr : '—',
+                              style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
+                            ),
+                          },
                           subtitle: Text(slot.label),
                           onTap: canPlan ? () => _choose(day, slot) : null,
                           trailing: canPlan ? const Icon(Icons.edit_rounded, size: 18) : null,
@@ -259,14 +287,22 @@ class _MealsViewState extends State<MealsView> {
                   ),
                 ),
               ),
+            // Ao fim de semana, o que se planeia é a seguinte.
+            if (canPlan && hidden > 0)
+              TextButton.icon(
+                onPressed: () => _week(1),
+                icon: const Icon(Icons.arrow_forward_rounded),
+                label: Text('Planear a semana seguinte'.tr),
+              ),
+          ],
         ],
       ),
     );
   }
 
-  String _describe(MealPlanEntry? entry) {
-    if (entry == null || entry.isEmpty) return '—';
-    return _recipe(entry.recipeId)?.title ?? entry.text ?? '—';
+  String? _describe(MealPlanEntry? entry) {
+    if (entry == null || entry.isEmpty) return null;
+    return _recipe(entry.recipeId)?.title ?? entry.text;
   }
 
   Widget _recipesView(List<Recipe> recipes) {

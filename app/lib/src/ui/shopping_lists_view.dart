@@ -203,7 +203,13 @@ class _ShoppingListsViewState extends State<ShoppingListsView> {
                 // O cesto acende enquanto há o que comprar.
                 leading: AreaSymbol(KubicoArea.shopping, selected: list.pendingCount > 0, size: 30),
                 title: Text(list.name),
-                subtitle: Text(list.pendingCount == 0 ? 'Tudo comprado'.tr : '${list.pendingCount} por comprar'.tr),
+                subtitle: Text(
+                  list.itemCount == 0
+                      ? 'Ainda sem artigos'.tr
+                      : list.pendingCount == 0
+                      ? 'Tudo comprado'.tr
+                      : '${list.pendingCount} por comprar'.tr,
+                ),
                 trailing: canManage
                     ? IconButton(
                         tooltip: 'Apagar lista'.tr,

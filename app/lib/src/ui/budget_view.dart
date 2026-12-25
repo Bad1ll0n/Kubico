@@ -508,6 +508,7 @@ class _GoalSheetState extends State<_GoalSheet> {
           TextField(
             controller: _name,
             maxLength: 60,
+            buildCounter: quietCounter,
             textCapitalization: TextCapitalization.sentences,
             decoration: InputDecoration(labelText: 'Para quê?'.tr, hintText: 'Férias, bicicleta…'.tr),
           ),
@@ -613,6 +614,7 @@ class _MovementSheetState extends State<_MovementSheet> {
         TextField(
           controller: _note,
           maxLength: 100,
+          buildCounter: quietCounter,
           textCapitalization: TextCapitalization.sentences,
           decoration: InputDecoration(labelText: 'Nota (opcional)'.tr, hintText: 'Da mesada, prenda da avó…'.tr),
         ),

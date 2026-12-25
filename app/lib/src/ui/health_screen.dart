@@ -148,6 +148,7 @@ class _HealthScreenState extends State<HealthScreen> {
     final isMe = person.userId == me;
     final name = member?.displayName ?? '';
     final card = person.card;
+    final empty = card == null || card.isEmpty;
     final kubico = context.kubico;
     return Card(
       margin: const EdgeInsets.only(bottom: KubicoSpace.s16),
@@ -185,7 +186,7 @@ class _HealthScreenState extends State<HealthScreen> {
                   style: theme.textTheme.bodyLarge?.copyWith(color: kubico.onWarningContainer),
                 ),
               ),
-            if (card == null || card.isEmpty)
+            if (empty)
               Text('Ainda sem ficha de saúde.'.tr, style: theme.textTheme.bodyMedium)
             else ...[
               if (card.bloodType case final v?) _Fact('Grupo sanguíneo'.tr, v),
@@ -199,12 +200,20 @@ class _HealthScreenState extends State<HealthScreen> {
               spacing: KubicoSpace.s8,
               runSpacing: KubicoSpace.s8,
               children: [
-                FilledButton.tonalIcon(
-                  onPressed: () => _openEmergency(person, name),
-                  icon: const Icon(Icons.emergency_rounded),
-                  label: Text('Cartão de emergência'.tr),
-                ),
-                if (person.canEdit)
+                // Sem nada para mostrar numa urgência, o que importa é preencher.
+                if (!empty || person.medications.isNotEmpty)
+                  FilledButton.tonalIcon(
+                    onPressed: () => _openEmergency(person, name),
+                    icon: const Icon(Icons.emergency_rounded),
+                    label: Text('Cartão de emergência'.tr),
+                  ),
+                if (person.canEdit && empty)
+                  FilledButton.tonalIcon(
+                    onPressed: () => _editCard(person, name, isMe),
+                    icon: const Icon(Icons.edit_rounded),
+                    label: Text('Preencher a ficha'.tr),
+                  )
+                else if (person.canEdit)
                   TextButton.icon(
                     onPressed: () => _editCard(person, name, isMe),
                     icon: const Icon(Icons.edit_rounded),
@@ -306,7 +315,7 @@ class EmergencyCardScreen extends StatelessWidget {
     final card = person.card ?? const HealthCard();
     final kubico = context.kubico;
     final big = theme.textTheme.headlineSmall;
-    Widget line(String label, String? value) => value == null
+    Widget line(String label, String? value, {String? phone}) => value == null
         ? const SizedBox.shrink()
         : Padding(
             padding: const EdgeInsets.only(bottom: KubicoSpace.s16),
@@ -315,6 +324,13 @@ class EmergencyCardScreen extends StatelessWidget {
               children: [
                 Text(label, style: theme.textTheme.titleMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
                 Text(value, style: big),
+                if (phone != null)
+                  phoneUri(phone) == null
+                      ? Text(phone, style: big)
+                      : Padding(
+                          padding: const EdgeInsets.only(top: KubicoSpace.s8),
+                          child: CallButton(phone),
+                        ),
               ],
             ),
           );
@@ -351,15 +367,16 @@ class EmergencyCardScreen extends StatelessWidget {
           ),
           line(
             'Contacto de emergência'.tr,
-            card.emergencyContact == null && card.emergencyPhone == null
-                ? null
-                : [?card.emergencyContact, ?card.emergencyPhone].join('\n'),
+            card.emergencyContact ?? (card.emergencyPhone == null ? null : name),
+            phone: card.emergencyPhone,
           ),
-          line('Médico'.tr, card.doctor == null ? null : [card.doctor!, ?card.doctorPhone].join('\n')),
+          line('Médico'.tr, card.doctor ?? card.doctorPhone, phone: card.doctorPhone),
           line('Número de utente'.tr, card.healthNumber),
           line('Notas'.tr, card.notes),
           const Divider(),
           Text('Numa emergência, liga 112.'.tr, style: theme.textTheme.titleLarge),
+          const SizedBox(height: KubicoSpace.s8),
+          const Align(alignment: Alignment.centerLeft, child: CallButton('112')),
         ],
       ),
     );
@@ -403,6 +420,7 @@ class _CardSheetState extends State<_CardSheet> {
     child: TextField(
       controller: _fields[key],
       maxLength: maxLength,
+      buildCounter: quietCounter,
       minLines: 1,
       maxLines: lines,
       keyboardType: keyboard,
@@ -571,12 +589,14 @@ class _MedicationSheetState extends State<_MedicationSheet> {
           TextField(
             controller: _name,
             maxLength: 80,
+            buildCounter: quietCounter,
             textCapitalization: TextCapitalization.sentences,
             decoration: InputDecoration(labelText: 'Nome'.tr),
           ),
           TextField(
             controller: _dose,
             maxLength: 80,
+            buildCounter: quietCounter,
             decoration: InputDecoration(labelText: 'Dose (opcional)'.tr, hintText: '1 comprimido, 5 ml…'.tr),
           ),
           Text('Horas'.tr, style: Theme.of(context).textTheme.titleSmall),
@@ -612,6 +632,7 @@ class _MedicationSheetState extends State<_MedicationSheet> {
           TextField(
             controller: _notes,
             maxLength: 500,
+            buildCounter: quietCounter,
             minLines: 1,
             maxLines: 3,
             textCapitalization: TextCapitalization.sentences,

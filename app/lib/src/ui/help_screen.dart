@@ -6,6 +6,7 @@ import '../api/models.dart';
 import '../l10n/strings.dart';
 import '../session/session_controller.dart';
 import 'dates_pt.dart';
+import 'design/components.dart';
 import 'theme.dart';
 
 /// Perguntas frequentes e, para o que lá não estiver, "Reportar um problema" ou "Sugerir uma ideia".
@@ -183,6 +184,7 @@ class _FeedbackDialogState extends State<_FeedbackDialog> {
             minLines: 4,
             maxLines: 8,
             maxLength: 2000,
+            buildCounter: quietCounter,
             decoration: InputDecoration(
               labelText: problem ? 'O que aconteceu?'.tr : 'Qual é a ideia?'.tr,
               hintText: problem ? 'O que estavas a fazer e o que viste no ecrã.'.tr : null,

@@ -422,6 +422,7 @@ class _HomeAreaScreenState extends State<HomeAreaScreen> {
             leading: const Icon(Icons.contact_phone_rounded),
             title: Text(c.name),
             subtitle: Text([if (c.role != null) c.role!, if (c.phone != null) c.phone!].join(' · ')),
+            trailing: c.phone == null || phoneUri(c.phone!) == null ? null : CallButton(c.phone!, compact: true),
             onTap: _access.canParticipate ? () => _editContact(c) : null,
           ),
         ),

@@ -465,7 +465,7 @@ void main() {
     });
   });
 
-  testWidgets('a casa: cada divisão diz o que lá há e abre a área; a criança vê as Recompensas em vez das Contas', (
+  testWidgets('a casa: cada divisão diz o que lá há e abre a área; a criança vê os Prémios em vez das Contas', (
     tester,
   ) async {
     final house = find.byType(HouseView);
@@ -483,7 +483,7 @@ void main() {
 
       await tester.pumpWidget(const SizedBox());
       await _pump(tester, _Server(me: 'rita', role: 'Child'));
-      expect(rooms().keys.map((r) => r.split(':').first), contains('Recompensas'));
+      expect(rooms().keys.map((r) => r.split(':').first), contains('Prémios'));
       expect(rooms().keys.map((r) => r.split(':').first), isNot(contains('Contas')));
     });
   });

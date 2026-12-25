@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../api/api_client.dart';
 import '../../api/models.dart' show MemberPhoto;
@@ -16,6 +17,59 @@ export 'illustrations.dart' show KubicoIllustration;
 String initialOf(String name) {
   final trimmed = name.trim();
   return trimmed.isEmpty ? '?' : trimmed.characters.first.toUpperCase();
+}
+
+/// O contador de letras só aparece perto do limite: "9/40" em cada caixa era ruído (`buildCounter` dos TextField).
+/// Longe dele fica só o espaço até ao que vem a seguir.
+Widget? quietCounter(
+  BuildContext context, {
+  required int currentLength,
+  required int? maxLength,
+  required bool isFocused,
+}) => maxLength != null && maxLength >= 20 && currentLength >= maxLength * 0.9
+    ? Text(
+        '$currentLength/$maxLength',
+        style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
+      )
+    : const SizedBox(height: KubicoSpace.s4);
+
+/// O endereço que abre o telefone com [number] já marcado (só algarismos e o "+"); null se não for um número.
+Uri? phoneUri(String number) {
+  final digits = number.replaceAll(RegExp(r'[^0-9+]'), '');
+  return RegExp(r'^\+?[0-9]{3,15}$').hasMatch(digits) && !number.contains('@')
+      ? Uri(scheme: 'tel', path: digits)
+      : null;
+}
+
+/// Ligar com um toque: abre o telefone com o número marcado (quem liga é a pessoa). Não aparece se [number] não for
+/// um número de telefone.
+class CallButton extends StatelessWidget {
+  const CallButton(this.number, {this.compact = false, super.key});
+
+  final String number;
+
+  /// Só o ícone, ao lado do nome.
+  final bool compact;
+
+  Future<void> _call(BuildContext context, Uri uri) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final opened = await launchUrl(uri).catchError((Object _) => false);
+    if (!opened) messenger.showSnackBar(SnackBar(content: Text('Este aparelho não faz chamadas.'.tr)));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final uri = phoneUri(number);
+    if (uri == null) return const SizedBox.shrink();
+    final label = 'Ligar para $number'.tr;
+    return compact
+        ? IconButton(tooltip: label, onPressed: () => _call(context, uri), icon: const Icon(Icons.call_rounded))
+        : FilledButton.tonalIcon(
+            onPressed: () => _call(context, uri),
+            icon: const Icon(Icons.call_rounded),
+            label: Text(label),
+          );
+  }
 }
 
 /// O avatar de um membro: a inicial na cor dele, sempre com o nome para os leitores de ecrã (a cor nunca vai
