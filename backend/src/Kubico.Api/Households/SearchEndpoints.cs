@@ -30,6 +30,7 @@ public enum SearchKind
     /// <summary>Um evento de um calendário de fora: abre o calendário nesse dia.</summary>
     Outside,
     Meter,
+    Pantry,
 }
 
 public record SearchRequest([property: Required, StringLength(100, MinimumLength = 1)] string Query);
@@ -152,6 +153,11 @@ public static class SearchEndpoints
             foreach (var r in await db.Recipes.AsNoTracking().Where(r => r.HouseholdId == householdId).ToListAsync(ct))
             {
                 Add(new(SearchKind.Recipe, r.Id, r.Title), [.. r.Ingredients.Select(i => i.Name), .. r.Tags]);
+            }
+
+            foreach (var i in await db.PantryItems.AsNoTracking().Where(i => i.HouseholdId == householdId).ToListAsync(ct))
+            {
+                Add(new(SearchKind.Pantry, i.Id, i.Name, i.Quantity, i.ExpiresOn), i.Category);
             }
         }
 

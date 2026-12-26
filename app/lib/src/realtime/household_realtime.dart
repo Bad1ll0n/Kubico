@@ -120,6 +120,11 @@ class PollsChanged extends HouseholdEvent {
   const PollsChanged();
 }
 
+/// Mudou a despensa; sem dados: volta a pedir-se.
+class PantryChanged extends HouseholdEvent {
+  const PantryChanged();
+}
+
 /// Mudou um contador ou uma leitura; sem dados: volta a pedir-se.
 class MetersChanged extends HouseholdEvent {
   const MetersChanged();
@@ -305,6 +310,7 @@ class HouseholdRealtime {
     connection.on('CareChanged', (args) => _emit(args, (_) => const CareChanged()));
     connection.on('PlanningChanged', (args) => _emit(args, (_) => const PlanningChanged()));
     connection.on('PollsChanged', (args) => _emit(args, (_) => const PollsChanged()));
+    connection.on('PantryChanged', (args) => _emit(args, (_) => const PantryChanged()));
     connection.on('MetersChanged', (args) => _emit(args, (_) => const MetersChanged()));
     connection.on('PetsChanged', (args) => _emit(args, (_) => const PetsChanged()));
     connection.on('SchoolChanged', (args) => _emit(args, (_) => const SchoolChanged()));

@@ -26,6 +26,8 @@ import 'meeting_screen.dart' deferred as meeting;
 import 'memories_screen.dart' deferred as memories;
 import 'meter_words.dart';
 import 'meters_screen.dart' deferred as meters;
+import 'pantry_screen.dart' deferred as pantry;
+import 'pantry_words.dart';
 import 'payment_amounts.dart';
 import 'payments_view.dart' show describeDue, paymentIcon;
 import 'pet_words.dart';
@@ -74,7 +76,11 @@ class _TodayData {
     this.meetingDue = false,
     this.care = const [],
     this.meters = const [],
+    this.pantry = const [],
   });
+
+  /// O que está a acabar o prazo na despensa.
+  final List<PantryItem> pantry;
 
   /// As leituras dos contadores que estão na altura de fazer.
   final List<MeterDue> meters;
@@ -147,6 +153,7 @@ class _TodayViewState extends State<TodayView> {
         meetingDue: bundle.meetingDue,
         care: bundle.care,
         meters: bundle.meters,
+        pantry: bundle.pantry,
       );
     },
   );
@@ -193,6 +200,7 @@ class _TodayViewState extends State<TodayView> {
       if (data.chores != null) _chores(data, me?.id, today),
       if (data.payments != null) ?_payments(data, me?.id, today),
       if (data.meters.isNotEmpty) _meters(data.meters, today),
+      if (data.pantry.isNotEmpty) _pantry(data.pantry, today),
       if (data.school case final students? when students.isNotEmpty) _school(data, students, me?.id, today),
       if (data.pets case final animals? when animals.isNotEmpty) _pets(data, animals, today),
       if (data.checkIns case final checkIns?) _checkIns(data, checkIns, me?.id),
@@ -622,6 +630,25 @@ class _TodayViewState extends State<TodayView> {
             warning: m.due.isBefore(today) ? describeMeterDue(m.due, today) : null,
             onTap: open,
           ),
+      ],
+    );
+  }
+
+  /// O que está a passar do prazo, para se gastar a tempo.
+  Widget _pantry(List<PantryItem> items, DateTime today) {
+    final color = context.kubico.area(KubicoArea.shopping).color;
+    void open() => pushDeferred<void>(context, pantry.loadLibrary, () => pantry.PantryScreen(household: _household));
+    return _Block(
+      key: const ValueKey('pantry'),
+      header: SectionHeader(
+        'Gastar primeiro'.tr,
+        icon: Icons.kitchen_rounded,
+        color: color,
+        action: TextButton(onPressed: open, child: Text('Ver'.tr)),
+      ),
+      children: [
+        for (final i in items.take(5)) _Line(title: i.name, warning: describeExpiry(i.expiresOn!, today), onTap: open),
+        if (items.length > 5) _Line(title: 'E mais ${items.length - 5}'.tr, onTap: open),
       ],
     );
   }

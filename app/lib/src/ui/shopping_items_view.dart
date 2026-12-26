@@ -14,8 +14,10 @@ import '../shopping/shopping_order.dart';
 import '../shopping/shopping_repository.dart';
 import '../shopping/voice_input.dart';
 import 'design/components.dart';
+import 'deferred.dart';
 import 'design/house.dart';
 import 'first_steps.dart';
+import 'pantry_screen.dart' deferred as pantry;
 import 'scanner_support.dart';
 import 'shopping_add_dialogs.dart';
 import 'shopping_lists_view.dart' show askListName;
@@ -33,6 +35,7 @@ class ShoppingItemsView extends StatefulWidget {
     this.showTitle = false,
     this.canEdit = true,
     this.canManage = false,
+    this.canStore = false,
     this.voice,
     this.scanBarcode,
   });
@@ -46,6 +49,9 @@ class ShoppingItemsView extends StatefulWidget {
 
   /// Quem gere as Compras pode guardar a lista como modelo.
   final bool canManage;
+
+  /// Quem usa as Refeições pode passar o que está no carrinho para a despensa.
+  final bool canStore;
 
   /// O ditado (por omissão, o do sistema).
   final VoiceInput? voice;
@@ -336,6 +342,18 @@ class _ShoppingItemsViewState extends State<ShoppingItemsView> {
     _shopping.clearChecked(_householdId, _listId);
   }
 
+  /// O que está no carrinho passa para a despensa, e o carrinho limpa-se.
+  Future<void> _putAway(List<ShoppingItem> done) async {
+    final stored = await pushDeferred<bool>(
+      context,
+      pantry.loadLibrary,
+      () => pantry.PutAwayScreen(householdId: _householdId, items: done),
+    );
+    if (stored != true || !mounted) return;
+    _clearChecked();
+    _tell('As compras estão arrumadas na despensa.'.tr);
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -476,14 +494,25 @@ class _ShoppingItemsViewState extends State<ShoppingItemsView> {
                 return Padding(
                   key: const ValueKey('carrinho'),
                   padding: const EdgeInsets.fromLTRB(16, 16, 8, 0),
-                  child: Row(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Expanded(child: Text('No carrinho (${done.length})'.tr, style: theme.textTheme.titleSmall)),
-                      if (widget.canEdit)
-                        TextButton.icon(
-                          onPressed: _clearChecked,
-                          icon: const Icon(Icons.remove_shopping_cart_rounded, size: 18),
-                          label: Text('Limpar'.tr),
+                      Row(
+                        children: [
+                          Expanded(child: Text('No carrinho (${done.length})'.tr, style: theme.textTheme.titleSmall)),
+                          if (widget.canEdit)
+                            TextButton.icon(
+                              onPressed: _clearChecked,
+                              icon: const Icon(Icons.remove_shopping_cart_rounded, size: 18),
+                              label: Text('Limpar'.tr),
+                            ),
+                        ],
+                      ),
+                      if (widget.canEdit && widget.canStore)
+                        FilledButton.tonalIcon(
+                          onPressed: () => _putAway(done),
+                          icon: const Icon(Icons.kitchen_rounded, size: 18),
+                          label: Text('Arrumar em casa'.tr),
                         ),
                     ],
                   ),

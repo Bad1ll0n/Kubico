@@ -8,7 +8,10 @@ import '../l10n/strings.dart';
 import '../realtime/household_realtime.dart';
 import '../realtime/live_loader.dart';
 import 'dates_pt.dart';
+import 'deferred.dart';
 import 'design/components.dart';
+import 'pantry_screen.dart' deferred as pantry;
+import 'pick_list.dart';
 import 'shopping_items_view.dart' show parseItemInput;
 import 'theme.dart';
 
@@ -108,45 +111,27 @@ class _MealsViewState extends State<MealsView> {
 
   /// Os ingredientes da semana vão para uma lista de compras.
   Future<void> _toList() async {
-    final List<ShoppingList> lists;
-    try {
-      lists = await _api.getLists(_householdId);
-    } catch (e) {
-      if (mounted) showError(context, e);
-      return;
-    }
-    if (!mounted) return;
-    if (lists.isEmpty) {
-      showError(context, 'Cria primeiro uma lista de compras.'.tr);
-      return;
-    }
-    final list = lists.length == 1
-        ? lists.single
-        : await showDialog<ShoppingList>(
-            context: context,
-            builder: (context) => SimpleDialog(
-              title: Text('Para que lista?'.tr),
-              children: [
-                for (final l in lists)
-                  SimpleDialogOption(onPressed: () => Navigator.pop(context, l), child: Text(l.name)),
-              ],
-            ),
-          );
+    final list = await pickShoppingList(context, _householdId);
     if (list == null || !mounted) return;
     try {
       // O que já se comeu não volta para a lista.
       final days = _ahead;
-      final names = await _api.mealsToList(_householdId, days.first, days.last, list.id);
+      final (:names, :atHome) = await _api.mealsToList(_householdId, days.first, days.last, list.id);
       if (!mounted) return;
       final added = names.join(', ');
+      final have = atHome.join(', ');
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
         ..showSnackBar(
           SnackBar(
             content: Text(
-              names.isEmpty
-                  ? 'Já está tudo na lista «${list.name}».'.tr
-                  : 'Foram para a lista «${list.name}»: $added.'.tr,
+              [
+                if (names.isNotEmpty)
+                  'Foram para a lista «${list.name}»: $added.'.tr
+                else if (atHome.isEmpty)
+                  'Já está tudo na lista «${list.name}».'.tr,
+                if (atHome.isNotEmpty) 'Já há na despensa: $have.'.tr,
+              ].join(' '),
             ),
           ),
         );
@@ -228,6 +213,15 @@ class _MealsViewState extends State<MealsView> {
                 icon: const Icon(Icons.chevron_right_rounded),
               ),
             ],
+          ),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: Icon(Icons.kitchen_rounded, color: context.kubico.area(KubicoArea.shopping).color),
+            title: Text('Despensa'.tr),
+            subtitle: Text('O que há em casa e o que gastar primeiro'.tr),
+            trailing: const Icon(Icons.chevron_right_rounded),
+            onTap: () =>
+                pushDeferred<void>(context, pantry.loadLibrary, () => pantry.PantryScreen(household: widget.household)),
           ),
           if (canShop && ready && _plan.entries.any((e) => e.value.recipeId != null && ahead.contains(e.key.$1)))
             Padding(

@@ -44,7 +44,8 @@ public record SaveMealRequest(Guid? RecipeId = null, [property: StringLength(200
 
 public record MealsToListRequest(DateOnly From, DateOnly To, Guid ListId);
 
-public record MealsToListDto(int Added, IReadOnlyList<string> Names);
+/// <summary><c>AtHome</c>: o que não foi para a lista porque está na despensa.</summary>
+public record MealsToListDto(int Added, IReadOnlyList<string> Names, IReadOnlyList<string>? AtHome = null);
 
 /// <summary>
 /// Refeições (F4-09): as receitas da casa e o plano da semana (almoço e jantar). Ver é <c>View</c>; planear é
@@ -339,10 +340,18 @@ public static class MealEndpoints
         var pending = (await db.ShoppingItems.AsNoTracking().Where(i => i.ListId == list.Id && !i.IsChecked).Select(i => i.Name).ToListAsync(ct))
             .Select(ShoppingInsights.Key)
             .ToHashSet();
-        var ingredients = MealShopping.Ingredients(recipeIds.Select(id => recipes[id]), pending);
+        // O que há na despensa com o mesmo nome, dentro do prazo e sem estar a acabar, não se compra outra vez.
+        var home = (await db.PantryItems.AsNoTracking()
+                .Where(i => i.HouseholdId == householdId && !i.IsLow && (i.ExpiresOn == null || i.ExpiresOn >= request.From))
+                .Select(i => i.Name).ToListAsync(ct))
+            .Select(ShoppingInsights.Key)
+            .ToHashSet();
+        var needed = MealShopping.Ingredients(recipeIds.Select(id => recipes[id]), pending);
+        var ingredients = needed.Where(i => !home.Contains(ShoppingInsights.Key(i.Name))).ToList();
+        var atHome = needed.Except(ingredients).Select(i => i.Name).ToList();
         if (ingredients.Count == 0)
         {
-            return Results.Ok(new MealsToListDto(0, []));
+            return Results.Ok(new MealsToListDto(0, [], atHome));
         }
 
         var now = clock.GetUtcNow();
@@ -367,7 +376,7 @@ public static class MealEndpoints
         }
 
         await ShoppingEndpoints.NotifyCountsAsync(db, notifier, householdId, list.Id, ct);
-        return Results.Ok(new MealsToListDto(items.Count, [.. items.Select(i => i.Name)]));
+        return Results.Ok(new MealsToListDto(items.Count, [.. items.Select(i => i.Name)], atHome));
     }
 
     private static IResult? InvalidRange(DateOnly? from, DateOnly? to) =>

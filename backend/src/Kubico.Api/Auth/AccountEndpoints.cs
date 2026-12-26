@@ -278,6 +278,8 @@ public static class AccountEndpoints
                 .Select(r => new { Casa = Casa(r.HouseholdId), Cuidado = r.Title, Em = r.Date, PesoEmGramas = r.WeightGrams, Notas = r.Notes }),
             RefeicoesDosAnimais = (await db.PetMeals.AsNoTracking().Where(m => m.UserId == userId).ToListAsync(ct))
                 .Select(m => new { Casa = Casa(m.HouseholdId), Em = m.At }),
+            Despensa = (await db.PantryItems.AsNoTracking().Where(i => i.AddedByUserId == userId).ToListAsync(ct))
+                .Select(i => new { Casa = Casa(i.HouseholdId), Artigo = i.Name, Quantidade = i.Quantity, Validade = i.ExpiresOn, CriadoEm = i.CreatedAt }),
             Contadores = (await db.Meters.AsNoTracking().Where(m => m.CreatedByUserId == userId).ToListAsync(ct))
                 .Select(m => new { Casa = Casa(m.HouseholdId), Nome = m.Name, Tipo = m.Kind.ToString(), Referencia = m.Reference, Telefone = m.Phone, Notas = m.Notes }),
             LeiturasDosContadores = (await db.MeterReadings.AsNoTracking().Where(r => r.CreatedByUserId == userId)

@@ -17,7 +17,8 @@ enum SearchKind {
   wall('Wall', 'Mural'),
   memory('Memory', 'Memórias'),
   outside('Outside', 'Calendários de fora'),
-  meter('Meter', 'Contadores');
+  meter('Meter', 'Contadores'),
+  pantry('Pantry', 'Despensa');
 
   const SearchKind(this.wire, this._label);
 

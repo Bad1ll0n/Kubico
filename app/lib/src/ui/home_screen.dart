@@ -34,6 +34,7 @@ import 'meals_view.dart';
 import 'meeting_screen.dart' deferred as meeting;
 import 'memories_screen.dart' deferred as memories;
 import 'meters_screen.dart' deferred as meters;
+import 'pantry_screen.dart' deferred as pantry;
 import 'money_view.dart';
 import 'notifications_screen.dart';
 import 'onboarding_screen.dart';
@@ -141,6 +142,10 @@ class _HomeScreenState extends State<HomeScreen> {
       final household = session.households.firstWhere((h) => h.id == target.householdId);
       await pushDeferred<void>(context, meters.loadLibrary, () => meters.MetersScreen(household: household));
     }
+    if (target.pantry && mounted) {
+      final household = session.households.firstWhere((h) => h.id == target.householdId);
+      await pushDeferred<void>(context, pantry.loadLibrary, () => pantry.PantryScreen(household: household));
+    }
     if (target.members && mounted) {
       await pushDeferred<void>(
         context,
@@ -199,6 +204,8 @@ class _HomeScreenState extends State<HomeScreen> {
       case SearchKind.expense || SearchKind.payment:
         _show(HouseholdModule.expenses);
         setState(() => _askMoney(hit.kind == SearchKind.expense ? MoneyView.expenses : MoneyView.payments));
+      case SearchKind.pantry:
+        await pushDeferred<void>(context, pantry.loadLibrary, () => pantry.PantryScreen(household: household));
       case SearchKind.meter:
         await pushDeferred<void>(context, meters.loadLibrary, () => meters.MetersScreen(household: household));
       case SearchKind.note:
@@ -577,7 +584,8 @@ class _HomeScreenState extends State<HomeScreen> {
       setState(() => _selectedList = list);
       return;
     }
-    final access = context.read<SessionController>().currentHousehold?.accessTo(HouseholdModule.shopping);
+    final household = context.read<SessionController>().currentHousehold;
+    final access = household?.accessTo(HouseholdModule.shopping);
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => Scaffold(
@@ -587,6 +595,7 @@ class _HomeScreenState extends State<HomeScreen> {
             list: list,
             canEdit: access?.canParticipate ?? true,
             canManage: access?.canManage ?? false,
+            canStore: household?.accessTo(HouseholdModule.meals).canParticipate ?? false,
           ),
         ),
       ),
@@ -626,6 +635,7 @@ class _HomeScreenState extends State<HomeScreen> {
                             showTitle: true,
                             canEdit: household.accessTo(HouseholdModule.shopping).canParticipate,
                             canManage: household.accessTo(HouseholdModule.shopping).canManage,
+                            canStore: household.accessTo(HouseholdModule.meals).canParticipate,
                           ),
                   ),
                 ],

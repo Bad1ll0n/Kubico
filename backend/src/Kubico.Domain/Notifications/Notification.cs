@@ -91,6 +91,9 @@ public enum NotificationKind
 
     /// <summary>Está na hora de ler um contador (água, luz ou gás).</summary>
     MeterReading = 29,
+
+    /// <summary>Há coisas na despensa a acabar o prazo daqui a dois dias.</summary>
+    PantryExpiring = 30,
 }
 
 /// <summary>

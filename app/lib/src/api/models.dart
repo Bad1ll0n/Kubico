@@ -8,6 +8,7 @@ import 'emojis.dart';
 import 'health_models.dart';
 import 'meter_models.dart';
 import 'outside_calendar_models.dart';
+import 'pantry_models.dart';
 import 'payment_models.dart';
 import 'pet_models.dart';
 import 'poll_models.dart';
@@ -19,6 +20,7 @@ export 'health_models.dart';
 export 'list_template_models.dart';
 export 'meter_models.dart';
 export 'outside_calendar_models.dart';
+export 'pantry_models.dart';
 export 'payment_models.dart';
 export 'pet_models.dart';
 export 'planning_models.dart';
@@ -1212,7 +1214,11 @@ class TodayBundle {
     this.meetingDue = false,
     this.care = const [],
     this.meters = const [],
+    this.pantry = const [],
   });
+
+  /// O que está a acabar o prazo na despensa (vazio para quem não vê as Refeições).
+  final List<PantryItem> pantry;
 
   /// As leituras dos contadores que estão na altura de fazer (vazio para quem não vê as Despesas).
   final List<MeterDue> meters;

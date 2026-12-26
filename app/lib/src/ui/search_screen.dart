@@ -91,6 +91,7 @@ class _SearchScreenState extends State<SearchScreen> {
     SearchKind.wall => (Icons.forum_rounded, KubicoArea.today),
     SearchKind.memory => (Icons.photo_album_rounded, KubicoArea.today),
     SearchKind.meter => (Icons.speed_rounded, KubicoArea.money),
+    SearchKind.pantry => (Icons.kitchen_rounded, KubicoArea.shopping),
     SearchKind.outside => (Icons.event_repeat_rounded, KubicoArea.calendar),
   };
 

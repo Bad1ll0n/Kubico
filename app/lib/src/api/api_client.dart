@@ -271,6 +271,7 @@ class ApiClient {
     final memories = json['memories'];
     return TodayBundle(
       meetingDue: json['meetingDue'] as bool? ?? false,
+      pantry: [for (final i in json['pantry'] as List? ?? const []) PantryItem.fromJson(i as Map<String, dynamic>)],
       meters: [for (final m in json['meters'] as List? ?? const []) MeterDue.fromJson(m as Map<String, dynamic>)],
       care: [for (final s in json['care'] as List? ?? const []) CareStay.fromJson(s as Map<String, dynamic>)],
       checkIns: checkIns == null ? null : _readable(checkIns, CheckIn.fromJson),
@@ -700,14 +701,50 @@ class ApiClient {
     ),
   );
 
-  /// Os ingredientes das receitas planeadas entre dois dias vão para a lista. Devolve os nomes que foram.
-  Future<List<String>> mealsToList(String householdId, DateTime from, DateTime to, String listId) async {
+  Future<Pantry> getPantry(String householdId) async =>
+      Pantry.fromJson(await _send('GET', '/api/households/$householdId/pantry/') as Map<String, dynamic>);
+
+  Future<void> addToPantry(String householdId, List<PantryItem> items) => _send(
+    'POST',
+    '/api/households/$householdId/pantry/',
+    body: {
+      'items': [for (final i in items) i.toJson()],
+    },
+  );
+
+  Future<void> savePantryItem(String householdId, PantryItem item) =>
+      _send('PUT', '/api/households/$householdId/pantry/${item.id}', body: item.toJson());
+
+  Future<void> deletePantryItem(String householdId, String itemId) =>
+      _send('DELETE', '/api/households/$householdId/pantry/$itemId');
+
+  /// O que está a acabar vai para a lista. Devolve os nomes que foram.
+  Future<List<String>> pantryToList(String householdId, String listId, List<String> ids) async {
+    final json = await _send(
+      'POST',
+      '/api/households/$householdId/pantry/to-list',
+      body: {'listId': listId, 'ids': ids},
+    ) as Map<String, dynamic>;
+    return (json['names'] as List).cast<String>();
+  }
+
+  /// Os ingredientes das receitas planeadas entre dois dias vão para a lista. Devolve os nomes que foram e os que não
+  /// foram por já haver em casa.
+  Future<({List<String> names, List<String> atHome})> mealsToList(
+    String householdId,
+    DateTime from,
+    DateTime to,
+    String listId,
+  ) async {
     final json = await _send(
       'POST',
       '/api/households/$householdId/meals/to-list',
       body: {'from': apiDate(from), 'to': apiDate(to), 'listId': listId},
     ) as Map<String, dynamic>;
-    return (json['names'] as List).cast<String>();
+    return (
+      names: (json['names'] as List).cast<String>(),
+      atHome: (json['atHome'] as List? ?? const []).cast<String>(),
+    );
   }
 
   /// "Costumas comprar" e a ordem das categorias aprendida nesta lista (F4-22).

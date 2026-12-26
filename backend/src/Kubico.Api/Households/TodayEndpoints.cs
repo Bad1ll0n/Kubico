@@ -33,7 +33,8 @@ public sealed record TodayDto(
     object? Memories = null,
     bool MeetingDue = false,
     object? Care = null,
-    object? Meters = null);
+    object? Meters = null,
+    object? Pantry = null);
 
 public static class TodayEndpoints
 {
@@ -133,9 +134,13 @@ public static class TodayEndpoints
             ? null
             : await Meters.MeterEndpoints.TodayForAsync(db, householdId, today, ct);
 
+        // O que está a acabar o prazo, para quem vê as Refeições.
+        var (_, _, mealsError) = await access.RequireAsync(me, householdId, HouseholdModule.Meals, ModuleAccess.View, ct);
+        var pantry = mealsError is not null ? null : await Meals.PantryEndpoints.TodayForAsync(db, householdId, today, ct);
+
         return Results.Ok(new TodayDto(
             details, Value(absences) ?? Array.Empty<object>(), Value(chores), Value(calendar), Value(lists), Value(rewards), notes, payments,
-            Value(wall), Value(checkIns), medications, savings, school, pets, polls, memories, meetingDue, care, meters));
+            Value(wall), Value(checkIns), medications, savings, school, pets, polls, memories, meetingDue, care, meters, pantry));
     }
 
     /// <summary>O conteúdo de uma resposta 200; null para as outras (sem acesso à área).</summary>

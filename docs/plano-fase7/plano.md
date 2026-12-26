@@ -51,7 +51,7 @@ aumenta. Por isso a ordem dá prioridade a tirar trabalho a quem gere, e não a 
 | 5 | **Procurar em tudo** (feito a 26/12): uma caixa para eventos, tarefas, contactos, documentos, receitas e despesas | todos | pequeno | — |
 | 6 | **Escrever depressa** (feito a 26/12): "dentista Rita terça 15h" ou "tomate, cebola e arroz" percebidos sem IA | todos | pequeno | — |
 | 7 | **Duas casas**: com quem estão as crianças em cada dia, trocas propostas e aceites, só o que é das crianças partilhado | pais separados | grande | desenho próprio |
-| 8 | **Despensa e validades**: o que há em casa, o que acaba, refeições com o que está a passar do prazo | quem cozinha | médio | — |
+| 8 | **Despensa e validades** (feito a 26/12): o que há em casa, o que acaba, refeições com o que está a passar do prazo | quem cozinha | médio | — |
 | 9 | **Contadores** (feito a 26/12): leituras de água, luz e gás com lembrete da data e o gasto por mês | quem gere | pequeno | — |
 | 10 | **Partilhar para o Kubico**: uma fotografia, um PDF ou um email da escola vira eventos e tarefas a confirmar | quem gere | médio | chave da API; email |
 

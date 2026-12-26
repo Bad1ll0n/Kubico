@@ -61,6 +61,9 @@ public class ReminderService(
     public static readonly TimeOnly SchoolReminderAt = new(18, 0);
     public const int TestReminderDays = 3;
 
+    /// <summary>A despensa avisa com esta antecedência: dá tempo de mudar um jantar.</summary>
+    public const int PantryReminderDays = 2;
+
     /// <summary>Os avisos da casa (garantias, manutenções, carro, IRS, documentos, aniversários) saem às 9h.</summary>
     public static readonly TimeOnly HomeRemindersAt = new(9, 0);
 
@@ -74,7 +77,7 @@ public class ReminderService(
         Func<DateTimeOffset, CancellationToken, Task<int>>[] kinds =
         [
             EventRemindersAsync, ChoreRemindersAsync, MorningSummariesAsync, WeeklySummariesAsync, AllowanceRemindersAsync,
-            HomeRemindersAsync, PaymentRemindersAsync, MeterRemindersAsync, MedicationRemindersAsync,
+            HomeRemindersAsync, PaymentRemindersAsync, MeterRemindersAsync, PantryRemindersAsync, MedicationRemindersAsync,
             SchoolRemindersAsync, ClosePollsAsync, MeetingRemindersAsync, EndGuestAccessAsync,
         ];
         return EachAsync(kinds, kind => kind(now, ct), ct);
@@ -781,6 +784,47 @@ public class ReminderService(
 
                 return await SendAsync(payment.HouseholdId, await PaymentRecipientsAsync(payment, households[payment.HouseholdId], now, ct), NotificationKind.PaymentReminder,
                     payment.Id, dueAt, title, null, now, ct);
+            }
+
+            return 0;
+        }, ct);
+    }
+
+    /// <summary>
+    /// A despensa, às 9h: o que acaba o prazo daqui a dois dias, num só aviso por casa, a quem trata das refeições. Se o
+    /// servidor esteve parado, sai só o mais recente, e só do que ainda está dentro do prazo.
+    /// </summary>
+    private async Task<int> PantryRemindersAsync(DateTimeOffset now, CancellationToken ct)
+    {
+        var day = DateOnly.FromDateTime(now.UtcDateTime);
+        var (from, until) = (day.AddDays(-1), day.AddDays(PantryReminderDays + 1));
+        var items = (await db.PantryItems.AsNoTracking().Where(i => i.ExpiresOn >= from && i.ExpiresOn <= until).ToListAsync(ct))
+            .ToLookup(i => i.HouseholdId);
+        if (items.Count == 0)
+        {
+            return 0;
+        }
+
+        var households = await HouseholdsAsync(items.Select(i => i.Key), ct);
+        return await EachAsync(items, async pantry =>
+        {
+            var household = households[pantry.Key];
+            var today = household.Today(now);
+            foreach (var late in Enumerable.Range(0, _catchUp ? PantryReminderDays + 1 : 1))
+            {
+                var dueAt = ZonedTime.ToInstant(today.AddDays(-late).ToDateTime(HomeRemindersAt), household.TimeZone);
+                var expires = today.AddDays(PantryReminderDays - late);
+                var names = pantry.Where(i => i.ExpiresOn == expires && (IsOnTime(dueAt, now) || i.UpdatedAt <= dueAt))
+                    .Select(i => i.Name).Order(StringComparer.CurrentCultureIgnoreCase).ToList();
+                if (!IsDue(dueAt, now, now.AddTicks(1)) || names.Count == 0)
+                {
+                    continue;
+                }
+
+                var managers = await access.MembersWithAsync(household.Id, HouseholdModule.Meals, ModuleAccess.Manage, ct);
+                var what = string.Join(", ", names.Take(3)) + (names.Count > 3 ? $" (+{names.Count - 3})" : "");
+                return await SendAsync(household.Id, await OwnerOrAllAsync(household, ResponsibilityTopic.Food, managers, now, ct),
+                    NotificationKind.PantryExpiring, household.Id, dueAt, $"Para gastar até {expires:dd/MM}: {what}", null, now, ct);
             }
 
             return 0;

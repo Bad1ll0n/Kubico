@@ -359,6 +359,7 @@ api.MapHealthEndpoints();
 api.MapSchoolEndpoints();
 api.MapPetEndpoints();
 api.MapMeterEndpoints();
+api.MapPantryEndpoints();
 api.MapPollEndpoints();
 api.MapResponsibilityEndpoints();
 api.MapMeetingEndpoints();

@@ -45,6 +45,7 @@ public static class HouseholdEvents
     public const string RecipeUpserted = "RecipeUpserted";
     public const string RecipeDeleted = "RecipeDeleted";
     public const string MealPlanChanged = "MealPlanChanged";
+    public const string PantryChanged = "PantryChanged";
 
     /// <summary>Despesas (F4-10): mudou uma despesa ou um acerto; a app volta a pedir o resumo (os saldos mudam).</summary>
     public const string ExpensesChanged = "ExpensesChanged";
@@ -271,6 +272,10 @@ public class HouseholdNotifier(IHubContext<HouseholdHub> hub, HouseholdGroups gr
 
     public Task RecipeDeleted(Guid householdId, Guid recipeId, CancellationToken ct) =>
         Area(householdId, HouseholdModule.Meals).SendAsync(HouseholdEvents.RecipeDeleted, recipeId, AfterCommit());
+
+    /// <summary>Mudou a despensa (sem dados; é da área Refeições).</summary>
+    public Task PantryChanged(Guid householdId, CancellationToken ct) =>
+        Area(householdId, HouseholdModule.Meals).SendAsync(HouseholdEvents.PantryChanged, householdId, AfterCommit());
 
     public Task MealPlanChanged(Guid householdId, Meals.MealPlanEntryDto entry, CancellationToken ct) =>
         Area(householdId, HouseholdModule.Meals).SendAsync(HouseholdEvents.MealPlanChanged, entry, AfterCommit());

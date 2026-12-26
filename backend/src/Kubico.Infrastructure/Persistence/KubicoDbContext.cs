@@ -68,6 +68,7 @@ public class KubicoDbContext(DbContextOptions<KubicoDbContext> options) : DbCont
     public DbSet<Kubico.Domain.Health.Medication> Medications => Set<Kubico.Domain.Health.Medication>();
     public DbSet<Kubico.Domain.Health.MedicationDose> MedicationDoses => Set<Kubico.Domain.Health.MedicationDose>();
     public DbSet<ListTemplate> ListTemplates => Set<ListTemplate>();
+    public DbSet<Kubico.Domain.Meals.PantryItem> PantryItems => Set<Kubico.Domain.Meals.PantryItem>();
     public DbSet<Kubico.Domain.Meters.Meter> Meters => Set<Kubico.Domain.Meters.Meter>();
     public DbSet<Kubico.Domain.Meters.MeterReading> MeterReadings => Set<Kubico.Domain.Meters.MeterReading>();
     public DbSet<Kubico.Domain.Pets.Pet> Pets => Set<Kubico.Domain.Pets.Pet>();
@@ -650,6 +651,17 @@ public class KubicoDbContext(DbContextOptions<KubicoDbContext> options) : DbCont
             e.HasKey(x => new { x.PetId, x.Date, x.Number });
             e.HasIndex(x => new { x.HouseholdId, x.Date });
             e.HasOne<Kubico.Domain.Pets.Pet>().WithMany().HasForeignKey(x => x.PetId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<Kubico.Domain.Meals.PantryItem>(e =>
+        {
+            e.Property(x => x.Name).HasMaxLength(200);
+            e.Property(x => x.Quantity).HasMaxLength(50);
+            e.Property(x => x.Category).HasMaxLength(50);
+            e.Property(x => x.Place).HasConversion<string>().HasMaxLength(20);
+            e.HasIndex(x => new { x.HouseholdId, x.ExpiresOn });
+            e.HasOne<Household>().WithMany().HasForeignKey(x => x.HouseholdId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<User>().WithMany().HasForeignKey(x => x.AddedByUserId).OnDelete(DeleteBehavior.SetNull);
         });
 
         modelBuilder.Entity<Kubico.Domain.Meters.Meter>(e =>
