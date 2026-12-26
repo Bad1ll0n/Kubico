@@ -16,6 +16,7 @@ export 'list_template_models.dart';
 export 'payment_models.dart';
 export 'pet_models.dart';
 export 'poll_models.dart';
+export 'search_models.dart';
 export 'school_models.dart';
 
 enum HouseholdRole {

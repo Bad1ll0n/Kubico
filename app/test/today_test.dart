@@ -633,6 +633,39 @@ void main() {
     });
   });
 
+  testWidgets('"Juntar" escrito de uma vez: vários artigos, e um evento já preenchido', (tester) async {
+    await withClock(Clock.fixed(morning), () async {
+      final server = _Server(me: 'mae', role: 'Admin');
+      await _pump(tester, server);
+      await tester.tap(find.text('Juntar'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'tomate, cebola e 2 leite');
+      await tester.pumpAndSettle();
+      // O que não faz sentido para uma frase sai da frente.
+      expect(find.text('Votação'), findsNothing);
+      await tester.tap(find.text('tomate · cebola · 2 leite'));
+      await tester.pumpAndSettle();
+      // Há duas listas: falta só dizer em qual.
+      await tester.tap(find.widgetWithText(FilledButton, 'Juntar'));
+      await tester.pumpAndSettle();
+      expect(find.text('3 artigos ficaram na lista «Supermercado».'), findsOneWidget);
+      expect(server.requests.where((r) => r.startsWith('POST /api/households/h1/lists/l1/items')), hasLength(3));
+
+      // O aviso sai de cima do botão ao fim de uns segundos.
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Juntar'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'cinema com a Rita amanhã 21h');
+      await tester.pumpAndSettle();
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(TextField, 'Cinema'), findsOneWidget);
+      expect(find.text('21:00'), findsOneWidget);
+      expect(find.text('22:00'), findsOneWidget);
+    });
+  });
+
   testWidgets('"Juntar" põe um artigo na lista sem sair do Hoje; só oferece o que cada um pode fazer', (tester) async {
     await withClock(Clock.fixed(morning), () async {
       final server = _Server(me: 'mae', role: 'Admin');

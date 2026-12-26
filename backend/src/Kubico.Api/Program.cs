@@ -323,6 +323,7 @@ api.MapPermissionEndpoints();
 api.MapActivityEndpoints();
 api.MapAbsenceEndpoints();
 api.MapTodayEndpoints();
+api.MapSearchEndpoints();
 api.MapChildProfileEndpoints();
 api.MapChildSignInEndpoints();
 api.MapShoppingEndpoints();

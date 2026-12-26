@@ -8,24 +8,27 @@ import 'payments_view.dart';
 import 'theme.dart';
 
 /// O Dinheiro: os pagamentos que se repetem, as despesas partilhadas e o orçamento com a poupança. Uma criança a quem a casa abriu as Despesas só
-/// vê essas. [paymentsRequest] muda quando um aviso ou o Hoje pedem os pagamentos, para se voltar a esse separador.
+/// vê essas. [request] muda quando um aviso, o Hoje ou a pesquisa pedem um separador, para se voltar a ele.
 class MoneyView extends StatefulWidget {
-  const MoneyView({required this.household, this.paymentsRequest = 0, super.key});
+  const MoneyView({required this.household, this.request = (tab: payments, count: 0), super.key});
 
   final HouseholdSummary household;
-  final int paymentsRequest;
+  final ({int tab, int count}) request;
+
+  static const payments = 0;
+  static const expenses = 1;
 
   @override
   State<MoneyView> createState() => _MoneyViewState();
 }
 
 class _MoneyViewState extends State<MoneyView> with SingleTickerProviderStateMixin {
-  late final _controller = TabController(length: 3, vsync: this);
+  late final _controller = TabController(length: 3, initialIndex: widget.request.tab, vsync: this);
 
   @override
   void didUpdateWidget(MoneyView old) {
     super.didUpdateWidget(old);
-    if (widget.paymentsRequest != old.paymentsRequest) _controller.animateTo(0);
+    if (widget.request.count != old.request.count) _controller.animateTo(widget.request.tab);
   }
 
   @override

@@ -102,7 +102,7 @@ List<String> parseSpokenItems(String text) => [
   for (final part in text.split(
     RegExp(r'\s*(?<!\d)[,;.](?!\d)\s*|\s+(?:e|mais|também|and|plus|also)\s+', caseSensitive: false),
   ))
-    if (_spokenQuantity(part.trim()) case final item when item.isNotEmpty) item,
+    if (spokenQuantity(part.trim()) case final item when item.isNotEmpty) item,
 ];
 
 const _dozens = {
@@ -141,7 +141,8 @@ const _numbers = {
 /// "um leite", "a milk": o artigo não conta como quantidade.
 const _articles = {'um', 'uma', 'a', 'an', 'one'};
 
-String _spokenQuantity(String part) {
+/// "dois iogurtes" → "2 iogurtes"; "um leite" → "leite".
+String spokenQuantity(String part) {
   final lower = part.toLowerCase();
   for (final MapEntry(:key, :value) in _dozens.entries) {
     if (lower.startsWith('$key ')) return '$value ${part.substring(key.length + 1).trim()}';

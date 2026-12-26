@@ -29,6 +29,7 @@ Future<bool> showExpenseEditor(
   required String householdId,
   required HouseholdDetails details,
   Expense? expense,
+  ExpenseDraft? initial,
   String Function(String userId)? nameOf,
   Future<void> Function()? onDelete,
 }) async {
@@ -44,7 +45,7 @@ Future<bool> showExpenseEditor(
     ...?expense?.shares.map((s) => s.userId),
   }.difference({for (final m in adults) m.userId});
   final newId = newItemId();
-  ExpenseDraft? draft;
+  var draft = initial;
   String? failure;
   // Se não se conseguir guardar, o editor volta a abrir com o que se escreveu (e o mesmo id: repetir não duplica).
   while (true) {

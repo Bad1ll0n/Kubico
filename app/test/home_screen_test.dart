@@ -14,6 +14,7 @@ import 'package:kubico/src/session/session_controller.dart';
 import 'package:kubico/src/session/token_store.dart';
 import 'package:kubico/src/shopping/shopping_repository.dart';
 import 'package:kubico/src/storage/key_value_store.dart';
+import 'package:kubico/src/ui/calendar_view.dart';
 import 'package:kubico/src/ui/chores_view.dart';
 import 'package:kubico/src/ui/design/house.dart';
 import 'package:kubico/src/ui/expenses_view.dart';
@@ -56,6 +57,16 @@ Future<HouseholdRealtime> _pumpHome(
       });
     }
     if (lists != null && request.url.path == '/api/households/h1/lists') return _json(lists);
+    if (request.url.path == '/api/households/h1/search') {
+      return _json({
+        'hits': [
+          {'kind': 'Expense', 'id': 'x1', 'title': 'Pizza'},
+          {'kind': 'Payment', 'id': 'p1', 'title': 'Renda'},
+          {'kind': 'Event', 'id': 'e1', 'title': 'Dentista', 'date': '2027-03-10'},
+          {'kind': 'Contact', 'id': 'c1', 'title': 'Canalizador'},
+        ],
+      });
+    }
     return http.Response('', 404);
   });
   final api = ApiClient(baseUrl: 'http://api', httpClient: server)..accessToken = 't';
@@ -96,6 +107,36 @@ void main() {
   List<String> destinations(WidgetTester tester) => [
     for (final d in tester.widgetList<NavigationDestination>(find.byType(NavigationDestination))) d.label,
   ];
+
+  testWidgets('o que se procura abre no sítio certo', (tester) async {
+    final realtime = await _pumpHome(tester, child: false);
+    Future<void> open(String title) async {
+      await tester.tap(find.byTooltip('Procurar'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'qualquer');
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(title));
+      await tester.pumpAndSettle();
+    }
+
+    await open('Pizza');
+    expect(find.byType(ExpensesView), findsOneWidget);
+    await open('Renda');
+    expect(find.byType(PaymentsView), findsOneWidget);
+    await open('Dentista');
+    final calendar = tester.widget<CalendarView>(find.byType(CalendarView));
+    expect((calendar.initialDate, calendar.showEveryone), (DateTime(2027, 3, 10), true));
+    // Voltar ao calendário pela barra abre-o em hoje.
+    await tester.tap(find.text('Tarefas'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Calendário'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<CalendarView>(find.byType(CalendarView)).initialDate, isNull);
+    await open('Canalizador');
+    expect(find.text('A casa'), findsOneWidget);
+    await _close(tester, realtime);
+  });
 
   testWidgets(
     'um adulto: cinco destinos, com as Recompensas nas Tarefas e os Pagamentos, as Despesas e o Orçamento no Dinheiro',

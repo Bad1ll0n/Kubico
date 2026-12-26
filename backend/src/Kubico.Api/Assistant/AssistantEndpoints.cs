@@ -504,19 +504,5 @@ public static partial class AssistantEndpoints
 
     /// <summary>Compara nomes sem maiúsculas, acentos nem espaços a mais ("Pão" = "pao").</summary>
     private static bool Same(string? a, string? b) =>
-        a is not null && b is not null && string.Equals(Fold(a), Fold(b), StringComparison.Ordinal);
-
-    private static string Fold(string text)
-    {
-        var builder = new StringBuilder();
-        foreach (var c in text.Trim().Normalize(NormalizationForm.FormD))
-        {
-            if (CharUnicodeInfo.GetUnicodeCategory(c) != UnicodeCategory.NonSpacingMark)
-            {
-                builder.Append(char.ToLowerInvariant(c));
-            }
-        }
-
-        return builder.ToString();
-    }
+        a is not null && b is not null && string.Equals(TextSearch.Fold(a), TextSearch.Fold(b), StringComparison.Ordinal);
 }

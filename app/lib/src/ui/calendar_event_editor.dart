@@ -51,11 +51,13 @@ Future<CalendarEventEditorResult?> showCalendarEventEditor(
   EventVisibility seriesVisibility = EventVisibility.household,
   bool canManage = true,
   List<int>? myReminder,
+  CalendarEventDraft? draft,
 }) {
   final editor = _CalendarEventEditor(
     householdId: householdId,
     canManage: canManage,
     myReminder: myReminder,
+    draft: draft,
     members: members,
     day: day,
     event: event,
@@ -88,6 +90,7 @@ class _CalendarEventEditor extends StatefulWidget {
     required this.members,
     required this.day,
     this.event,
+    this.draft,
     this.occurrence,
     this.participants = const [],
     this.me,
@@ -106,6 +109,9 @@ class _CalendarEventEditor extends StatefulWidget {
   final List<Member> members;
   final DateTime day;
   final CalendarEvent? event;
+
+  /// O que já se sabe de um evento novo (o que se escreveu no "Juntar").
+  final CalendarEventDraft? draft;
   final CalendarOccurrence? occurrence;
 
   /// Quem já vem escolhido num evento novo.
@@ -153,11 +159,15 @@ class _CalendarEventEditorState extends State<_CalendarEventEditor> {
   void initState() {
     super.initState();
     final event = widget.event;
-    _title = TextEditingController(text: event?.title ?? '');
+    _title = TextEditingController(text: event?.title ?? widget.draft?.title ?? '');
     _location = TextEditingController(text: event?.location ?? '');
     _notes = TextEditingController(text: event?.notes ?? '');
 
-    if (event == null) {
+    if (widget.draft case final draft? when event == null) {
+      _allDay = draft.isAllDay;
+      _start = draft.start;
+      _end = draft.end;
+    } else if (event == null) {
       _allDay = false;
       _start = _defaultStart(widget.day);
       _end = _start.add(const Duration(hours: 1));
@@ -173,7 +183,7 @@ class _CalendarEventEditorState extends State<_CalendarEventEditor> {
       }
     }
 
-    final recurrence = Recurrence.parse(event?.recurrence);
+    final recurrence = Recurrence.parse(event?.recurrence ?? widget.draft?.recurrence);
     _frequency = recurrence?.frequency;
     _interval = recurrence?.interval ?? 1;
     _count = recurrence?.count;

@@ -133,12 +133,15 @@ CalendarEventDraft draftForSeries(CalendarEventDraft edited, CalendarEvent serie
 /// (participa, leva ou vai buscar) e, se quiser, o que é da casa toda. Vistas de dia, semana e mês, com a cor de cada
 /// membro, feriados nacionais e avisos de conflito. Sincroniza em tempo real.
 class CalendarView extends StatefulWidget {
-  const CalendarView({super.key, required this.household, this.initialDate});
+  const CalendarView({super.key, required this.household, this.initialDate, this.showEveryone = false});
 
   final HouseholdSummary household;
 
   /// Dia aberto ao início; por omissão, hoje.
   final DateTime? initialDate;
+
+  /// Abre com a casa toda à vista (o que se procurou pode ser de outra pessoa), sem mudar a escolha guardada.
+  final bool showEveryone;
 
   @override
   State<CalendarView> createState() => _CalendarViewState();
@@ -161,7 +164,9 @@ class _CalendarViewState extends State<CalendarView> {
 
   /// Quem está a usar a app, e de quem é o calendário à vista.
   late final String? _me = context.read<SessionController>().user?.id;
-  late CalendarPerson _chosen = CalendarPeople.of(_me);
+  late CalendarPerson _chosen = widget.showEveryone
+      ? (personId: null, wholeHouse: CalendarPeople.of(_me).wholeHouse)
+      : CalendarPeople.of(_me);
 
   /// A pessoa escolhida; null é a casa toda. Quem já não está na casa dá lugar a mim, e quem vive sozinho não escolhe.
   String? get _person {

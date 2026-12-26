@@ -182,6 +182,22 @@ void main() {
     expect(server.added.single, containsPair('barcode', '5000112548167'));
   });
 
+  testWidgets('escrever vários de uma vez, e voltar atrás se era só um', (tester) async {
+    final server = _Server();
+    await _pump(tester, server);
+    await tester.enterText(find.byType(TextField), 'queijo e fiambre');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(find.text('Adicionados 2 artigos.'), findsOneWidget);
+    expect(find.text('fiambre'), findsOneWidget);
+
+    await tester.tap(find.text('Era só um'));
+    await tester.pumpAndSettle();
+    expect(find.text('queijo e fiambre'), findsOneWidget);
+    expect(find.text('fiambre'), findsNothing);
+    expect(server.added.last['name'], 'queijo e fiambre');
+  });
+
   testWidgets('os artigos ditados entram todos na lista', (tester) async {
     final server = _Server();
     final voice = _FakeVoice('leite, pão e dois iogurtes');

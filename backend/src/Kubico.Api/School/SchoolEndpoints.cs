@@ -109,6 +109,11 @@ public static class SchoolEndpoints
         return new Students(viewer, role, [viewer, .. children]);
     }
 
+    /// <summary>De quem esta pessoa vê a escola: a sua e, para os adultos, a das crianças.</summary>
+    internal static async Task<IReadOnlyList<Guid>> VisibleToAsync(
+        KubicoDbContext db, Guid householdId, Guid viewer, HouseholdRole role, CancellationToken ct) =>
+        (await StudentsAsync(db, householdId, viewer, role, ct)).Visible;
+
     private static async Task<(Students? Students, IResult? Error)> RequireAsync(
         Guid householdId, ClaimsPrincipal principal, KubicoDbContext db, HouseholdAccess access, CancellationToken ct)
     {

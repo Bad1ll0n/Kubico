@@ -22,10 +22,13 @@ import 'theme.dart';
 /// A área Casa (F4-07, F4-08, F4-12, F4-13): o quadro de recados, os equipamentos (garantias, manutenções e, num
 /// carro, o IUC e a inspeção), o cofre de documentos e os contactos úteis com os aniversários.
 class HomeAreaScreen extends StatefulWidget {
-  const HomeAreaScreen({required this.household, this.pickFile = pickPhotoOrPdf, super.key});
+  const HomeAreaScreen({required this.household, this.pickFile = pickPhotoOrPdf, this.initialTab = 0, super.key});
 
   final HouseholdSummary household;
   final FilePicker pickFile;
+
+  /// O separador aberto: 0 recados, 1 equipamentos, 2 documentos, 3 contactos.
+  final int initialTab;
 
   @override
   State<HomeAreaScreen> createState() => _HomeAreaScreenState();
@@ -83,6 +86,7 @@ class _HomeAreaScreenState extends State<HomeAreaScreen> {
     final smart = _access.canManage;
     return DefaultTabController(
       length: smart ? 5 : 4,
+      initialIndex: widget.initialTab,
       child: Scaffold(
         appBar: AppBar(
           title: Text('A casa'.tr),

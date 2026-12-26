@@ -9,6 +9,7 @@ import '../api/api_client.dart';
 import '../api/models.dart';
 import '../l10n/strings.dart';
 import '../realtime/household_realtime.dart';
+import '../shopping/item_text.dart';
 import '../shopping/shopping_order.dart';
 import '../shopping/shopping_repository.dart';
 import '../shopping/voice_input.dart';
@@ -19,6 +20,8 @@ import 'scanner_support.dart';
 import 'shopping_add_dialogs.dart';
 import 'shopping_lists_view.dart' show askListName;
 import 'theme.dart';
+
+export '../shopping/item_text.dart' show parseItemInput;
 
 /// Artigos de uma lista, sincronizados em tempo real com os outros membros. Funciona sem rede: as alterações
 /// aparecem logo e são enviadas quando a ligação voltar (ver [ShoppingRepository]).
@@ -185,11 +188,42 @@ class _ShoppingItemsViewState extends State<ShoppingItemsView> {
   // As alterações aparecem logo; o repositório envia-as (já, ou quando a rede voltar).
 
   void _add() {
-    final (name, quantity) = parseItemInput(_input.text);
-    if (name.isEmpty) return;
+    final text = _input.text.trim();
+    final items = parseTypedItems(text);
+    if (items.isEmpty) return;
     _input.clear();
     _inputFocus.requestFocus();
-    _upsert(_shopping.addItem(_householdId, _listId, name: name, quantity: quantity));
+    ShoppingItem put(String name, String? quantity) =>
+        _shopping.addItem(_householdId, _listId, name: name, quantity: quantity);
+    final added = [for (final (name, quantity) in items) put(name, quantity)]..forEach(_upsert);
+    if (added.length == 1) return;
+    // "Tomate, cebola e arroz" são três. Se era o nome de um só, volta-se atrás com um toque.
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text('Adicionados ${added.length} artigos.'.tr),
+          persist: false,
+          duration: const Duration(seconds: 6),
+          action: SnackBarAction(
+            label: 'Era só um'.tr,
+            onPressed: () {
+              if (!mounted) return;
+              setState(() {
+                for (final item in added) {
+                  _items?.remove(item.id);
+                }
+                _sorted = null;
+              });
+              for (final item in added) {
+                _shopping.deleteItem(_householdId, _listId, item.id);
+              }
+              final (name, quantity) = parseItemInput(text);
+              _upsert(put(name, quantity));
+            },
+          ),
+        ),
+      );
   }
 
   static Future<String?> _scanWithCamera(BuildContext context) => scanCode(
@@ -804,14 +838,6 @@ class _SyncBanner extends StatelessWidget {
       ),
     );
   }
-}
-
-/// "2 leite" → ("leite", "2"); "leite" → ("leite", null); "1kg arroz" → ("arroz", "1kg").
-(String name, String? quantity) parseItemInput(String raw) {
-  final text = raw.trim();
-  final match = RegExp(r'^(\d+(?:[.,]\d+)?\s?(?:x|kg|g|l|ml|un)?)\s+(.+)$', caseSensitive: false).firstMatch(text);
-  if (match == null) return (text, null);
-  return (match.group(2)!.trim(), match.group(1)!.trim());
 }
 
 /// A linha de ferramentas da lista: a ordem do supermercado e os artigos que se repetem.

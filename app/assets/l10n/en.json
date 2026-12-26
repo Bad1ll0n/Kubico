@@ -1541,5 +1541,19 @@
   "{0} por fazer": "{0} to do",
   "A casa está sossegada: não há nada à tua espera.": "The house is quiet: nothing is waiting for you.",
   "Há uma divisão acesa à tua espera.": "One room is lit, waiting for you.",
-  "Há {0} divisões acesas à tua espera.": "{0} rooms are lit, waiting for you."
+  "Há {0} divisões acesas à tua espera.": "{0} rooms are lit, waiting for you.",
+  "Procurar": "Search",
+  "Procurar em tudo": "Search everything",
+  "O que procuras?": "What are you looking for?",
+  "Uma palavra chega: o nome de um evento, de uma tarefa, de uma receita, de um contacto, de uma despesa ou de alguém da casa.": "One word is enough: the name of an event, a chore, a recipe, a contact, an expense or someone in the house.",
+  "Não encontrei «{0}»": "Nothing found for “{0}”",
+  "Experimenta outra palavra. A saúde e os números dos documentos não se procuram aqui.": "Try another word. Health and document numbers can’t be searched here.",
+  "Há mais do que cabe aqui. Escreve mais uma palavra para encontrar mais depressa.": "There is more than fits here. Add another word to find it faster.",
+  "Validade: {0}": "Valid until: {0}",
+  "No carrinho": "In the basket",
+  "Eventos": "Events",
+  "Era só um": "It was just one",
+  "{0} artigos ficaram na lista «{1}».": "{0} items were added to “{1}”.",
+  "Escreve de uma vez": "Write it in one go",
+  "Por exemplo: dentista Rita terça 15h": "For example: dentist Rita Tuesday 3pm"
 }

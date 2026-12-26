@@ -20,8 +20,13 @@ class ChoreDeleteRequested extends ChoreEditorResult {
 }
 
 /// Abre o editor como folha inferior (telemóvel) ou diálogo (PC).
-Future<ChoreEditorResult?> showChoreEditor(BuildContext context, {required List<Member> members, Chore? chore}) {
-  final editor = _ChoreEditor(members: members, chore: chore);
+Future<ChoreEditorResult?> showChoreEditor(
+  BuildContext context, {
+  required List<Member> members,
+  Chore? chore,
+  ChoreDraft? draft,
+}) {
+  final editor = _ChoreEditor(members: members, chore: chore, draft: draft);
   if (MediaQuery.sizeOf(context).width >= 700) {
     return showDialog<ChoreEditorResult>(
       context: context,
@@ -39,10 +44,13 @@ Future<ChoreEditorResult?> showChoreEditor(BuildContext context, {required List<
 }
 
 class _ChoreEditor extends StatefulWidget {
-  const _ChoreEditor({required this.members, this.chore});
+  const _ChoreEditor({required this.members, this.chore, this.draft});
 
   final List<Member> members;
   final Chore? chore;
+
+  /// O que já se sabe de uma tarefa nova (o que se escreveu no "Juntar").
+  final ChoreDraft? draft;
 
   @override
   State<_ChoreEditor> createState() => _ChoreEditorState();
@@ -75,18 +83,19 @@ class _ChoreEditorState extends State<_ChoreEditor> {
   void initState() {
     super.initState();
     final chore = widget.chore;
-    _title = TextEditingController(text: chore?.title ?? '');
+    final draft = widget.draft;
+    _title = TextEditingController(text: chore?.title ?? draft?.title ?? '');
     _notes = TextEditingController(text: chore?.notes ?? '');
     _points = chore?.points ?? 1;
-    _dueDate = chore?.dueDate;
-    _recurrence = chore?.recurrence ?? ChoreRecurrence.none;
-    _assignee = chore?.assigneeUserId;
+    _dueDate = chore?.dueDate ?? draft?.dueDate;
+    _recurrence = chore?.recurrence ?? draft?.recurrence ?? ChoreRecurrence.none;
+    _assignee = chore?.assigneeUserId ?? draft?.assigneeUserId;
     _rotation = [...?chore?.rotationUserIds];
     _rotates = _rotation.isNotEmpty;
     _timeOfDay = chore?.timeOfDay ?? ChoreTimeOfDay.any;
     _requiresPhoto = chore?.requiresPhoto ?? false;
     _fair = chore?.fairRotation ?? false;
-    _remindAt = chore?.remindAt;
+    _remindAt = chore?.remindAt ?? draft?.remindAt;
     for (final step in chore?.steps ?? const <String>[]) {
       _steps.add(TextEditingController(text: step));
     }

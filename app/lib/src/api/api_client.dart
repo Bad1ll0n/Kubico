@@ -872,6 +872,16 @@ class ApiClient {
   String _polls(String householdId) => '/api/households/$householdId/polls';
 
   /// As votações da casa: as abertas e as últimas fechadas.
+  /// Procura em tudo o que esta pessoa vê na casa. Um POST: o que se escreve não fica em endereços nem na cópia sem rede.
+  Future<({List<SearchHit> hits, bool hasMore})> search(String householdId, String query) async {
+    final json =
+        await _send('POST', '/api/households/$householdId/search', body: {'query': query}) as Map<String, dynamic>;
+    return (
+      hits: [for (final h in json['hits'] as List) ?SearchHit.fromJson(h as Map<String, dynamic>)],
+      hasMore: json['hasMore'] as bool? ?? false,
+    );
+  }
+
   Future<List<Poll>> getPolls(String householdId) async =>
       _readable(await _send('GET', '${_polls(householdId)}/'), Poll.fromJson);
 

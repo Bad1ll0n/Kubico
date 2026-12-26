@@ -38,11 +38,13 @@ import 'polls_screen.dart' deferred as polls;
 import 'rewards_view.dart';
 import 'room_status.dart';
 import 'school_screen.dart' deferred as school;
+import 'search_screen.dart' deferred as search;
 import 'settings_screen.dart' deferred as settings;
 import 'shopping_items_view.dart';
 import 'shopping_lists_view.dart';
 import 'theme.dart';
 import 'today_view.dart';
+import 'wall_screen.dart' deferred as wall;
 
 /// Uma área dentro de uma secção (com mais de uma, são separadores).
 typedef _Tab = ({HouseholdModule module, String label, Widget view});
@@ -68,12 +70,16 @@ class _HomeScreenState extends State<HomeScreen> {
   String? _connectedHouseholdId;
   var _pushRegistered = false;
   ShoppingList? _selectedList;
+  var _searches = 0;
 
   /// A área aberta (null é o Hoje): diz a secção e, dentro dela, o separador.
   HouseholdModule? _module;
 
-  /// Quantas vezes um aviso ou o Hoje pediram os pagamentos (o Dinheiro volta a esse separador).
-  var _paymentsRequests = 0;
+  /// O separador do Dinheiro que um aviso, o Hoje ou a pesquisa pediram, e quantas vezes já se pediu.
+  var _money = (tab: MoneyView.payments, count: 0);
+
+  /// O dia do evento que se procurou (o calendário abre nele, com a casa toda à vista).
+  ({DateTime day, int count})? _foundDay;
 
   /// O que cada área diz que lá se passa, para o topo dela.
   final RoomStatuses _statuses = ValueNotifier(const {});
@@ -123,7 +129,7 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     setState(() {
       _module = target.module;
-      if (target.module == HouseholdModule.expenses) _paymentsRequests++;
+      if (target.module == HouseholdModule.expenses) _askMoney(MoneyView.payments);
       _selectedList = null;
     });
     if (target.members) {
@@ -138,7 +144,69 @@ class _HomeScreenState extends State<HomeScreen> {
   /// Mudar de área: o "Desfazer" do que se fez na outra não fica por cima dos botões desta.
   void _show(HouseholdModule? module) {
     ScaffoldMessenger.of(context).hideCurrentSnackBar();
-    setState(() => _module = module);
+    setState(() {
+      _module = module;
+      _foundDay = null;
+      _money = (tab: MoneyView.payments, count: _money.count);
+    });
+  }
+
+  void _askMoney(int tab) => _money = (tab: tab, count: _money.count + 1);
+
+  /// Procurar em tudo; o que se escolher abre a área dele.
+  Future<void> _search(HouseholdSummary household) async {
+    final hit = await pushDeferred<SearchHit>(
+      context,
+      search.loadLibrary,
+      () => search.SearchScreen(household: household),
+    );
+    if (hit != null && mounted) await _openHit(household, hit);
+  }
+
+  Future<void> _openHit(HouseholdSummary household, SearchHit hit) async {
+    Future<void> homeArea(int tab) => pushDeferred<void>(
+      context,
+      homearea.loadLibrary,
+      () => homearea.HomeAreaScreen(household: household, initialTab: tab),
+    );
+    switch (hit.kind) {
+      case SearchKind.event:
+        _show(HouseholdModule.calendar);
+        if (hit.date case final day?) setState(() => _foundDay = (day: day, count: ++_searches));
+      case SearchKind.chore:
+        _show(HouseholdModule.chores);
+      case SearchKind.item:
+        _show(HouseholdModule.shopping);
+        try {
+          final lists = await context.read<ShoppingRepository>().lists(household.id);
+          final list = lists.where((l) => l.id == hit.listId).firstOrNull;
+          if (list == null || !mounted) return;
+          _openList(list, MediaQuery.sizeOf(context).width >= HomeScreen.wideLayoutBreakpoint);
+        } catch (e) {
+          if (mounted) showError(context, e);
+        }
+      case SearchKind.recipe:
+        _show(HouseholdModule.meals);
+      case SearchKind.expense || SearchKind.payment:
+        _show(HouseholdModule.expenses);
+        setState(() => _askMoney(hit.kind == SearchKind.expense ? MoneyView.expenses : MoneyView.payments));
+      case SearchKind.note:
+        await homeArea(0);
+      case SearchKind.appliance:
+        await homeArea(1);
+      case SearchKind.document:
+        await homeArea(2);
+      case SearchKind.contact:
+        await homeArea(3);
+      case SearchKind.pet:
+        await pushDeferred<void>(context, pets.loadLibrary, () => pets.PetsScreen(household: household));
+      case SearchKind.school:
+        await pushDeferred<void>(context, school.loadLibrary, () => school.SchoolScreen(household: household));
+      case SearchKind.wall:
+        await pushDeferred<void>(context, wall.loadLibrary, () => wall.WallScreen(household: household));
+      case SearchKind.memory:
+        await pushDeferred<void>(context, memories.loadLibrary, () => memories.MemoriesScreen(household: household));
+    }
   }
 
   /// Chegou-se por um link de convite já com casas: pergunta se quer entrar na casa do convite.
@@ -289,7 +357,12 @@ class _HomeScreenState extends State<HomeScreen> {
     final calendar = (
       module: HouseholdModule.calendar,
       label: HouseholdModule.calendar.label,
-      view: CalendarView(key: ValueKey('calendar-$id'), household: household),
+      view: CalendarView(
+        key: ValueKey(('calendar', id, _foundDay?.count)),
+        household: household,
+        initialDate: _foundDay?.day,
+        showEveryone: _foundDay != null,
+      ),
     );
     final chores = (
       module: HouseholdModule.chores,
@@ -333,7 +406,7 @@ class _HomeScreenState extends State<HomeScreen> {
         (
           module: HouseholdModule.expenses,
           label: HouseholdModule.expenses.label,
-          view: MoneyView(key: ValueKey('money-$id'), household: household, paymentsRequest: _paymentsRequests),
+          view: MoneyView(key: ValueKey('money-$id'), household: household, request: _money),
         ),
       ]),
       if (rewardsApart) section(KubicoArea.rewards, 'Prémios'.tr, [rewards]),
@@ -534,7 +607,7 @@ class _HomeScreenState extends State<HomeScreen> {
             household: household,
             onOpen: (module) => setState(() {
               _module = module;
-              if (module == HouseholdModule.expenses) _paymentsRequests++;
+              if (module == HouseholdModule.expenses) _askMoney(MoneyView.payments);
             }),
           ),
           (tabs: [final only], area: _, label: _) => only.view,
@@ -579,6 +652,11 @@ class _HomeScreenState extends State<HomeScreen> {
             titleSpacing: MediaQuery.sizeOf(context).width < 600 ? 8 : null,
             title: _HouseholdSwitcher(session: session, current: household),
             actions: [
+              IconButton(
+                icon: const Icon(Icons.search_rounded),
+                tooltip: 'Procurar'.tr,
+                onPressed: () => _search(household),
+              ),
               _houseMenu(session, household),
               const NotificationsBell(),
               _myMenu(session, household),
