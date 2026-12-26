@@ -186,7 +186,11 @@ void main() {
     await tester.pumpAndSettle();
     await tester.enterText(find.widgetWithText(TextField, 'O quê?'), 'Gás');
     await tester.enterText(find.widgetWithText(TextField, 'Valor (€)'), '24,90');
-    await tester.tap(find.widgetWithText(FilterChip, 'Rui'));
+    // Um convidado não entra de origem, mas pode escolher-se.
+    final rui = find.widgetWithText(FilterChip, 'Rui');
+    expect(tester.widget<FilterChip>(rui).selected, isFalse);
+    await tester.tap(rui);
+    await tester.tap(find.widgetWithText(FilterChip, 'Pai'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Guardar'));
     await tester.pumpAndSettle();
@@ -195,7 +199,7 @@ void main() {
     expect(body['description'], 'Gás');
     expect(body['amountCents'], 2490);
     expect(body['paidByUserId'], 'mae');
-    expect(body['splitWith'], ['mae', 'pai'], reason: 'o Rui saiu da divisão');
+    expect(body['splitWith'], ['mae', 'rui'], reason: 'entrou o Rui e saiu o Pai');
   });
 
   Map<String, dynamic> bodyOf(String request) =>

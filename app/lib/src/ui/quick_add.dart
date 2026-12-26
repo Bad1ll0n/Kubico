@@ -202,7 +202,10 @@ ExpenseDraft? _expenseDraft(QuickText text, HouseholdDetails details, String? me
     amountCents: cents,
     paidByUserId: said.length == 1 ? said.single : me,
     date: details.todayAt(clock.now()),
-    splitWith: adults,
+    splitWith: [
+      for (final m in details.members)
+        if (m.splitsExpenses(me)) m.userId,
+    ],
   );
 }
 

@@ -30,6 +30,11 @@ internal static class Fase1
         return (client, auth.User.Id);
     }
 
+    /// <summary>Abre as Despesas aos convidados (de origem não as veem), como numa casa partilhada.</summary>
+    public static async Task OpenExpensesToGuestsAsync(HttpClient admin, Guid householdId) =>
+        (await admin.PutAsJsonAsync($"/api/households/{householdId}/permissions", new SavePermissionsRequest(
+            [PermissionTests.Role(HouseholdRole.Guest, (HouseholdModule.Expenses, ModuleAccess.Participate))]), TestJson.Options)).EnsureSuccessStatusCode();
+
     /// <summary>Um perfil de criança (PIN 1234) e a sua sessão.</summary>
     public static async Task<(HttpClient Client, Guid UserId, AuthResponse Auth)> ChildProfileAsync(
         KubicoApiFactory factory, HttpClient admin, Guid householdId, string name, string pin = "4829")

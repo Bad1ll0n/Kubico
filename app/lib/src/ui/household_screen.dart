@@ -730,7 +730,7 @@ class _HouseholdScreenState extends State<HouseholdScreen> {
     HouseholdRole.child =>
       'Faz tarefas e usa as listas, sem ver as contas. Sem email? Cria antes um perfil com PIN.'.tr,
     HouseholdRole.guest =>
-      'Para avós, amas ou visitas: usa as listas, as tarefas e as despesas, e só vê o calendário.'.tr,
+      'Para avós, amas ou visitas: usa as listas e as tarefas, só vê o calendário e não vê as contas.'.tr,
   };
 }
 

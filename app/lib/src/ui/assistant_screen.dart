@@ -155,10 +155,10 @@ class _AssistantScreenState extends State<AssistantScreen> {
               id: _ids[i],
             );
           case AssistantActionKind.createExpense:
-            // Paga quem pediu, dividido pelos adultos da casa (as crianças não entram nas despesas).
+            // Paga quem pediu, dividido pelos adultos da casa (as crianças e os convidados não entram).
             adults ??= [
               for (final m in (await _api.getHousehold(_householdId)).members)
-                if (!m.isChildProfile) m.userId,
+                if (m.splitsExpenses(me)) m.userId,
             ];
             await _api.saveExpense(
               _householdId,

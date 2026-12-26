@@ -42,13 +42,13 @@ public static class ModulePermissions
 
     /// <summary>
     /// O habitual: adultos gerem tudo; crianças e convidados usam (no calendário, as crianças marcam as suas coisas e os
-    /// convidados só veem). As despesas não aparecem às crianças (é dinheiro dos adultos); os convidados, numa casa
-    /// partilhada, registam as suas.
+    /// convidados só veem). As despesas não aparecem às crianças nem aos convidados (a ama não tem de ver as contas da
+    /// casa); o administrador pode abri-las, por exemplo numa casa partilhada.
     /// </summary>
     public static ModuleAccess Default(HouseholdRole role, HouseholdModule module) => (role, module) switch
     {
         (HouseholdRole.Admin or HouseholdRole.Adult, _) => ModuleAccess.Manage,
-        (HouseholdRole.Child, HouseholdModule.Expenses) => ModuleAccess.None,
+        (HouseholdRole.Child or HouseholdRole.Guest, HouseholdModule.Expenses) => ModuleAccess.None,
         (HouseholdRole.Guest, HouseholdModule.Calendar) => ModuleAccess.View,
         _ => ModuleAccess.Participate,
     };

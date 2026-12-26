@@ -10,11 +10,36 @@ namespace Kubico.Api.Tests;
 public class ExpenseTests(KubicoApiFactory factory) : IClassFixture<KubicoApiFactory>
 {
     [Fact]
+    public async Task Guests_do_not_see_the_money_until_the_administrator_opens_it()
+    {
+        var (mum, auth, household) = await Fase1.HouseholdAsync(factory);
+        var (guest, _) = await Fase1.MemberAsync(factory, mum, household, "Ama", HouseholdRole.Guest);
+        var house = $"/api/households/{household}";
+        await NotificationTests.Post<ExpenseDto>(mum, $"{house}/expenses", new SaveExpenseRequest("Supermercado caro", 9000, auth.User.Id, factory.Today));
+        string[] areas = ["expenses", "payments", "budget"];
+
+        foreach (var area in areas)
+        {
+            Assert.Equal(HttpStatusCode.Forbidden, (await guest.GetAsync($"{house}/{area}")).StatusCode);
+        }
+
+        Assert.DoesNotContain("Supermercado caro", await guest.GetStringAsync($"{house}/today"));
+        Assert.DoesNotContain("Supermercado caro", await guest.GetStringAsync($"{house}/activity"));
+
+        await Fase1.OpenExpensesToGuestsAsync(mum, household);
+        foreach (var area in areas)
+        {
+            Assert.Equal(HttpStatusCode.OK, (await guest.GetAsync($"{house}/{area}")).StatusCode);
+        }
+    }
+
+    [Fact]
     public async Task Shared_expenses_give_balances_that_add_to_zero_and_a_short_way_to_settle()
     {
         var (mum, auth, household) = await Fase1.HouseholdAsync(factory);
         var (dad, dadId) = await Fase1.MemberAsync(factory, mum, household, "Pai", HouseholdRole.Adult);
         var (guest, guestId) = await Fase1.MemberAsync(factory, mum, household, "Rui", HouseholdRole.Guest);
+        await Fase1.OpenExpensesToGuestsAsync(mum, household);
         var mumId = auth.User.Id;
         var url = $"/api/households/{household}/expenses";
         var today = factory.Today;
@@ -69,6 +94,7 @@ public class ExpenseTests(KubicoApiFactory factory) : IClassFixture<KubicoApiFac
         var (mum, auth, household) = await Fase1.HouseholdAsync(factory);
         var (child, _, _) = await Fase1.ChildProfileAsync(factory, mum, household, "Rita");
         var (guest, guestId) = await Fase1.MemberAsync(factory, mum, household, "Rui", HouseholdRole.Guest);
+        await Fase1.OpenExpensesToGuestsAsync(mum, household);
         var (stranger, _, _) = await Fase1.HouseholdAsync(factory);
         var url = $"/api/households/{household}/expenses";
         var mine = await NotificationTests.Post<ExpenseDto>(mum, url, new SaveExpenseRequest("Luz", 5000, auth.User.Id, factory.Today));

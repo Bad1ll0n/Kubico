@@ -93,10 +93,10 @@ enum ModuleAccess {
   static ModuleAccess fromApi(Object? value) => values.firstWhere((a) => a.apiValue == value, orElse: () => none);
 
   /// O habitual (igual ao do servidor): adultos gerem tudo; crianças e convidados usam, mas no calendário os convidados
-  /// só veem. As despesas não aparecem às crianças (é dinheiro dos adultos).
+  /// só veem. As despesas não aparecem às crianças nem aos convidados.
   static ModuleAccess defaultFor(HouseholdRole role, HouseholdModule module) => role.canManageContent
       ? manage
-      : role == HouseholdRole.child && module == HouseholdModule.expenses
+      : module == HouseholdModule.expenses
       ? none
       : role == HouseholdRole.guest && module == HouseholdModule.calendar
       ? view
@@ -450,6 +450,9 @@ class Member {
   final String? photoVersion;
 
   MemberPhoto? get photo => photoVersion == null ? null : (userId: userId, version: photoVersion!);
+
+  /// Se entra de origem numa despesa nova dividida: um convidado, que não vê as contas, só se o escolherem.
+  bool splitsExpenses(String? me) => role.canManageContent || !isChildProfile && userId == me;
 
   /// Até quando está na casa (só convidados); null: sem fim.
   final DateTime? accessUntil;

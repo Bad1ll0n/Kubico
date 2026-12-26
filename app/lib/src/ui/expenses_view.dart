@@ -322,7 +322,9 @@ class _ExpenseEditorState extends State<_ExpenseEditor> {
   late String? _paidBy =
       widget.draft?.paidByUserId ?? widget.expense?.paidByUserId ?? widget.me ?? widget.members.firstOrNull?.userId;
   late final Set<String> _split = {
-    ...widget.draft?.splitWith ?? widget.expense?.shares.map((s) => s.userId) ?? widget.members.map((m) => m.userId),
+    ...widget.draft?.splitWith ??
+        widget.expense?.shares.map((s) => s.userId) ??
+        widget.members.where((m) => m.splitsExpenses(widget.me)).map((m) => m.userId),
   };
   late SpendingCategory _category = widget.draft?.category ?? widget.expense?.category ?? SpendingCategory.other;
   late String? _error = widget.error;

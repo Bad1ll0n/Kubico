@@ -66,6 +66,8 @@ void main() {
     expect(oldServer.accessTo(HouseholdModule.calendar), ModuleAccess.participate);
     expect(oldServer.accessTo(HouseholdModule.shopping), ModuleAccess.participate);
     expect(ModuleAccess.defaultFor(HouseholdRole.guest, HouseholdModule.calendar), ModuleAccess.view);
+    expect(ModuleAccess.defaultFor(HouseholdRole.guest, HouseholdModule.expenses), ModuleAccess.none);
+    expect(ModuleAccess.defaultFor(HouseholdRole.adult, HouseholdModule.expenses), ModuleAccess.manage);
   });
 
   testWidgets('o administrador escolhe o que os convidados veem e guarda', (tester) async {

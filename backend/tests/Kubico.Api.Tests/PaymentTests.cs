@@ -198,6 +198,7 @@ public class PaymentTests(KubicoApiFactory factory) : IClassFixture<KubicoApiFac
         var (mum, auth, household) = await Fase1.HouseholdAsync(factory);
         var (child, childId, _) = await Fase1.ChildProfileAsync(factory, mum, household, "Rita");
         var (guest, guestId) = await Fase1.MemberAsync(factory, mum, household, "Rui", HouseholdRole.Guest);
+        await Fase1.OpenExpensesToGuestsAsync(mum, household);
         var (stranger, _, _) = await Fase1.HouseholdAsync(factory);
         var today = factory.Today;
         // Mesmo que a casa abra as Despesas às crianças.
@@ -270,6 +271,7 @@ public class PaymentTests(KubicoApiFactory factory) : IClassFixture<KubicoApiFac
         await using var own = new KubicoApiFactory();
         var (mum, _, household) = await Fase1.HouseholdAsync(own);
         var (dad, _) = await Fase1.MemberAsync(own, mum, household, "Rui", HouseholdRole.Guest);
+        await Fase1.OpenExpensesToGuestsAsync(mum, household);
         var today = own.Today;
         var water = await Create(mum, household, new SavePaymentRequest("Água", today.AddDays(5), 2500, IsVariable: true, Method: PaymentMethod.Multibanco));
         var url = Occurrence(household, water, today.AddDays(5));
