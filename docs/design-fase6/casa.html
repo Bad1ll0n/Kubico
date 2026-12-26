@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="pt-PT"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Kubico: a Casa em corte</title>
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400;600;700&family=Bricolage+Grotesque:opsz,wght@12..96,500..800&family=Gabarito:wght@500..800&family=Shantell+Sans:wght@500..800&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box;margin:0}
+body{background:#cfd3cb;color:#26332e;font:16px/1.45 'Atkinson Hyperlegible Next',sans-serif;padding:28px 20px}
+section{max-width:1260px;margin:0 auto 48px}
+h2{font:700 26px/1.15 Gabarito;margin-bottom:4px}
+section>p{max-width:680px;margin-bottom:18px}
+.set{display:flex;gap:24px;flex-wrap:wrap}
+figure{margin:0}figcaption{font-weight:700;margin-bottom:8px}
+svg{display:block}
+.C{--f:Gabarito;--bg:#e9eee6;--ink:#26332e;--mut:#53635b;--wall:#fbf6ea;--roof:#b5573c;--roof2:#964530;--lit:#f6d98a;--glow:#fbe9b7;--off:#dbe1d3;--li:#5f430a;--wood:#a8743f;--gr:#7f9f79;--gr2:#5f8260;--blue:#4b6f8f;--line:#c9d0c3;--ok:#3f6b45;
+ width:390px;height:844px;border-radius:34px;overflow:hidden;display:flex;flex-direction:column;background:var(--bg);color:var(--ink)}
+.dk{--bg:#17212b;--ink:#eee9dc;--mut:#aab5bb;--wall:#2c3843;--roof:#8b4f42;--roof2:#6d3c33;--lit:#f0c566;--glow:#f7d98f;--off:#202b35;--li:#3a2a04;--wood:#8a5d30;--gr:#3c5a4b;--gr2:#2e473b;--blue:#7fa6c4;--line:#33414d;--ok:#9cc7a2}
+.C h1{font:700 31px/1.08 var(--f);margin:20px 0 2px}
+.C h3{font:700 19px/1.2 var(--f);margin:16px 0 2px}
+.body{flex:1;overflow:hidden;padding:0 20px}
+.mut{color:var(--mut)}
+.row{display:flex;align-items:center;gap:14px;padding:9px 0;border-bottom:1.5px solid var(--line)}
+.grow{flex:1;min-width:0}
+.hr{font:600 16px var(--f);width:44px}
+.nav{display:flex;background:var(--wall);padding:9px 6px 16px}
+.nav div{flex:1;text-align:center;font-size:12px;font-weight:600;color:var(--mut)}
+.nav svg{margin:0 auto 3px}
+.nav .on{color:var(--ink);font-weight:700}
+</style></head><body><script>
+const v=x=>`var(--${x})`;
+// Símbolos da barra: objetos da casa, em duas cores. O aberto está aceso (fundo de janela iluminada).
+const I={
+ Hoje:(a,b)=>`<path d="M4 15L16 5l12 10v13H4z" fill="${a}"/><path d="M2 16L16 4l14 12" fill="none" stroke="${b}" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/><path d="M13 28v-8h6v8z" fill="${b}"/>`,
+ 'Calendário':(a,b)=>`<rect x="5" y="7" width="22" height="21" rx="2.5" fill="${a}"/><path d="M5 9.500a2.500 2.500 0 0 1 2.500-2.500h17a2.500 2.500 0 0 1 2.500 2.500V13H5z" fill="${b}"/><path d="M11 4v6M21 4v6" stroke="${b}" stroke-width="3" stroke-linecap="round"/><circle cx="11" cy="18" r="1.700" fill="${b}"/><circle cx="16" cy="18" r="1.700" fill="${b}"/><circle cx="21" cy="18" r="1.700" fill="${b}"/><circle cx="11" cy="23.500" r="1.700" fill="${b}"/><circle cx="16" cy="23.500" r="1.700" fill="${b}"/>`,
+ Tarefas:(a,b)=>`<path d="M25 4L16.500 15" stroke="${b}" stroke-width="3" stroke-linecap="round"/><path d="M12 13l8.500 6.500-2.200 3L9.800 16z" fill="${b}"/><path d="M9.800 16l8.500 6.500L14 29C10 28 6 25 4 21z" fill="${a}"/><path d="M8 23.500l3-4M11.500 26l3-4" stroke="${b}" stroke-width="1.600" stroke-linecap="round"/>`,
+ Compras:(a,b)=>`<path d="M5 12h22l-2.500 16h-17z" fill="${a}"/><path d="M4 12h24" stroke="${b}" stroke-width="3" stroke-linecap="round"/><path d="M10 12L14 4M22 12L18 4" stroke="${b}" stroke-width="2.600" stroke-linecap="round"/><path d="M12 17l.6 6.500M20 17l-.6 6.500M16 17v6.500" stroke="${b}" stroke-width="2" stroke-linecap="round"/>`,
+ Dinheiro:(a,b)=>`<path d="M9 23l-1 5h4l.6-3h6.800l.6 3h4l-.8-5.500z" fill="${b}"/><ellipse cx="15.500" cy="17" rx="11" ry="8.500" fill="${a}"/><path d="M25 13l4-1v8l-4 2z" fill="${a}"/><path d="M20 9l5-3v6z" fill="${b}"/><path d="M11.500 11.500h6" stroke="${b}" stroke-width="2.400" stroke-linecap="round"/><circle cx="22" cy="15" r="1.400" fill="${b}"/><path d="M4.500 16c-2 0-2-3-.5-3" fill="none" stroke="${b}" stroke-width="1.800" stroke-linecap="round"/>`};
+const icon=(n,s,a,b)=>`<svg width="${s}" height="${s}" viewBox="0 0 32 32">${I[n](v(a),v(b))}</svg>`;
+const nav=k=>`<div class="nav">${Object.keys(I).map(n=>`<div class="${n==k?'on':''}">${n==k?icon(n,32,'lit','roof'):icon(n,32,'line','mut')}${n}</div>`).join('')}</div>`;
+
+const lamp=(x,y,on)=>`${on?`<path d="M${x-9} ${y+24}L${x-34} ${y+74}H${x+34}L${x+9} ${y+24}z" fill="${v('glow')}" opacity=".75"/>`:''}<path d="M${x} ${y}v14" stroke="${v('mut')}" stroke-width="1.5"/><path d="M${x-9} ${y+24}l5-10h8l5 10z" fill="${v(on?'roof':'mut')}"/>`;
+const label=(x,y,on,t,s)=>`<text x="${x}" y="${y}" fill="${v(on?'li':'ink')}" style="font:700 18px var(--f)">${t}</text><text x="${x}" y="${y+16}" fill="${v(on?'li':'mut')}" font-size="13">${s}</text>`;
+const c=(on,x)=>v(on?x:'mut');
+const F={ // mobília, a partir do chão da divisão (0,0 = canto de baixo à esquerda)
+ broom:on=>`<path d="M122 -62L112 -22" stroke="${c(on,'wood')}" stroke-width="3.500" stroke-linecap="round"/><path d="M105 -24l13 3-1 21H99z" fill="${c(on,'roof')}"/><path d="M76 -20h20l-3 20H79z" fill="${c(on,'blue')}"/><path d="M76 -20a10 9 0 0 1 20 0" fill="none" stroke="${c(on,'blue')}" stroke-width="2"/>`,
+ frames:on=>`<g opacity="${on?1:.55}"><path d="M90 -76h26v20H90zM122 -70h16v22h-16z" fill="${v('wall')}" stroke="${c(on,'wood')}" stroke-width="2.500"/><path d="M92 -58l8-9 6 6 4-4 5 7z" fill="${c(on,'gr2')}"/></g><g opacity="${on?1:.55}"><path d="M76 -24h62v16H76z" fill="${c(on,'blue')}"/><path d="M80 -34h54v12H80z" fill="${c(on,'blue')}" opacity=".75"/><path d="M80 -8h4v8h-4zM130 -8h4v8h-4z" fill="${c(on,'wood')}"/></g>`,
+ table:on=>`<path d="M96 -34h84v6H96zM102 -28h5V0h-5zM169 -28h5V0h-5z" fill="${c(on,'wood')}"/><path d="M118 -42h34a17 9 0 0 1-34 0z" fill="${c(on,'blue')}"/><circle cx="127" cy="-46" r="7" fill="${c(on,'roof')}"/><circle cx="139" cy="-47" r="7" fill="${c(on,'gr2')}"/>`,
+ desk:on=>`<g opacity="${on?1:.55}"><path d="M48 -28h48v5H48zM52 -23h4V0h-4zM88 -23h4V0h-4z" fill="${c(on,'wood')}"/><ellipse cx="73" cy="-37" rx="11" ry="8" fill="${c(on,'roof')}"/><path d="M65 -32h4v4h-4zM77 -32h4v4h-4z" fill="${c(on,'roof')}"/></g>`};
+const room=(x,y,w,h,on,t,s,f)=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${v(on?'lit':'off')}"/>${lamp(x+(w<120?w-16:w*.72),y,on)}<g transform="translate(${x} ${y+h})">${F[f](on)}</g>${label(x+11,y+25,on,t,s)}`;
+const house=`<svg width="350" height="370" viewBox="0 0 350 370"><path d="M288 22h26v66h-26z" fill="${v('roof2')}"/><path d="M0 112L175 4L350 112z" fill="${v('roof')}"/><path d="M175 4L350 112H175z" fill="${v('roof2')}" opacity=".35"/>
+<circle cx="175" cy="72" r="19" fill="${v('lit')}" stroke="${v('wall')}" stroke-width="4"/><path d="M175 54v36M157 72h36" stroke="${v('wall')}" stroke-width="3"/>
+<rect x="14" y="106" width="322" height="246" fill="${v('wall')}"/>
+${room(22,114,150,110,1,'Tarefas','2 por fazer','broom')}${room(178,114,150,110,0,'Mural','sossegado','frames')}
+${room(22,230,196,114,1,'Compras','5 por comprar','table')}${room(224,230,104,114,0,'Contas','em dia','desk')}
+<rect y="352" width="350" height="18" fill="${v('gr')}"/><path d="M2 352a15 17 0 0 1 24 0zM330 352a11 13 0 0 1 19 0z" fill="${v('gr2')}"/></svg>`;
+const day=[['08:15','Levar o Tomás à escola','Ana'],['17:30','Natação da Rita','Rui'],['20:00','Jantar com os avós','Todos']];
+const home=(font,dk)=>`<div class="C ${dk?'dk':''}" style="--f:'${font}'"><div class="body"><h1>${dk?'Boa noite, Ana.':'Bom dia, Ana.'}</h1><div class="mut" style="margin-bottom:10px">Há duas divisões acesas à tua espera.</div>${house}<h3>${dk?'Amanhã':'O dia'}</h3>${day.map(d=>`<div class="row"><span class="hr">${d[0]}</span><span class="grow">${d[1]}</span><span class="mut">${d[2]}</span></div>`).join('')}</div>${nav('Hoje')}</div>`;
+
+// Os outros ecrãs: entra-se na divisão. O topo é a parede dela, com o candeeiro e a mobília; a lista é o chão.
+const inside=(t,s,f,dx)=>`<svg width="390" height="150" viewBox="0 0 390 150"><rect width="390" height="142" fill="${v('lit')}"/>${lamp(f=='table'?313:300,0,1)}<g transform="translate(${dx} 142) scale(1.250)">${F[f](1)}</g><rect y="142" width="390" height="8" fill="${v('wood')}"/><text x="20" y="66" fill="${v('li')}" style="font:700 31px var(--f)">${t}</text><text x="20" y="90" fill="${v('li')}" font-size="16">${s}</text></svg>`;
+const lamp2=(on)=>`<svg width="30" height="30" viewBox="0 0 30 30"><rect x="2" y="2" width="26" height="26" rx="3" fill="${on?v('off'):v('lit')}" stroke="${on?v('line'):v('wood')}" stroke-width="2"/>${on?`<path d="M9 15.500l4.200 4.200L21.500 11" fill="none" stroke="${v('ok')}" stroke-width="3.200" stroke-linecap="round" stroke-linejoin="round"/>`:`<path d="M15 2v26M2 15h26" stroke="${v('wood')}" stroke-width="1.600" opacity=".55"/>`}</svg>`;
+const list=(gs)=>gs.map(g=>`<h3>${g[0]}</h3>${g[1].map(i=>`<div class="row">${lamp2(i[2])}<span class="grow ${i[2]?'mut':''}">${i[0]}</span><span class="${i[2]?'mut':''}" style="font:600 16px var(--f)">${i[1]}</span></div>`).join('')}`).join('');
+const shop=`<div class="C">${inside('Compras','2 de 7 no cesto','table',140)}<div class="body">${list([['Fruta e legumes',[['Bananas','6',1],['Tomate','1 kg',0],['Alface','',0]]],['Padaria',[['Pão de forma','',0],['Croissants','4',1]]],['Laticínios',[['Leite','6',0],['Iogurtes','8',0]]]])}</div>${nav('Compras')}</div>`;
+const chores=`<div class="C dk">${inside('Tarefas','2 por fazer hoje','broom',192)}<div class="body">${list([['Hoje',[['Regar as plantas','Ana',0],['Pagar a água','Rui',0],['Pôr a mesa','Rita',1]]],['Esta semana',[['Limpar a casa de banho','Rui',0],['Levar o vidro','Ana',0],['Mudar os lençóis','Todos',0]]]])}</div>${nav('Tarefas')}</div>`;
+
+document.body.innerHTML+=`<section><h2>1. A letra</h2><p>O mesmo ecrã com três letras nos títulos. O texto corrido fica como está, porque foi escolhido para se ler bem.</p><div class="set">${[['Gabarito','Redonda e calorosa (recomendada)'],['Bricolage Grotesque','Com mais carácter'],['Shantell Sans','Como escrita à mão']].map(f=>`<figure><figcaption>${f[0]} · ${f[1]}</figcaption>${home(f[0],0)}</figure>`).join('')}</div></section>
+<section><h2>2. A casa em toda a app</h2><p>Abrir uma área é entrar na divisão. O que falta fazer é uma janela acesa; feito, apaga-se e fica com o visto.</p><div class="set">${[['Hoje, à noite',home('Gabarito',1)],['Compras',shop],['Tarefas, à noite',chores]].map(f=>`<figure><figcaption>${f[0]}</figcaption>${f[1]}</figure>`).join('')}</div></section>`;
+</script></body></html>
