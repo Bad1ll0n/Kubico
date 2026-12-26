@@ -13,11 +13,14 @@ import '../realtime/household_realtime.dart';
 import '../session/session_controller.dart';
 import 'calendar_event_editor.dart';
 import 'calendar_feed_dialog.dart' deferred as feed;
+import 'care_words.dart' show describeOutside;
+import 'outside_calendars_screen.dart' deferred as outside;
 import 'calendar_people.dart';
 import 'calendar_privacy.dart';
 import 'calendar_reminder.dart';
 import 'calendar_week_grid.dart';
 import 'dates_pt.dart';
+import 'deferred.dart';
 import 'design/components.dart';
 import 'design/house.dart';
 import 'payment_amounts.dart';
@@ -542,19 +545,21 @@ class _CalendarViewState extends State<CalendarView> {
                 TextButton(onPressed: () => _go(clock.now()), child: Text('Hoje'.tr)),
                 // As crianças veem o calendário só na app (o endereço funcionaria fora dela, sem sessão).
                 if (widget.household.role != HouseholdRole.child)
-                  IconButton(
-                    tooltip: 'Ver noutros calendários'.tr,
-                    onPressed: () async {
-                      // O endereço subscrito e as ligações ao Google, Outlook e iCloud carregam-se só quando se abrem.
-                      try {
-                        await feed.loadLibrary();
-                      } catch (e) {
-                        if (context.mounted) showError(context, e);
-                        return;
-                      }
-                      if (context.mounted) await feed.showCalendarFeedDialog(context, householdId: _householdId);
-                    },
-                    icon: const Icon(Icons.share_rounded),
+                  PopupMenuButton<VoidCallback>(
+                    tooltip: 'Outros calendários'.tr,
+                    icon: const Icon(Icons.sync_alt_rounded),
+                    onSelected: (open) => open(),
+                    itemBuilder: (_) => [
+                      PopupMenuItem(value: _openFeed, child: Text('Ver este noutra app'.tr)),
+                      PopupMenuItem(
+                        value: () => pushDeferred<void>(
+                          context,
+                          outside.loadLibrary,
+                          () => outside.OutsideCalendarsScreen(household: widget.household),
+                        ),
+                        child: Text('Juntar o da escola, do clube…'.tr),
+                      ),
+                    ],
                   ),
               ],
             ),
@@ -562,6 +567,17 @@ class _CalendarViewState extends State<CalendarView> {
         ],
       ),
     );
+  }
+
+  /// O endereço subscrito e as ligações ao Google, Outlook e iCloud carregam-se só quando se abrem.
+  Future<void> _openFeed() async {
+    try {
+      await feed.loadLibrary();
+    } catch (e) {
+      if (mounted) showError(context, e);
+      return;
+    }
+    if (mounted) await feed.showCalendarFeedDialog(context, householdId: _householdId);
   }
 
   /// No telemóvel, dia, semana e mês ficam num menu (dois grupos de botões não cabiam), com o que se mostra.
@@ -681,6 +697,12 @@ class _CalendarViewState extends State<CalendarView> {
   /// O intervalo só com os eventos que se veem com a escolha atual.
   CalendarRange _filtered(CalendarRange calendar) {
     if (_person == null && _hidden.isEmpty && calendar.payments.isEmpty) return calendar;
+    // O que vem de fora é de quem se escolheu ao juntá-lo; sem ninguém, é da casa toda.
+    bool fromOutside(OutsideEvent o) => switch ((_person, o.userId)) {
+      (null, final owner) => !_hidden.contains(owner),
+      (_, null) => _chosen.wholeHouse,
+      (final person, final owner) => owner == person,
+    };
     // Os pagamentos só meus veem-se no meu calendário, não no da casa; os da casa, no de quem trata deles.
     bool shows(DuePayment p) => switch (_person) {
       null => !p.isPersonal || (_details?.members.length ?? 0) < 2,
@@ -709,6 +731,7 @@ class _CalendarViewState extends State<CalendarView> {
           if (_person == null ? !_hidden.contains(a.userId) : a.userId == _person) a,
       ],
       myReminders: calendar.myReminders,
+      outside: calendar.outside.where(fromOutside).toList(),
     );
   }
 
@@ -878,6 +901,13 @@ class _CalendarViewState extends State<CalendarView> {
             title: '${_nameOf(a.userId) ?? 'Alguém'.tr} está fora'.tr,
             detail: ['até ${formatShortDate(a.endDate)}'.tr, ?a.reason].join(' · '),
           ),
+      for (final o in calendar.outsideOn(day))
+        CalendarExtra(
+          icon: o.isBusy ? Icons.lock_rounded : Icons.event_repeat_rounded,
+          color: context.kubico.area(KubicoArea.calendar).color,
+          title: o.title,
+          detail: describeOutside(o, who: o.userId == null ? null : _nameOf(o.userId!)),
+        ),
       for (final c in calendar.choresOn(day))
         CalendarExtra(
           icon: Icons.radio_button_unchecked_rounded,
@@ -966,6 +996,7 @@ class _MonthGrid extends StatelessWidget {
     final occurrences = calendar.on(day);
     final payments = calendar.paymentsOn(day);
     final chores = calendar.choresOn(day);
+    final outside = calendar.outsideOn(day);
     return _DayCell(
       key: ValueKey(day),
       day: day,
@@ -985,6 +1016,7 @@ class _MonthGrid extends StatelessWidget {
         for (final o in occurrences.take(3)) eventTitle(calendar.events[o.eventId]!, nameOf),
         for (final a in calendar.absences)
           if (a.covers(day)) '${nameOf(a.userId) ?? 'Alguém'.tr} está fora'.tr,
+        for (final o in outside.take(3)) o.title,
         for (final c in chores) 'tarefa: ${c.title}'.tr,
         for (final p in payments) 'pagamento: ${p.name}'.tr,
         if (occurrences.any((o) => o.conflictUserIds.isNotEmpty)) 'há um conflito'.tr,
@@ -992,6 +1024,7 @@ class _MonthGrid extends StatelessWidget {
       dots: [for (final o in occurrences.take(3)) colorFor(calendar.events[o.eventId]!)],
       hasPayment: payments.isNotEmpty,
       hasChore: chores.isNotEmpty,
+      hasOutside: outside.isNotEmpty,
       more: occurrences.length - 3,
       onTap: () => onSelect(day),
     );
@@ -1010,6 +1043,7 @@ class _DayCell extends StatelessWidget {
     required this.dots,
     required this.hasPayment,
     required this.hasChore,
+    this.hasOutside = false,
     required this.more,
     required this.onTap,
   });
@@ -1031,6 +1065,9 @@ class _DayCell extends StatelessWidget {
 
   /// Há uma tarefa para fazer neste dia.
   final bool hasChore;
+
+  /// Há algo de um calendário de fora (a escola, o clube).
+  final bool hasOutside;
 
   /// Quantos eventos há além dos pontos (mostra-se "+N").
   final int more;
@@ -1086,6 +1123,14 @@ class _DayCell extends StatelessWidget {
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
                         for (final color in dots) _Dot(color: color),
+                        // Um traço, e não um ponto: vem de fora, só para ver.
+                        if (hasOutside)
+                          Container(
+                            width: 8,
+                            height: 3,
+                            margin: const EdgeInsets.all(2),
+                            color: context.kubico.area(KubicoArea.calendar).color,
+                          ),
                         if (hasChore)
                           Icon(Icons.check_rounded, size: 10, color: context.kubico.area(KubicoArea.chores).color),
                         // Um losango, e não um ponto: um pagamento não é um evento.

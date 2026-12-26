@@ -74,6 +74,10 @@ public class KubicoDbContext(DbContextOptions<KubicoDbContext> options) : DbCont
     public DbSet<Kubico.Domain.Pets.PetMeal> PetMeals => Set<Kubico.Domain.Pets.PetMeal>();
     public DbSet<Kubico.Domain.Polls.Poll> Polls => Set<Kubico.Domain.Polls.Poll>();
     public DbSet<Kubico.Domain.Polls.PollVote> PollVotes => Set<Kubico.Domain.Polls.PollVote>();
+    public DbSet<Kubico.Domain.Care.CareStay> CareStays => Set<Kubico.Domain.Care.CareStay>();
+    public DbSet<Kubico.Domain.Care.CareInfo> CareInfos => Set<Kubico.Domain.Care.CareInfo>();
+    public DbSet<OutsideCalendar> OutsideCalendars => Set<OutsideCalendar>();
+    public DbSet<OutsideEvent> OutsideEvents => Set<OutsideEvent>();
     public DbSet<Kubico.Domain.Planning.Responsibility> Responsibilities => Set<Kubico.Domain.Planning.Responsibility>();
     public DbSet<Kubico.Domain.Planning.WeeklyMeeting> WeeklyMeetings => Set<Kubico.Domain.Planning.WeeklyMeeting>();
     public DbSet<Kubico.Domain.School.SchoolCard> SchoolCards => Set<Kubico.Domain.School.SchoolCard>();
@@ -207,6 +211,7 @@ public class KubicoDbContext(DbContextOptions<KubicoDbContext> options) : DbCont
             e.Property(m => m.CalendarFeedToken).HasMaxLength(64);
             e.HasIndex(m => new { m.HouseholdId, m.UserId }).IsUnique();
             e.HasIndex(m => m.CalendarFeedToken).IsUnique();
+            e.HasIndex(m => m.AccessUntil);
             e.HasOne(m => m.Household).WithMany(h => h.Members).HasForeignKey(m => m.HouseholdId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne(m => m.User).WithMany(u => u.Memberships).HasForeignKey(m => m.UserId).OnDelete(DeleteBehavior.Cascade);
         });
@@ -217,6 +222,7 @@ public class KubicoDbContext(DbContextOptions<KubicoDbContext> options) : DbCont
             e.Property(i => i.Role).HasConversion<string>().HasMaxLength(20);
             e.Property(i => i.UsedCount).HasDefaultValue(0);
             e.HasIndex(i => i.Code).IsUnique();
+            e.HasOne<Kubico.Domain.Care.CareStay>().WithMany().HasForeignKey(i => i.StayId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne(i => i.Household).WithMany(h => h.Invites).HasForeignKey(i => i.HouseholdId).OnDelete(DeleteBehavior.Cascade);
         });
 
@@ -734,6 +740,45 @@ public class KubicoDbContext(DbContextOptions<KubicoDbContext> options) : DbCont
             e.HasKey(x => new { x.PollId, x.UserId });
             e.HasIndex(x => x.UserId);
             e.HasOne<User>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<Kubico.Domain.Care.CareStay>(e =>
+        {
+            e.Property(x => x.CaregiverName).HasMaxLength(100);
+            e.HasIndex(x => new { x.HouseholdId, x.EndsAt });
+            e.HasIndex(x => x.CaregiverUserId);
+            e.HasOne<Household>().WithMany().HasForeignKey(x => x.HouseholdId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<User>().WithMany().HasForeignKey(x => x.CaregiverUserId).OnDelete(DeleteBehavior.SetNull);
+        });
+
+        modelBuilder.Entity<Kubico.Domain.Care.CareInfo>(e =>
+        {
+            e.HasKey(x => x.HouseholdId);
+            e.HasOne<Household>().WithOne().HasForeignKey<Kubico.Domain.Care.CareInfo>(x => x.HouseholdId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<OutsideCalendar>(e =>
+        {
+            e.Property(x => x.Name).HasMaxLength(OutsideCalendar.MaxName);
+            e.Property(x => x.Visibility).HasConversion<string>().HasMaxLength(20);
+            e.HasIndex(x => x.HouseholdId);
+            e.HasIndex(x => x.NextCheckAt);
+            e.HasIndex(x => x.OwnerUserId);
+            e.HasIndex(x => x.MemberUserId);
+            e.HasOne<Household>().WithMany().HasForeignKey(x => x.HouseholdId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<User>().WithMany().HasForeignKey(x => x.OwnerUserId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<User>().WithMany().HasForeignKey(x => x.MemberUserId).OnDelete(DeleteBehavior.Cascade);
+            // Um que não é da casa tem sempre dono, e um da casa nunca.
+            e.ToTable(t => t.HasCheckConstraint("CK_OutsideCalendars_Owner", "(\"Visibility\" = 'Household') = (\"OwnerUserId\" IS NULL)"));
+        });
+
+        modelBuilder.Entity<OutsideEvent>(e =>
+        {
+            e.Property(x => x.Title).HasMaxLength(200);
+            e.Property(x => x.Location).HasMaxLength(200);
+            e.HasIndex(x => new { x.CalendarId, x.StartsAt });
+            e.HasIndex(x => new { x.CalendarId, x.StartDate });
+            e.HasOne<OutsideCalendar>().WithMany().HasForeignKey(x => x.CalendarId).OnDelete(DeleteBehavior.Cascade);
         });
 
         modelBuilder.Entity<Kubico.Domain.Planning.Responsibility>(e =>

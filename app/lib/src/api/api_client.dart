@@ -193,9 +193,15 @@ class ApiClient {
       HouseholdDetails.fromJson(await _send('GET', '/api/households/$householdId'));
 
   /// Um convite com este papel. [maxUses]: quantas pessoas podem entrar com ele (por omissão, uma).
-  Future<Invite> createInvite(String householdId, HouseholdRole role, {int? maxUses}) async => Invite.fromJson(
-    await _send('POST', '/api/households/$householdId/invites', body: {'role': role.apiValue, 'maxUses': ?maxUses}),
-  );
+  /// [accessUntil]: só para convidados, a hora a que quem entrar com ele sai da casa.
+  Future<Invite> createInvite(String householdId, HouseholdRole role, {int? maxUses, DateTime? accessUntil}) async =>
+      Invite.fromJson(
+        await _send(
+          'POST',
+          '/api/households/$householdId/invites',
+          body: {'role': role.apiValue, 'maxUses': ?maxUses, 'accessUntil': ?accessUntil?.toUtc().toIso8601String()},
+        ),
+      );
 
   /// Os convites que ainda servem (só para quem gere os membros).
   Future<List<Invite>> getInvites(String householdId) async => [
@@ -265,6 +271,7 @@ class ApiClient {
     final memories = json['memories'];
     return TodayBundle(
       meetingDue: json['meetingDue'] as bool? ?? false,
+      care: [for (final s in json['care'] as List? ?? const []) CareStay.fromJson(s as Map<String, dynamic>)],
       checkIns: checkIns == null ? null : _readable(checkIns, CheckIn.fromJson),
       medications: medications == null ? null : _readable(medications, DoseInfo.fromJson),
       school: school == null ? null : _readable(school, Student.fromJson),
@@ -314,6 +321,15 @@ class ApiClient {
   Future<Member> updateMemberRole(String householdId, String userId, HouseholdRole role) async => Member.fromJson(
     await _send('PUT', '/api/households/$householdId/members/$userId/role', body: {'role': role.apiValue})
         as Map<String, dynamic>,
+  );
+
+  /// Marca, muda ou tira (null) o fim do acesso de um convidado.
+  Future<Member> setAccessUntil(String householdId, String userId, DateTime? until) async => Member.fromJson(
+    await _send(
+      'PUT',
+      '/api/households/$householdId/members/$userId/access-until',
+      body: {'until': until?.toUtc().toIso8601String()},
+    ) as Map<String, dynamic>,
   );
 
   /// Tira alguém da casa (só administradores). Um perfil de criança é apagado.
@@ -871,6 +887,61 @@ class ApiClient {
   );
 
   // --- Quem trata do quê e a reunião da semana ---
+
+  // --- Fica com as crianças ---
+
+  Future<Care> getCare(String householdId) async =>
+      Care.fromJson(await _send('GET', '/api/households/$householdId/care') as Map<String, dynamic>);
+
+  Future<void> saveCareInfo(String householdId, CareInfo info) =>
+      _send('PUT', '/api/households/$householdId/care/info', body: info.toJson());
+
+  Future<void> saveStay(String householdId, CareStay stay, {required bool isNew}) => _send(
+    isNew ? 'POST' : 'PUT',
+    '/api/households/$householdId/care/stays${isNew ? '' : '/${stay.id}'}',
+    body: stay.toJson(),
+  );
+
+  Future<void> deleteStay(String householdId, String id) =>
+      _send('DELETE', '/api/households/$householdId/care/stays/$id');
+
+  /// Um convite para quem fica: entra como convidado, já ligado à marcação, e sai quando ela acabar.
+  Future<Invite> inviteCaregiver(String householdId, String stayId) async => Invite.fromJson(
+    await _send('POST', '/api/households/$householdId/care/stays/$stayId/invite') as Map<String, dynamic>,
+  );
+
+  /// A folha. Nunca fica guardada no aparelho (ver `ResponseCache`).
+  Future<CareSheet> getCareSheet(String householdId, String stayId) async => CareSheet.fromJson(
+    await _send('GET', '/api/households/$householdId/care/stays/$stayId/sheet') as Map<String, dynamic>,
+  );
+
+  // --- Calendários de fora ---
+
+  Future<List<OutsideCalendar>> getOutsideCalendars(String householdId) async => [
+    for (final c in await _send('GET', '/api/households/$householdId/outside-calendars') as List)
+      OutsideCalendar.fromJson(c as Map<String, dynamic>),
+  ];
+
+  /// Junta ou muda um calendário de fora; ao mudar, [url] a null deixa o que lá está.
+  Future<void> saveOutsideCalendar(
+    String householdId, {
+    required String id,
+    required bool isNew,
+    required String name,
+    String? url,
+    String? memberUserId,
+    EventVisibility visibility = EventVisibility.household,
+  }) => _send(
+    isNew ? 'POST' : 'PUT',
+    '/api/households/$householdId/outside-calendars${isNew ? '' : '/$id'}',
+    body: {'id': id, 'name': name, 'url': ?url, 'memberUserId': memberUserId, 'visibility': visibility.apiValue},
+  );
+
+  Future<void> refreshOutsideCalendar(String householdId, String id) =>
+      _send('POST', '/api/households/$householdId/outside-calendars/$id/refresh');
+
+  Future<void> deleteOutsideCalendar(String householdId, String id) =>
+      _send('DELETE', '/api/households/$householdId/outside-calendars/$id');
 
   Future<Responsibilities> getResponsibilities(String householdId) async => Responsibilities.fromJson(
     await _send('GET', '/api/households/$householdId/responsibilities/') as Map<String, dynamic>,

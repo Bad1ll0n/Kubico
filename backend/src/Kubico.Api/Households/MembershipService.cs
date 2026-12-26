@@ -23,6 +23,7 @@ public class MembershipService(
     CalendarSyncService calendarSync,
     CalendarSecrets secrets,
     ActivityLog activity,
+    Microsoft.AspNetCore.DataProtection.IDataProtectionProvider protection,
     ILogger<MembershipService> logger,
     TimeProvider clock)
 {
@@ -95,6 +96,11 @@ public class MembershipService(
             topic.UserId = null;
             topic.UpdatedAt = now;
         }
+
+        await Care.CareEndpoints.ForgetMemberAsync(db, protection, householdId, userId, now, ct);
+        // Os calendários de fora que eram dele, ou de que só ele via o conteúdo (as ocorrências vão em cascata).
+        db.OutsideCalendars.RemoveRange(await db.OutsideCalendars
+            .Where(c => c.HouseholdId == householdId && (c.OwnerUserId == userId || c.MemberUserId == userId)).ToListAsync(ct));
 
         db.MemberAbsences.RemoveRange(
             await db.MemberAbsences.Where(a => a.HouseholdId == householdId && a.UserId == userId).ToListAsync(ct));
@@ -190,6 +196,24 @@ public class MembershipService(
         }
 
         await notifier.MemberDeleted(householdId, userId, ct);
+    }
+
+    /// <summary>Tira os convidados cujo acesso já acabou. Um de cada vez: se um falhar, os outros saem na mesma.</summary>
+    public async Task<bool> RemoveExpiredAsync(Guid householdId, Guid userId, CancellationToken ct)
+    {
+        var now = clock.GetUtcNow();
+        await MemberEndpoints.LockHouseholdAsync(db, householdId, ct);
+        var membership = await db.Memberships.Include(m => m.User)
+            .SingleOrDefaultAsync(m => m.HouseholdId == householdId && m.UserId == userId && m.AccessUntil <= now, ct);
+        if (membership is null)
+        {
+            db.ChangeTracker.Clear();
+            return false;
+        }
+
+        activity.Capture(householdId, userId, null, "saiu da casa: o acesso acabou", undoable: false);
+        await RemoveAsync(membership, ct);
+        return true;
     }
 
     /// <summary>

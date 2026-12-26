@@ -71,6 +71,7 @@ public sealed class KubicoApiFactory : WebApplicationFactory<Program>
         builder.UseSetting("Maintenance:Enabled", "false");
         builder.UseSetting("Reminders:Enabled", "false");
         builder.UseSetting("SmartHome:Enabled", "false");
+        builder.UseSetting("OutsideCalendars:Enabled", "false");
 
         // O limite de pedidos por IP desliga-se aqui (todos os testes vêm do mesmo "IP"); RateLimitTests liga-o.
         builder.UseSetting("RateLimiting:Enabled", "false");
@@ -101,6 +102,7 @@ public sealed class KubicoApiFactory : WebApplicationFactory<Program>
             services.AddSingleton<Kubico.Api.Shopping.IProductCatalog>(Products);
             services.AddSingleton<Kubico.Api.Assistant.IAssistant>(Assistant);
             services.AddSingleton<Kubico.Api.Home.IHomeAssistantClient>(HomeAssistant);
+            services.AddSingleton<Kubico.Api.Calendar.IOutsideCalendarReader>(OutsideCalendars);
             services.AddSingleton<Kubico.Api.Common.IEmailSender>(Emails);
         });
     }
@@ -113,6 +115,9 @@ public sealed class KubicoApiFactory : WebApplicationFactory<Program>
 
     /// <summary>O assistente dos testes (não chama o Claude).</summary>
     public FakeAssistant Assistant { get; } = new();
+
+    /// <summary>Os calendários de fora dos testes (não vai à internet).</summary>
+    public FakeOutsideCalendars OutsideCalendars { get; } = new();
 
     /// <summary>O Home Assistant dos testes.</summary>
     public FakeHomeAssistant HomeAssistant { get; } = new();

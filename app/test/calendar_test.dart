@@ -136,6 +136,7 @@ Map<String, dynamic> _calendar({required bool withDentist}) => {
 class _FakeApi {
   /// Os pagamentos que vencem no intervalo (fase 5E).
   List<Map<String, dynamic>> payments = [];
+  List<Map<String, dynamic>> outside = [];
 
   /// As tarefas com prazo, quem está fora e os lembretes escolhidos por quem pergunta (fase 5G).
   List<Map<String, dynamic>> chores = [];
@@ -221,6 +222,7 @@ class _FakeApi {
         'events': [...calendar['events'] as List, for (final (event, _) in extra) event],
         'occurrences': [...calendar['occurrences'] as List, for (final (_, occurrence) in extra) occurrence],
         'payments': payments,
+        'outside': outside,
         'chores': chores,
         'absences': absences,
         'myReminders': myReminders,
@@ -397,6 +399,46 @@ void main() {
     expect(find.text('Ginásio'), findsNothing);
   });
 
+  testWidgets('os calendários de fora aparecem no mês, no dia e na semana, conforme quem se escolhe', (tester) async {
+    final api = _FakeApi()
+      ..outside = [
+        {
+          'title': 'Visita de estudo',
+          'startsAt': _at(11, 11, 9),
+          'endsAt': _at(11, 11, 12),
+          'location': 'Museu',
+          'userId': 'kid',
+          'calendar': 'Escola',
+        },
+        {'title': 'Feira', 'startDate': '2026-11-11', 'endDate': '2026-11-11', 'calendar': 'Junta'},
+        {
+          'title': 'Turno',
+          'startsAt': _at(11, 11, 14),
+          'endsAt': _at(11, 11, 22),
+          'userId': 'dad',
+          'calendar': 'Trabalho',
+        },
+      ];
+    await CalendarPeople.choose('dad', (personId: 'dad', wholeHouse: true));
+    await _pump(tester, api, HouseholdRole.adult, me: 'dad');
+    await tester.tap(find.text('11').first);
+    await tester.pumpAndSettle();
+    expect(find.text('Turno'), findsOneWidget);
+    expect(find.text('Visita de estudo'), findsNothing, reason: 'em "Eu" só o que me diz respeito');
+
+    await tester.tap(find.text('Casa'));
+    await tester.pumpAndSettle();
+    expect(find.text('Visita de estudo'), findsOneWidget);
+    expect(find.text('09:00–12:00 · Rita · Museu · Escola'), findsOneWidget);
+    expect(find.text('Dia todo · Junta'), findsOneWidget);
+    expect(find.bySemanticsLabel(RegExp('11 de novembro.*Feira')), findsWidgets);
+
+    await tester.tap(find.text('Semana'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Feira'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('mostra boleias, conflitos e feriados; os convidados só veem', (tester) async {
     final api = _FakeApi();
     await _pump(tester, api, HouseholdRole.guest);
@@ -478,14 +520,17 @@ void main() {
   testWidgets('as crianças não têm endereço para subscrever o calendário fora da app', (tester) async {
     await _pump(tester, _FakeApi(), HouseholdRole.child);
 
-    expect(find.byTooltip('Ver noutros calendários'), findsNothing);
+    expect(find.byTooltip('Outros calendários'), findsNothing);
   });
 
   testWidgets('os outros membros veem o endereço para subscrever noutros calendários e podem trocá-lo', (tester) async {
     final api = _FakeApi();
     await _pump(tester, api, HouseholdRole.guest);
 
-    await tester.tap(find.byTooltip('Ver noutros calendários'));
+    await tester.tap(find.byTooltip('Outros calendários'));
+    await tester.pumpAndSettle();
+    expect(find.text('Juntar o da escola, do clube…'), findsOneWidget);
+    await tester.tap(find.text('Ver este noutra app'));
     await tester.pumpAndSettle();
     expect(find.text('https://api.kubico.test/api/calendar-feeds/segredo-1.ics'), findsOneWidget);
 

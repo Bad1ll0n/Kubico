@@ -31,7 +31,8 @@ public sealed record TodayDto(
     object? Pets = null,
     object? Polls = null,
     object? Memories = null,
-    bool MeetingDue = false);
+    bool MeetingDue = false,
+    object? Care = null);
 
 public static class TodayEndpoints
 {
@@ -102,7 +103,7 @@ public static class TodayEndpoints
             : await Budget.BudgetEndpoints.GoalsAsync(db, householdId, me, ct);
         var medications = audience == CalendarEndpoints.HouseholdAudience
             ? null
-            : await Health.HealthEndpoints.TodayForAsync(db, householdId, me, myRole, today, ct);
+            : await Health.HealthEndpoints.TodayForAsync(db, householdId, me, myRole, today, clock.GetUtcNow(), ct);
         // A escola de hoje: a minha e, para os adultos, a das crianças.
         var school = audience == CalendarEndpoints.HouseholdAudience
             ? null
@@ -121,9 +122,14 @@ public static class TodayEndpoints
         var meetingDue = audience != CalendarEndpoints.HouseholdAudience && myRole.CanManageContent()
             && await Planning.MeetingEndpoints.IsDueTodayAsync(db, house, today, ct);
 
+        // Quem fica com as crianças, desde a véspera: a própria pessoa e os adultos.
+        var care = audience == CalendarEndpoints.HouseholdAudience
+            ? null
+            : await Care.CareEndpoints.TodayForAsync(db, householdId, me, myRole, clock.GetUtcNow(), ct);
+
         return Results.Ok(new TodayDto(
             details, Value(absences) ?? Array.Empty<object>(), Value(chores), Value(calendar), Value(lists), Value(rewards), notes, payments,
-            Value(wall), Value(checkIns), medications, savings, school, pets, polls, memories, meetingDue));
+            Value(wall), Value(checkIns), medications, savings, school, pets, polls, memories, meetingDue, care));
     }
 
     /// <summary>O conteúdo de uma resposta 200; null para as outras (sem acesso à área).</summary>

@@ -8,11 +8,18 @@ namespace Kubico.Api.Common;
 /// Ponto único para verificar se um utilizador pertence a um agregado e com que papel.
 /// Todos os endpoints de dados partilhados passam por aqui.
 /// </summary>
-public class HouseholdAccess(KubicoDbContext db)
+public class HouseholdAccess(KubicoDbContext db, TimeProvider clock)
 {
+    /// <summary>A pessoa na casa; um convidado cujo acesso já acabou não conta, mesmo que ainda não tenha sido tirado.</summary>
+    private IQueryable<Membership> Current(Guid userId, Guid householdId)
+    {
+        var now = clock.GetUtcNow();
+        return db.Memberships.Where(m => m.UserId == userId && m.HouseholdId == householdId
+            && (m.AccessUntil == null || m.AccessUntil > now));
+    }
+
     public Task<HouseholdRole?> GetRoleAsync(Guid userId, Guid householdId, CancellationToken ct) =>
-        db.Memberships
-            .Where(m => m.UserId == userId && m.HouseholdId == householdId)
+        Current(userId, householdId)
             .Select(m => (HouseholdRole?)m.Role)
             .SingleOrDefaultAsync(ct);
 
@@ -47,8 +54,7 @@ public class HouseholdAccess(KubicoDbContext db)
         Guid userId, Guid householdId, HouseholdModule module, ModuleAccess needed, CancellationToken ct)
     {
         // O papel e a permissão escolhida para esse papel numa só consulta (antes eram duas em cada pedido).
-        var membership = await db.Memberships
-            .Where(m => m.UserId == userId && m.HouseholdId == householdId)
+        var membership = await Current(userId, householdId)
             .Select(m => new
             {
                 m.Role,

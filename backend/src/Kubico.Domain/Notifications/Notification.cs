@@ -85,6 +85,9 @@ public enum NotificationKind
 
     /// <summary>Está na hora da reunião da semana (para os adultos).</summary>
     MeetingReminder = 27,
+
+    /// <summary>Ficas com as crianças: quando, e a folha com o que é preciso saber.</summary>
+    CareStay = 28,
 }
 
 /// <summary>

@@ -23,6 +23,12 @@ public class Membership : IVersioned
     public DateTimeOffset JoinedAt { get; set; }
 
     /// <summary>
+    /// Até quando está na casa (só convidados: a avó que fica duas semanas). Passada a hora, o <c>HouseholdAccess</c> já
+    /// não a deixa ver nada e o <c>ReminderService</c> tira-a. Null: sem fim.
+    /// </summary>
+    public DateTimeOffset? AccessUntil { get; set; }
+
+    /// <summary>
     /// Segredo do endereço pessoal para subscrever o calendário da casa (Google, Outlook, Apple). Null = sem endereço.
     /// </summary>
     public string? CalendarFeedToken { get; set; }

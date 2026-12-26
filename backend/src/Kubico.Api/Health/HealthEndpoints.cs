@@ -26,7 +26,7 @@ public record HealthCard(
     [property: StringLength(40)] string? HealthNumber = null,
     [property: StringLength(1000)] string? Notes = null);
 
-public record HealthCardRequest(HealthCard Card, bool SharedWithAdults = false);
+public record HealthCardRequest([property: Required] HealthCard Card, bool SharedWithAdults = false);
 
 public record MedicationRequest(
     Guid? Id,
@@ -78,10 +78,12 @@ public static class HealthEndpoints
     }
 
     /// <summary>Quem está na casa e o que cada um pode fazer à saúde do outro.</summary>
-    private sealed record People(Guid Viewer, HouseholdRole ViewerRole, Dictionary<Guid, HouseholdRole> Roles, HashSet<Guid> Shared)
+    private sealed record People(Guid Viewer, HouseholdRole ViewerRole, Dictionary<Guid, HouseholdRole> Roles, HashSet<Guid> Shared, HashSet<Guid> InCare)
     {
         public bool CanSee(Guid person) =>
             person == Viewer
+            // Quem fica com as crianças vê a saúde delas (sem a mudar) e marca as tomas, enquanto fica.
+            || InCare.Contains(person) && Roles.GetValueOrDefault(person) is HouseholdRole.Child
             || Roles.TryGetValue(person, out var role) && ViewerRole.CanManageContent()
                 && (role is HouseholdRole.Child || Shared.Contains(person));
 
@@ -90,7 +92,7 @@ public static class HealthEndpoints
             && (person == Viewer ? role is not HouseholdRole.Child : ViewerRole.CanManageContent() && role is HouseholdRole.Child);
     }
 
-    private static async Task<People> PeopleAsync(KubicoDbContext db, Guid householdId, Guid viewer, HouseholdRole role, CancellationToken ct)
+    private static async Task<People> PeopleAsync(KubicoDbContext db, Guid householdId, Guid viewer, HouseholdRole role, DateTimeOffset now, CancellationToken ct)
     {
         var roles = await db.Memberships.AsNoTracking().Where(m => m.HouseholdId == householdId)
             .ToDictionaryAsync(m => m.UserId, m => m.Role, ct);
@@ -98,7 +100,7 @@ public static class HealthEndpoints
             .Where(h => h.HouseholdId == householdId && h.SharedWithAdults)
             .Select(h => h.UserId)
             .ToListAsync(ct);
-        return new People(viewer, role, roles, [.. shared]);
+        return new People(viewer, role, roles, [.. shared], await Care.CareEndpoints.ChildrenInCareOfAsync(db, householdId, viewer, now, ct));
     }
 
     private static async Task<IResult> GetHealth(
@@ -112,7 +114,7 @@ public static class HealthEndpoints
             return error;
         }
 
-        var people = await PeopleAsync(db, householdId, userId, role!.Value, ct);
+        var people = await PeopleAsync(db, householdId, userId, role!.Value, clock.GetUtcNow(), ct);
         var visible = people.Roles.Keys.Where(people.CanSee).ToList();
         var profiles = await db.HealthProfiles.AsNoTracking()
             .Where(h => h.HouseholdId == householdId && visible.Contains(h.UserId))
@@ -157,17 +159,17 @@ public static class HealthEndpoints
 
     /// <summary>
     /// As tomas de hoje que são comigo, para o Hoje: as minhas e, para os adultos, as das crianças da casa (não as dos
-    /// outros adultos, mesmo que partilhem a ficha).
+    /// outros adultos, mesmo que partilhem a ficha) ou, para quem fica com elas, as dessas crianças.
     /// </summary>
     public static async Task<List<DoseDto>> TodayForAsync(
-        KubicoDbContext db, Guid householdId, Guid userId, HouseholdRole role, DateOnly today, CancellationToken ct)
+        KubicoDbContext db, Guid householdId, Guid userId, HouseholdRole role, DateOnly today, DateTimeOffset now, CancellationToken ct)
     {
         var children = role.CanManageContent()
             ? await db.Memberships.AsNoTracking()
                 .Where(m => m.HouseholdId == householdId && m.Role == HouseholdRole.Child)
                 .Select(m => m.UserId)
                 .ToListAsync(ct)
-            : [];
+            : [.. await Care.CareEndpoints.ChildrenInCareOfAsync(db, householdId, userId, now, ct)];
         var medications = await db.Medications.AsNoTracking()
             .Where(m => m.HouseholdId == householdId && (m.UserId == userId || children.Contains(m.UserId)))
             .ToListAsync(ct);
@@ -186,7 +188,7 @@ public static class HealthEndpoints
             return error;
         }
 
-        var people = await PeopleAsync(db, householdId, me, role!.Value, ct);
+        var people = await PeopleAsync(db, householdId, me, role!.Value, clock.GetUtcNow(), ct);
         if (!people.CanSee(userId))
         {
             return Results.NotFound();
@@ -225,7 +227,7 @@ public static class HealthEndpoints
             return error;
         }
 
-        var people = await PeopleAsync(db, householdId, me, role!.Value, ct);
+        var people = await PeopleAsync(db, householdId, me, role!.Value, clock.GetUtcNow(), ct);
         if (!people.CanSee(userId))
         {
             return Results.NotFound();
@@ -267,7 +269,7 @@ public static class HealthEndpoints
         Guid householdId, Guid medicationId, MedicationRequest request, ClaimsPrincipal principal, KubicoDbContext db,
         HouseholdAccess access, HouseholdNotifier notifier, TimeProvider clock, CancellationToken ct)
     {
-        var (medication, people, error) = await FindAsync(householdId, medicationId, principal, db, access, ct);
+        var (medication, people, error) = await FindAsync(householdId, medicationId, principal, db, access, clock, ct);
         if (error is not null)
         {
             return error;
@@ -291,9 +293,9 @@ public static class HealthEndpoints
 
     private static async Task<IResult> DeleteMedication(
         Guid householdId, Guid medicationId, ClaimsPrincipal principal, KubicoDbContext db, HouseholdAccess access,
-        HouseholdNotifier notifier, CancellationToken ct)
+        HouseholdNotifier notifier, TimeProvider clock, CancellationToken ct)
     {
-        var (medication, people, error) = await FindAsync(householdId, medicationId, principal, db, access, ct);
+        var (medication, people, error) = await FindAsync(householdId, medicationId, principal, db, access, clock, ct);
         if (error is not null)
         {
             return error;
@@ -315,7 +317,7 @@ public static class HealthEndpoints
         Guid householdId, Guid medicationId, string dateText, string timeText, bool taken, ClaimsPrincipal principal,
         KubicoDbContext db, HouseholdAccess access, HouseholdNotifier notifier, TimeProvider clock, CancellationToken ct)
     {
-        var (medication, _, error) = await FindAsync(householdId, medicationId, principal, db, access, ct);
+        var (medication, _, error) = await FindAsync(householdId, medicationId, principal, db, access, clock, ct);
         if (error is not null)
         {
             return error;
@@ -364,7 +366,7 @@ public static class HealthEndpoints
 
     private static async Task<(Medication?, People?, IResult?)> FindAsync(
         Guid householdId, Guid medicationId, ClaimsPrincipal principal, KubicoDbContext db, HouseholdAccess access,
-        CancellationToken ct)
+        TimeProvider clock, CancellationToken ct)
     {
         var me = principal.GetUserId();
         var (role, error) = await access.RequireMemberAsync(me, householdId, ct);
@@ -374,7 +376,7 @@ public static class HealthEndpoints
         }
 
         var medication = await db.Medications.SingleOrDefaultAsync(m => m.Id == medicationId && m.HouseholdId == householdId, ct);
-        var people = await PeopleAsync(db, householdId, me, role!.Value, ct);
+        var people = await PeopleAsync(db, householdId, me, role!.Value, clock.GetUtcNow(), ct);
         // Quem não vê a ficha não sabe que o medicamento existe.
         return medication is null || !people.CanSee(medication.UserId)
             ? (null, null, Results.NotFound())

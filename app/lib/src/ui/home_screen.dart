@@ -16,7 +16,9 @@ import '../shopping/shopping_repository.dart';
 import 'account_screen.dart' deferred as account;
 import 'activity_screen.dart' deferred as activity;
 import 'calendar_view.dart';
+import 'care_screen.dart' deferred as care;
 import 'chores_view.dart';
+import 'dates_pt.dart';
 import 'deferred.dart';
 import 'design/brand.dart';
 import 'design/components.dart';
@@ -172,7 +174,7 @@ class _HomeScreenState extends State<HomeScreen> {
       () => homearea.HomeAreaScreen(household: household, initialTab: tab),
     );
     switch (hit.kind) {
-      case SearchKind.event:
+      case SearchKind.event || SearchKind.outside:
         _show(HouseholdModule.calendar);
         if (hit.date case final day?) setState(() => _foundDay = (day: day, count: ++_searches));
       case SearchKind.chore:
@@ -229,7 +231,12 @@ class _HomeScreenState extends State<HomeScreen> {
         context: context,
         builder: (context) => AlertDialog(
           title: Text('Entrar em ${invite.householdName}?'.tr),
-          content: Text('Recebeste um convite para esta casa, com o papel de ${invite.role.label}.'.tr),
+          content: Text(
+            [
+              'Recebeste um convite para esta casa, com o papel de ${invite.role.label}.'.tr,
+              if (invite.accessUntil case final until?) 'O teu acesso acaba a ${formatFullDate(until)}.'.tr,
+            ].join('\n\n'),
+          ),
           actions: [
             TextButton(onPressed: () => Navigator.pop(context, false), child: Text('Agora não'.tr)),
             FilledButton(onPressed: () => Navigator.pop(context, true), child: Text('Entrar'.tr)),
@@ -444,6 +451,13 @@ class _HomeScreenState extends State<HomeScreen> {
         'Escola'.tr,
         () => pushDeferred<void>(context, school.loadLibrary, () => school.SchoolScreen(household: household)),
       ),
+      // As crianças não têm aqui nada; quem fica com elas vê a sua marcação e a folha.
+      if (household.role != HouseholdRole.child)
+        _menuItem(
+          Icons.child_care_rounded,
+          'Fica com as crianças'.tr,
+          () => pushDeferred<void>(context, care.loadLibrary, () => care.CareScreen(household: household)),
+        ),
       _menuItem(
         Icons.balance_rounded,
         'Quem trata do quê'.tr,

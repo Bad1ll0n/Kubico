@@ -15,7 +15,8 @@ enum SearchKind {
   pet('Pet', 'Animais'),
   school('School', 'Escola'),
   wall('Wall', 'Mural'),
-  memory('Memory', 'Memórias');
+  memory('Memory', 'Memórias'),
+  outside('Outside', 'Calendários de fora');
 
   const SearchKind(this.wire, this._label);
 

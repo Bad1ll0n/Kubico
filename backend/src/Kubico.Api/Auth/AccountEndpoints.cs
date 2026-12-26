@@ -258,6 +258,11 @@ public static class AccountEndpoints
                 .Select(r => new { Casa = Casa(r.HouseholdId), Assunto = r.Title ?? Planning.ResponsibilityEndpoints.Name(r.Topic) }),
             ReunioesDaSemana = (await db.WeeklyMeetings.AsNoTracking().Where(m => m.FinishedByUserId == userId).ToListAsync(ct))
                 .Select(m => new { Casa = Casa(m.HouseholdId), Semana = m.WeekOf, Combinado = m.Notes }),
+            FicarComAsCriancas = (await db.CareStays.AsNoTracking()
+                    .Where(s => s.CaregiverUserId == userId || s.CreatedByUserId == userId).ToListAsync(ct))
+                .Select(s => new { Casa = Casa(s.HouseholdId), QuemFica = s.CaregiverName, Inicio = s.StartsAt, Fim = s.EndsAt, Notas = s.CreatedByUserId == userId ? Care.CareEndpoints.NotesOf(s, protection) : null }),
+            CalendariosDeFora = (await db.OutsideCalendars.AsNoTracking().Where(c => c.CreatedByUserId == userId).ToListAsync(ct))
+                .Select(c => new { Casa = Casa(c.HouseholdId), Nome = c.Name, Endereco = Calendar.OutsideCalendarService.UrlOf(c, protection), CriadoEm = c.CreatedAt }),
             Recados = (await db.HouseNotes.AsNoTracking().Where(n => n.CreatedByUserId == userId).ToListAsync(ct))
                 .Select(n => new { Casa = Casa(n.HouseholdId), Recado = n.Text, CriadoEm = n.CreatedAt }),
             ReceitasCriadas = (await db.Recipes.AsNoTracking()

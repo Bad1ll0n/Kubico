@@ -12,6 +12,9 @@ namespace Kubico.Api.Households;
 
 public record UpdateMemberRoleRequest(HouseholdRole Role);
 
+/// <summary>Até quando um convidado está na casa; null: sem fim.</summary>
+public record MemberAccessRequest(DateTimeOffset? Until);
+
 public record TransferAdminRequest(Guid UserId);
 
 /// <summary>
@@ -28,6 +31,7 @@ public static class MemberEndpoints
 
         // Ações sensíveis: só com a sessão ativa (terminar a sessão corta-as logo).
         household.MapPut("/members/{userId:guid}/role", UpdateRole).RequireActiveSession();
+        household.MapPut("/members/{userId:guid}/access-until", UpdateAccessUntil).RequireActiveSession();
         household.MapDelete("/members/{userId:guid}", RemoveMember).RequireActiveSession();
         household.MapPost("/leave", Leave);
         household.MapPost("/transfer-admin", TransferAdmin).RequireActiveSession();
@@ -77,6 +81,8 @@ public static class MemberEndpoints
         }
 
         membership.Role = request.Role;
+        // Só os convidados têm fim marcado.
+        membership.AccessUntil = request.Role == HouseholdRole.Guest ? membership.AccessUntil : null;
         activity.Capture(householdId, principal.GetUserId(), null, $"mudou o papel de {membership.User.DisplayName} para {RoleLabel(request.Role)}", undoable: false);
         await db.SaveChangesAsync(ct);
         await CalendarFeedEndpoints.RevokeFeedsWithoutAccessAsync(db, access, householdId, ct);
@@ -85,6 +91,59 @@ public static class MemberEndpoints
         await notifier.MemberUpserted(householdId, dto, ct);
         return Results.Ok(dto);
     }
+
+    /// <summary>Marcar, mudar ou tirar o fim do acesso de um convidado (a ama deste verão).</summary>
+    private static async Task<IResult> UpdateAccessUntil(
+        Guid householdId,
+        Guid userId,
+        MemberAccessRequest request,
+        ClaimsPrincipal principal,
+        KubicoDbContext db,
+        ActivityLog activity,
+        HouseholdAccess access,
+        HouseholdNotifier notifier,
+        TimeProvider clock,
+        CancellationToken ct)
+    {
+        var me = principal.GetUserId();
+        var (_, error) = await access.RequireMemberAsync(me, householdId, ct, r => r.CanManageMembers());
+        if (error is not null)
+        {
+            return error;
+        }
+
+        await LockHouseholdAsync(db, householdId, ct);
+        var membership = await FindMember(db, householdId, userId, ct);
+        if (membership is null)
+        {
+            return Results.NotFound();
+        }
+
+        if (request.Until is { } until && InvalidEnd(until, membership.Role, clock.GetUtcNow()) is { } invalid)
+        {
+            return invalid;
+        }
+
+        membership.AccessUntil = request.Until?.ToUniversalTime();
+        activity.Capture(householdId, me, null,
+            request.Until is null
+                ? $"tirou o fim do acesso de {membership.User.DisplayName}"
+                : $"marcou o fim do acesso de {membership.User.DisplayName}",
+            undoable: false);
+        await db.SaveChangesAsync(ct);
+
+        var dto = ToDto(membership);
+        await notifier.MemberUpserted(householdId, dto, ct);
+        return Results.Ok(dto);
+    }
+
+    /// <summary>O fim do acesso só se marca a convidados, daqui para a frente e até um ano.</summary>
+    internal static IResult? InvalidEnd(DateTimeOffset until, HouseholdRole role, DateTimeOffset now) =>
+        role != HouseholdRole.Guest
+            ? Results.ValidationProblem(new Dictionary<string, string[]> { ["accessUntil"] = ["Só o acesso dos convidados tem fim marcado."] })
+            : until <= now || until > now.AddDays(366)
+                ? Results.ValidationProblem(new Dictionary<string, string[]> { ["accessUntil"] = ["Escolhe uma hora daqui para a frente, até um ano."] })
+                : null;
 
     /// <summary>Um administrador tira alguém da casa. Para sair a própria pessoa, usa-se <c>/leave</c>.</summary>
     private static async Task<IResult> RemoveMember(
@@ -238,5 +297,6 @@ public static class MemberEndpoints
     private static IResult Problem(string title, int statusCode) => Results.Problem(title: title, statusCode: statusCode);
 
     public static MemberDto ToDto(Membership m) =>
-        new(m.UserId, m.User.DisplayName, m.Role, m.Color, m.User.IsChildProfile, m.User.BirthDate, m.User.AvatarEmoji, m.User.PhotoVersion);
+        new(m.UserId, m.User.DisplayName, m.Role, m.Color, m.User.IsChildProfile, m.User.BirthDate, m.User.AvatarEmoji, m.User.PhotoVersion,
+            m.AccessUntil);
 }

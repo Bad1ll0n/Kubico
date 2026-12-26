@@ -31,6 +31,7 @@ public class ReminderService(
     NotificationService notifications,
     Realtime.HouseholdNotifier notifier,
     HouseholdAccess access,
+    Households.MembershipService memberships,
     TimeProvider clock,
     ILogger<ReminderService> logger)
 {
@@ -74,7 +75,7 @@ public class ReminderService(
         [
             EventRemindersAsync, ChoreRemindersAsync, MorningSummariesAsync, WeeklySummariesAsync, AllowanceRemindersAsync,
             HomeRemindersAsync, PaymentRemindersAsync, MedicationRemindersAsync,
-            SchoolRemindersAsync, ClosePollsAsync, MeetingRemindersAsync,
+            SchoolRemindersAsync, ClosePollsAsync, MeetingRemindersAsync, EndGuestAccessAsync,
         ];
         return EachAsync(kinds, kind => kind(now, ct), ct);
     }
@@ -118,6 +119,18 @@ public class ReminderService(
         {
             var poll = await db.Polls.Include(p => p.Votes).SingleOrDefaultAsync(p => p.Id == id && p.ClosedAt == null, ct);
             return poll is null ? 0 : await Polls.PollEndpoints.CloseAsync(db, notifications, notifier, poll, Guid.Empty, now, ct);
+        }, ct);
+    }
+
+    /// <summary>Os convidados com o acesso acabado saem da casa (até lá, o <see cref="HouseholdAccess"/> já não lhes mostra nada). Não é um aviso.</summary>
+    private async Task<int> EndGuestAccessAsync(DateTimeOffset now, CancellationToken ct)
+    {
+        var over = await db.Memberships.AsNoTracking().Where(m => m.AccessUntil <= now)
+            .Select(m => new { m.HouseholdId, m.UserId }).ToListAsync(ct);
+        return await EachAsync(over, async m =>
+        {
+            await memberships.RemoveExpiredAsync(m.HouseholdId, m.UserId, ct);
+            return 0;
         }, ct);
     }
 
@@ -335,7 +348,11 @@ public class ReminderService(
                 var what = medication.Dose is null ? medication.Name : $"{medication.Name} ({medication.Dose})";
                 var responsible = await db.Responsibilities.AnyAsync(
                     r => r.HouseholdId == medication.HouseholdId && r.Topic == ResponsibilityTopic.Health && r.UserId != null, ct);
-                if (!onTime && !(responsible && person.Role is HouseholdRole.Child))
+                // Quem está a ficar com a criança é quem lhe dá o medicamento: recebe primeiro, e os pais só se ficar por dar.
+                var caregivers = person.Role is HouseholdRole.Child
+                    ? await Care.CareEndpoints.CaregiversAtAsync(db, medication.HouseholdId, person.UserId, dueAt, ct)
+                    : [];
+                if (!onTime && !((responsible || caregivers.Count > 0) && person.Role is HouseholdRole.Child))
                 {
                     continue;
                 }
@@ -349,7 +366,11 @@ public class ReminderService(
                     var adults = members.Where(m => m.Role.CanManageContent()).Select(m => m.UserId).ToList();
                     if (now < dueAt + MedicationBackup)
                     {
-                        adults = await OwnerOrAllAsync(household, ResponsibilityTopic.Health, adults, now, ct);
+                        adults = caregivers.Count > 0 ? caregivers : await OwnerOrAllAsync(household, ResponsibilityTopic.Health, adults, now, ct);
+                    }
+                    else
+                    {
+                        adults = [.. adults.Union(caregivers)];
                     }
 
                     sent += await SendAsync(

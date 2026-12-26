@@ -26,6 +26,9 @@ public enum SearchKind
     School,
     Wall,
     Memory,
+
+    /// <summary>Um evento de um calendário de fora: abre o calendário nesse dia.</summary>
+    Outside,
 }
 
 public record SearchRequest([property: Required, StringLength(100, MinimumLength = 1)] string Query);
@@ -109,6 +112,15 @@ public static class SearchEndpoints
         if ((await SeesAsync(HouseholdModule.Calendar)).Sees)
         {
             await AddEventsAsync();
+            // Uma coisa que se repete é uma só resposta: a próxima vez ou, se já acabou, a última.
+            foreach (var same in (await OutsideCalendarEndpoints.OpenEventsAsync(db, householdId, me, ct)).GroupBy(x => (x.Calendar.Id, x.Event.Title)))
+            {
+                var (hit, day, at, past) = same.Select(x => WhenOutside(x.Event)).OrderBy(w => w.Past)
+                    .ThenBy(w => w.Past ? -w.Date.DayNumber : w.Date.DayNumber).ThenBy(w => w.Time).First();
+                var calendar = same.First().Calendar;
+                Add(new(SearchKind.Outside, hit.Id, hit.Title!, calendar.Name, day, at, UserId: calendar.MemberUserId, IsDone: past),
+                    hit.Location, NameOf(calendar.MemberUserId));
+            }
         }
 
         if ((await SeesAsync(HouseholdModule.Chores)).Sees)
@@ -226,6 +238,17 @@ public static class SearchEndpoints
                 Add(new(SearchKind.Event, e.Id, e.Title, e.Location, date, time, UserId: e.ParticipantUserIds is [var only] ? only : null, IsDone: past),
                     [e.Notes, .. e.ParticipantUserIds.Select(p => NameOf(p))]);
             }
+        }
+
+        (OutsideEvent Event, DateOnly Date, TimeOnly? Time, bool Past) WhenOutside(OutsideEvent e)
+        {
+            if (e.StartDate is { } start)
+            {
+                return (e, start, null, e.EndDate < today);
+            }
+
+            var local = TimeZoneInfo.ConvertTime(e.StartsAt!.Value, household.TimeZone).DateTime;
+            return (e, DateOnly.FromDateTime(local), TimeOnly.FromDateTime(local), e.EndsAt < now);
         }
 
         (CalendarEvent Event, DateOnly Date, TimeOnly? Time, bool Past) When(CalendarEvent e)

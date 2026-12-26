@@ -100,7 +100,9 @@ public record CalendarDto(
     IReadOnlyList<DueChoreDto>? Chores = null,
     IReadOnlyList<AbsenceDto>? Absences = null,
     // Os lembretes que quem pergunta escolheu para si, por evento. Nunca vão no evento, que segue para a casa toda.
-    IReadOnlyDictionary<Guid, IReadOnlyList<int>>? MyReminders = null);
+    IReadOnlyDictionary<Guid, IReadOnlyList<int>>? MyReminders = null,
+    // Os calendários de fora (a escola, o clube): só para ver, também não são eventos (fase 7).
+    IReadOnlyList<OutsideEventDto>? Outside = null);
 
 public static class CalendarEndpoints
 {
@@ -234,7 +236,8 @@ public static class CalendarEndpoints
             open.Select(x => x.Item.Event).DistinctBy(e => e.Id)
                 .Select(e => (e.Id, Choice: EventReminder.For(e, reminders)))
                 .Where(x => x.Choice is not null)
-                .ToDictionary(x => x.Id, IReadOnlyList<int> (x) => x.Choice!.Minutes)));
+                .ToDictionary(x => x.Id, IReadOnlyList<int> (x) => x.Choice!.Minutes),
+            await OutsideCalendarEndpoints.BetweenAsync(db, householdId, viewing, first, last, zone, language, ct)));
     }
 
     /// <summary>Os lembretes que esta pessoa escolheu para si nesta casa, por evento.</summary>

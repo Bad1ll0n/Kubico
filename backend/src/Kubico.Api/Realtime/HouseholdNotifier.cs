@@ -59,6 +59,7 @@ public static class HouseholdEvents
     public const string HomeChanged = "HomeChanged";
     public const string PollsChanged = "PollsChanged";
     public const string PlanningChanged = "PlanningChanged";
+    public const string CareChanged = "CareChanged";
     public const string PetsChanged = "PetsChanged";
     public const string WallChanged = "WallChanged";
     public const string CheckInsChanged = "CheckInsChanged";
@@ -194,6 +195,10 @@ public class HouseholdNotifier(IHubContext<HouseholdHub> hub, HouseholdGroups gr
     public Task MyCalendarChanged(Guid householdId, Guid userId) =>
         User(userId).SendAsync(HouseholdEvents.CalendarChanged, householdId, AfterCommit());
 
+    /// <summary>Mudou um calendário de fora: só quem o vê volta a ler. Não pede uma sincronização, que ele não vai para lado nenhum.</summary>
+    public Task OutsideCalendarsChanged(Guid householdId, Guid? onlyFor) =>
+        onlyFor is { } owner ? MyCalendarChanged(householdId, owner) : CalendarChanged(householdId);
+
     private Task CalendarChanged(Guid householdId) =>
         Area(householdId, HouseholdModule.Calendar).SendAsync(HouseholdEvents.CalendarChanged, householdId, AfterCommit());
 
@@ -303,6 +308,10 @@ public class HouseholdNotifier(IHubContext<HouseholdHub> hub, HouseholdGroups gr
     /// <summary>Mudou quem trata de um assunto, ou a reunião da semana (sem dados).</summary>
     public Task PlanningChanged(Guid householdId, CancellationToken ct) =>
         Group(householdId).SendAsync(HouseholdEvents.PlanningChanged, householdId, AfterCommit());
+
+    /// <summary>Mudou quem fica com as crianças, ou a folha (sem dados: quem pode ver volta a pedir).</summary>
+    public Task CareChanged(Guid householdId, CancellationToken ct) =>
+        Group(householdId).SendAsync(HouseholdEvents.CareChanged, householdId, AfterCommit());
 
     /// <summary>Mudou um animal: os dados, um cuidado ou uma refeição (sem dados; é da área Casa).</summary>
     public Task PetsChanged(Guid householdId, CancellationToken ct) =>

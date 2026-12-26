@@ -48,7 +48,8 @@ abstract final class RoomStatus {
       final event = calendar.events[o.eventId];
       return event != null && (event.isForWholeHouse || event.concerns(me));
     }).length;
-    return _of(events, '$events hoje'.tr, 'dia livre'.tr);
+    final outside = calendar.outsideOn(today).where((event) => event.userId == null || event.userId == me).length;
+    return _of(events + outside, '${events + outside} hoje'.tr, 'dia livre'.tr);
   }
 
   static RoomState rewards(RewardsOverview overview, {required String? me}) {

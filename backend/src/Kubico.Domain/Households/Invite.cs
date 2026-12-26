@@ -21,6 +21,12 @@ public class Invite
     /// <summary>Quantas já entraram com ele.</summary>
     public int UsedCount { get; set; }
 
+    /// <summary>Quem entrar com ele fica na casa só até esta hora (convidados); null: sem fim.</summary>
+    public DateTimeOffset? AccessUntil { get; set; }
+
+    /// <summary>Feito para quem fica com as crianças: ao entrar, fica ligado a essa marcação.</summary>
+    public Guid? StayId { get; set; }
+
     public bool IsExpired(DateTimeOffset now) => now >= ExpiresAt;
 
     public bool IsUsedUp => MaxUses is { } max && UsedCount >= max;

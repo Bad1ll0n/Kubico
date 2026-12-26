@@ -238,7 +238,7 @@ class _KitchenPanelScreenState extends State<KitchenPanelScreen> {
       if (data.calendar != null)
         _Tile(
           room: HouseRoomKind.calendar,
-          lit: data.calendar!.on(today).isNotEmpty,
+          lit: data.calendar!.on(today).isNotEmpty || data.calendar!.outsideOn(today).isNotEmpty,
           title: 'Agenda'.tr,
           child: _Agenda(calendar: data.calendar!, details: data.details, today: today, tomorrow: tomorrow),
         ),
@@ -391,7 +391,7 @@ class _Agenda extends StatelessWidget {
           padding: const EdgeInsets.only(top: 8, bottom: 4),
           child: Text(label.toUpperCase(), style: theme.textTheme.labelLarge?.copyWith(letterSpacing: 1)),
         ),
-        if (occurrences.isEmpty)
+        if (occurrences.isEmpty && calendar.outsideOn(date).isEmpty)
           Text(
             'Nada marcado.'.tr,
             style: theme.textTheme.bodyLarge?.copyWith(color: theme.colorScheme.onSurfaceVariant),
@@ -430,6 +430,28 @@ class _Agenda extends StatelessWidget {
                 ],
               ),
             ),
+        // Os calendários de fora (a escola, o clube): só para ver, com um símbolo em vez do risco da pessoa.
+        for (final o in calendar.outsideOn(date))
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(Icons.event_repeat_rounded, size: 20, color: context.kubico.area(KubicoArea.calendar).color),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    [
+                      if (o.startsAt case final start?) formatTime(start) else 'Dia todo'.tr,
+                      o.title,
+                      ?details.member(o.userId)?.displayName,
+                    ].join(' · '),
+                    style: theme.textTheme.titleMedium,
+                  ),
+                ),
+              ],
+            ),
+          ),
       ];
     }
 

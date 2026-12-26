@@ -19,6 +19,8 @@ import 'dates_pt.dart';
 import 'deferred.dart';
 import 'design/components.dart';
 import 'design/house.dart';
+import 'care_screen.dart' deferred as care;
+import 'care_words.dart';
 import 'health_screen.dart' deferred as health;
 import 'meeting_screen.dart' deferred as meeting;
 import 'memories_screen.dart' deferred as memories;
@@ -68,10 +70,12 @@ class _TodayData {
     this.polls,
     this.memories,
     this.meetingDue = false,
+    this.care = const [],
   });
 
   final HouseholdDetails details;
   final bool meetingDue;
+  final List<CareStay> care;
   final List<MemberAbsence> absences;
   final List<Chore>? chores;
   final CalendarRange? calendar;
@@ -135,6 +139,7 @@ class _TodayViewState extends State<TodayView> {
         polls: bundle.polls,
         memories: bundle.memories,
         meetingDue: bundle.meetingDue,
+        care: bundle.care,
       );
     },
   );
@@ -172,6 +177,7 @@ class _TodayViewState extends State<TodayView> {
       ),
       HouseView(key: const ValueKey('house'), rooms: rooms),
       _WhoIsHome(details: data.details, absences: data.absences, today: today),
+      if (data.care.isNotEmpty) _care(data, me?.id),
       if (data.meetingDue) _meeting(),
       if (data.notes case final notes? when notes.isNotEmpty) _notes(notes),
       if (data.polls case final votes? when votes.isNotEmpty) _polls(data, votes, me?.id),
@@ -390,13 +396,17 @@ class _TodayViewState extends State<TodayView> {
   Widget _agenda(_TodayData data, String? me, DateTime today) {
     final events = _events(data, me, today, mine: true);
     final holiday = data.calendar!.holidayOn(today);
+    final outside = [
+      for (final o in data.calendar!.outsideOn(today))
+        if (o.userId == null || o.userId == me) o,
+    ];
     return _Block(
       key: const ValueKey('agenda'),
       header: SectionHeader(
         'A minha agenda'.tr,
         icon: Icons.calendar_month_rounded,
         color: context.kubico.area(KubicoArea.calendar).color,
-        count: events.length,
+        count: events.length + outside.length,
         action: TextButton(onPressed: () => widget.onOpen(HouseholdModule.calendar), child: Text('Ver'.tr)),
       ),
       children: [
@@ -406,9 +416,15 @@ class _TodayViewState extends State<TodayView> {
             title: holiday.name,
             subtitle: 'Feriado'.tr,
           ),
-        if (events.isEmpty && holiday == null) _Empty('Nada marcado para ti hoje.'.tr),
+        if (events.isEmpty && outside.isEmpty && holiday == null) _Empty('Nada marcado para ti hoje.'.tr),
         for (final (o, event) in events.take(5)) _eventLine(data, o, event, me),
         if (events.length > 5) _Empty('E mais ${events.length - 5}.'.tr),
+        for (final o in outside.take(5))
+          _Line(
+            leading: _LeadingIcon(Icons.event_repeat_rounded, context.kubico.area(KubicoArea.calendar).color),
+            title: o.title,
+            subtitle: describeOutside(o),
+          ),
       ],
     );
   }
@@ -753,6 +769,38 @@ class _TodayViewState extends State<TodayView> {
   }
 
   /// A reunião da semana, no dia marcado e até se fazer.
+  /// Quem fica com as crianças hoje ou amanhã: tocar abre a folha.
+  Widget _care(_TodayData data, String? me) => _Block(
+    key: const ValueKey('care'),
+    header: SectionHeader(
+      'Fica com as crianças'.tr,
+      icon: Icons.child_care_rounded,
+      color: context.kubico.area(KubicoArea.today).color,
+      action: TextButton(
+        onPressed: () => pushDeferred<void>(context, care.loadLibrary, () => care.CareScreen(household: _household)),
+        child: Text('Ver'.tr),
+      ),
+    ),
+    children: [
+      for (final s in data.care)
+        _Line(
+          leading: _LeadingIcon(Icons.description_rounded, context.kubico.area(KubicoArea.today).color),
+          title: s.caregiverUserId == me
+              ? 'Ficas com: ${_childrenOf(data, s)}'.tr
+              : '${s.caregiverName} fica com: ${_childrenOf(data, s)}'.tr,
+          subtitle: '${describeStay(s)} · ${'ver a folha'.tr}',
+          onTap: () => pushDeferred<void>(
+            context,
+            care.loadLibrary,
+            () => care.CareSheetScreen(household: _household, stayId: s.id),
+          ),
+        ),
+    ],
+  );
+
+  static String _childrenOf(_TodayData data, CareStay stay) =>
+      joinNames([for (final id in stay.childIds) ?data.details.member(id)?.displayName]);
+
   Widget _meeting() {
     Future<void> open() async {
       await pushDeferred<void>(context, meeting.loadLibrary, () => meeting.MeetingScreen(household: _household));

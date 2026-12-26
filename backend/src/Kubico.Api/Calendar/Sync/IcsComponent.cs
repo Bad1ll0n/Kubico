@@ -49,6 +49,8 @@ internal sealed record IcsProperty(string Name, IReadOnlyDictionary<string, stri
 /// </summary>
 internal sealed class IcsComponent(string name)
 {
+    private const int MaxDepth = 10;
+
     public string Name { get; } = name;
 
     public List<string> Lines { get; } = [];
@@ -64,30 +66,49 @@ internal sealed class IcsComponent(string name)
     /// <summary>O texto de um calendário (RFC 5545), com as linhas dobradas desfeitas.</summary>
     public static IcsComponent Parse(string text)
     {
+        // Com um StringBuilder: juntar cada pedaço à linha copiava-a toda de cada vez, e um texto feito de propósito
+        // (os calendários de fora são de quem se quiser) prendia o servidor.
         var lines = new List<string>();
+        var line = new StringBuilder();
         foreach (var raw in text.Replace("\r\n", "\n").Split('\n'))
         {
-            if (raw.Length > 0 && (raw[0] == ' ' || raw[0] == '\t') && lines.Count > 0)
+            if (raw.Length > 0 && (raw[0] == ' ' || raw[0] == '\t') && line.Length > 0)
             {
-                lines[^1] += raw[1..];
+                line.Append(raw, 1, raw.Length - 1);
             }
             else if (raw.Length > 0)
             {
-                lines.Add(raw);
+                if (line.Length > 0)
+                {
+                    lines.Add(line.ToString());
+                }
+
+                line.Clear().Append(raw);
             }
+        }
+
+        if (line.Length > 0)
+        {
+            lines.Add(line.ToString());
         }
 
         var root = new IcsComponent("ROOT");
         var stack = new Stack<IcsComponent>([root]);
-        foreach (var line in lines)
+        foreach (var entry in lines)
         {
-            if (line.StartsWith("BEGIN:", StringComparison.OrdinalIgnoreCase))
+            if (entry.StartsWith("BEGIN:", StringComparison.OrdinalIgnoreCase))
             {
-                var child = new IcsComponent(line[6..].Trim().ToUpperInvariant());
+                // Um calendário a sério tem 3 ou 4 níveis; mais fundo só para estragar (o Write percorre-os por recursão).
+                if (stack.Count > MaxDepth)
+                {
+                    throw new FormatException("Componentes a mais uns dentro dos outros.");
+                }
+
+                var child = new IcsComponent(entry[6..].Trim().ToUpperInvariant());
                 stack.Peek().Children.Add(child);
                 stack.Push(child);
             }
-            else if (line.StartsWith("END:", StringComparison.OrdinalIgnoreCase))
+            else if (entry.StartsWith("END:", StringComparison.OrdinalIgnoreCase))
             {
                 if (stack.Count > 1)
                 {
@@ -96,7 +117,7 @@ internal sealed class IcsComponent(string name)
             }
             else
             {
-                stack.Peek().Lines.Add(line);
+                stack.Peek().Lines.Add(entry);
             }
         }
 

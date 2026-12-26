@@ -23,8 +23,9 @@ public record CreateHouseholdRequest(
 /// Um convite com o papel de quem entra (não há convites para administrador: passa-se a administração depois).
 /// <c>MaxUses</c>: quantas pessoas podem entrar com ele (por omissão uma, em todos os papéis: um link de convidado
 /// reencaminhado num grupo deixava entrar quem o tivesse; para várias pessoas, diz-se quantas, até 50).
+/// <c>AccessUntil</c>: só para convidados, a hora a que quem entrar com ele sai da casa.
 /// </summary>
-public record CreateInviteRequest(HouseholdRole Role = HouseholdRole.Adult, int ValidForDays = 7, int? MaxUses = null);
+public record CreateInviteRequest(HouseholdRole Role = HouseholdRole.Adult, int ValidForDays = 7, int? MaxUses = null, DateTimeOffset? AccessUntil = null);
 
 /// <summary><c>Access</c>: o que o meu papel me deixa fazer em cada área da casa.</summary>
 public record HouseholdSummaryDto(
@@ -39,7 +40,8 @@ public record MemberDto(
     bool IsChildProfile = false,
     DateOnly? BirthDate = null,
     string? Avatar = null,
-    Guid? Photo = null);
+    Guid? Photo = null,
+    DateTimeOffset? AccessUntil = null);
 
 /// <summary>
 /// <c>UtcOffsetMinutes</c>: o desvio atual do fuso da casa em relação a UTC (60 no verão em Lisboa). A app usa-o para
@@ -55,10 +57,12 @@ public record HouseholdDto(
     int UtcOffsetMinutes = 0);
 
 public record InviteDto(
-    string Code, HouseholdRole Role, DateTimeOffset ExpiresAt, int? MaxUses = null, int UsedCount = 0, DateTimeOffset? CreatedAt = null);
+    string Code, HouseholdRole Role, DateTimeOffset ExpiresAt, int? MaxUses = null, int UsedCount = 0, DateTimeOffset? CreatedAt = null,
+    DateTimeOffset? AccessUntil = null);
 
 public record InvitePreviewDto(
-    Guid HouseholdId, string HouseholdName, HouseholdRole Role, DateTimeOffset ExpiresAt, bool AlreadyMember);
+    Guid HouseholdId, string HouseholdName, HouseholdRole Role, DateTimeOffset ExpiresAt, bool AlreadyMember,
+    DateTimeOffset? AccessUntil = null);
 
 /// <summary><c>IsSupport</c>: esta conta mantém o Kubico e lê as mensagens enviadas da ajuda.</summary>
 public record MeDto(UserDto User, IReadOnlyList<HouseholdSummaryDto> Households, bool IsSupport = false);
@@ -196,7 +200,7 @@ public static class HouseholdEndpoints
                     .OrderBy(m => m.User.DisplayName)
                     .Select(m => new MemberDto(
                         m.UserId, m.User.DisplayName, m.Role, m.Color, m.User.ManagedByHouseholdId != null, m.User.BirthDate,
-                        m.User.AvatarEmoji, m.User.PhotoVersion))
+                        m.User.AvatarEmoji, m.User.PhotoVersion, m.AccessUntil))
                     .ToList(),
             })
             .SingleAsync(ct);
@@ -258,6 +262,12 @@ public static class HouseholdEndpoints
         }
 
         var now = clock.GetUtcNow();
+        if (request.AccessUntil is { } until && MemberEndpoints.InvalidEnd(until, request.Role, now) is { } invalidEnd)
+        {
+            return invalidEnd;
+        }
+
+        var expiresAt = now.AddDays(request.ValidForDays);
         var invite = new Invite
         {
             HouseholdId = householdId,
@@ -265,7 +275,8 @@ public static class HouseholdEndpoints
             Role = request.Role,
             CreatedByUserId = userId,
             CreatedAt = now,
-            ExpiresAt = now.AddDays(request.ValidForDays),
+            ExpiresAt = request.AccessUntil < expiresAt ? request.AccessUntil.Value.ToUniversalTime() : expiresAt,
+            AccessUntil = request.AccessUntil?.ToUniversalTime(),
             MaxUses = request.MaxUses ?? 1,
         };
 
@@ -331,7 +342,7 @@ public static class HouseholdEndpoints
         }
 
         var alreadyMember = await db.Memberships.AnyAsync(m => m.HouseholdId == invite.HouseholdId && m.UserId == userId, ct);
-        return Results.Ok(new InvitePreviewDto(invite.HouseholdId, invite.Household.Name, invite.Role, invite.ExpiresAt, alreadyMember));
+        return Results.Ok(new InvitePreviewDto(invite.HouseholdId, invite.Household.Name, invite.Role, invite.ExpiresAt, alreadyMember, invite.AccessUntil));
     }
 
     private static async Task<IResult> AcceptInvite(
@@ -341,6 +352,7 @@ public static class HouseholdEndpoints
         ActivityLog activity,
         HouseholdAccess access,
         HouseholdNotifier notifier,
+        MembershipService memberships,
         TimeProvider clock,
         CancellationToken ct)
     {
@@ -364,8 +376,21 @@ public static class HouseholdEndpoints
                 statusCode: StatusCodes.Status404NotFound);
         }
 
+        // Quem volta logo a seguir a o acesso acabar, antes de o minuto seguinte o tirar: sai agora e entra de novo.
+        if (await db.Memberships.AnyAsync(m => m.HouseholdId == invite.HouseholdId && m.UserId == userId && m.AccessUntil <= now, ct))
+        {
+            await memberships.RemoveExpiredAsync(invite.HouseholdId, userId, ct);
+        }
+
         if (await AlreadyMemberAsync(db, access, invite, userId, ct) is { } member)
         {
+            if (invite.IsValid(now) && await JoinStayAsync(db, invite, userId, ct))
+            {
+                invite.UsedCount++;
+                await db.SaveChangesAsync(ct);
+                await notifier.CareChanged(invite.HouseholdId, ct);
+            }
+
             return member;
         }
 
@@ -387,8 +412,10 @@ public static class HouseholdEndpoints
             Role = invite.Role,
             Color = await NextColorAsync(db, invite.HouseholdId, ct),
             JoinedAt = now,
+            AccessUntil = invite.AccessUntil,
         };
         db.Memberships.Add(membership);
+        var joinedStay = await JoinStayAsync(db, invite, userId, ct);
         activity.Capture(invite.HouseholdId, userId, null, "entrou na casa", undoable: false);
         try
         {
@@ -410,10 +437,35 @@ public static class HouseholdEndpoints
 
         // Quem já está na casa vê o novo membro aparecer.
         await notifier.MemberUpserted(invite.HouseholdId, MemberEndpoints.ToDto(membership), ct);
+        if (joinedStay)
+        {
+            await notifier.CareChanged(invite.HouseholdId, ct);
+        }
 
         return Results.Ok(new HouseholdSummaryDto(
             invite.HouseholdId, invite.Household.Name, invite.Role,
             await access.GetAllAccessAsync(invite.HouseholdId, invite.Role, ct), membership.Color));
+    }
+
+    /// <summary>Quem entra com um convite feito para ficar com as crianças fica ligado a essa marcação (se ainda não tiver ninguém).</summary>
+    private static async Task<bool> JoinStayAsync(KubicoDbContext db, Invite invite, Guid userId, CancellationToken ct)
+    {
+        if (invite.StayId is not { } stayId
+            || await db.CareStays.SingleOrDefaultAsync(s => s.Id == stayId && s.CaregiverUserId == null, ct) is not { } stay
+            || await db.Memberships.AnyAsync(m => m.HouseholdId == invite.HouseholdId && m.UserId == userId && m.Role == HouseholdRole.Child, ct))
+        {
+            return false;
+        }
+
+        stay.CaregiverUserId = userId;
+        stay.CaregiverName = await db.Users.Where(u => u.Id == userId).Select(u => u.DisplayName).SingleAsync(ct);
+        // Quem já estava na casa com um fim marcado mais cedo fica até ao fim desta vez.
+        if (await db.Memberships.SingleOrDefaultAsync(m => m.HouseholdId == invite.HouseholdId && m.UserId == userId && m.AccessUntil < stay.EndsAt, ct) is { } member)
+        {
+            member.AccessUntil = stay.EndsAt;
+        }
+
+        return true;
     }
 
     /// <summary>Um código de convite ou da família: 8 letras e algarismos fáceis de ditar.</summary>
@@ -445,7 +497,8 @@ public static class HouseholdEndpoints
                 await access.GetAllAccessAsync(invite.HouseholdId, existing.Role, ct), existing.Color));
     }
 
-    private static InviteDto ToDto(Invite i) => new(i.Code, i.Role, i.ExpiresAt, i.MaxUses, i.UsedCount, i.CreatedAt);
+    internal static InviteDto ToDto(Invite i) =>
+        new(i.Code, i.Role, i.ExpiresAt, i.MaxUses, i.UsedCount, i.CreatedAt, i.AccessUntil);
 
     /// <summary>Os perfis de criança só existem na sua casa: não criam outras nem aceitam convites.</summary>
     private static Task<bool> IsChildProfile(KubicoDbContext db, Guid userId, CancellationToken ct) =>

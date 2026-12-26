@@ -3,16 +3,20 @@ library;
 
 import '../l10n/strings.dart';
 import 'budget_models.dart';
+import 'care_models.dart';
 import 'emojis.dart';
 import 'health_models.dart';
+import 'outside_calendar_models.dart';
 import 'payment_models.dart';
 import 'pet_models.dart';
 import 'poll_models.dart';
 import 'school_models.dart';
 
 export 'budget_models.dart';
+export 'care_models.dart';
 export 'health_models.dart';
 export 'list_template_models.dart';
+export 'outside_calendar_models.dart';
 export 'payment_models.dart';
 export 'pet_models.dart';
 export 'planning_models.dart';
@@ -431,6 +435,7 @@ class Member {
     this.birthDate,
     this.avatar,
     this.photoVersion,
+    this.accessUntil,
   });
 
   final String userId;
@@ -446,6 +451,9 @@ class Member {
 
   MemberPhoto? get photo => photoVersion == null ? null : (userId: userId, version: photoVersion!);
 
+  /// Até quando está na casa (só convidados); null: sem fim.
+  final DateTime? accessUntil;
+
   /// Perfil de criança: sem conta própria, entra com o código da família e um PIN.
   final bool isChildProfile;
   final DateTime? birthDate;
@@ -459,6 +467,7 @@ class Member {
     birthDate: _day(json['birthDate']),
     avatar: json['avatar'] as String?,
     photoVersion: json['photo'] as String?,
+    accessUntil: json['accessUntil'] == null ? null : DateTime.parse(json['accessUntil'] as String).toLocal(),
   );
 }
 
@@ -1196,6 +1205,7 @@ class TodayBundle {
     this.polls,
     this.memories,
     this.meetingDue = false,
+    this.care = const [],
   });
 
   final HouseholdDetails details;
@@ -1237,6 +1247,9 @@ class TodayBundle {
 
   /// A reunião da semana está marcada para hoje e ainda não se fez (só para os adultos).
   final bool meetingDue;
+
+  /// Quem fica com as crianças desde a véspera: as minhas marcações e, para os adultos, todas.
+  final List<CareStay> care;
 }
 
 class HouseholdDetails {
@@ -1292,7 +1305,17 @@ class HouseholdDetails {
 }
 
 class Invite {
-  const Invite({required this.code, required this.role, required this.expiresAt, this.maxUses, this.usedCount = 0});
+  const Invite({
+    required this.code,
+    required this.role,
+    required this.expiresAt,
+    this.maxUses,
+    this.usedCount = 0,
+    this.accessUntil,
+  });
+
+  /// Quem entrar com ele sai da casa a esta hora (convidados); null: sem fim.
+  final DateTime? accessUntil;
 
   final String code;
   final HouseholdRole role;
@@ -1308,6 +1331,7 @@ class Invite {
     expiresAt: DateTime.parse(json['expiresAt'] as String).toLocal(),
     maxUses: json['maxUses'] as int?,
     usedCount: json['usedCount'] as int? ?? 0,
+    accessUntil: json['accessUntil'] == null ? null : DateTime.parse(json['accessUntil'] as String).toLocal(),
   );
 }
 
@@ -1366,7 +1390,11 @@ class InvitePreview {
     required this.householdName,
     required this.role,
     required this.alreadyMember,
+    this.accessUntil,
   });
+
+  /// Até quando fica na casa quem entrar com ele; null: sem fim.
+  final DateTime? accessUntil;
 
   final String householdId;
   final String householdName;
@@ -1378,6 +1406,7 @@ class InvitePreview {
     householdName: json['householdName'] as String,
     role: HouseholdRole.fromApi(json['role'] as String),
     alreadyMember: json['alreadyMember'] as bool,
+    accessUntil: json['accessUntil'] == null ? null : DateTime.parse(json['accessUntil'] as String).toLocal(),
   );
 }
 
@@ -2047,7 +2076,11 @@ class CalendarRange {
     this.chores = const [],
     this.absences = const [],
     this.myReminders = const {},
+    this.outside = const [],
   });
+
+  /// O que vem dos calendários de fora (a escola, o clube): só para ver, também não são eventos.
+  final List<OutsideEvent> outside;
 
   final Map<String, CalendarEvent> events;
   final List<CalendarOccurrence> occurrences;
@@ -2066,6 +2099,9 @@ class CalendarRange {
   /// As ocorrências de cada dia (chave [dayKey]), pela ordem do servidor, construídas uma vez (P5): antes, cada uma das
   /// 42 células do mês percorria todas as ocorrências (milhares numa casa cheia) a cada desenho.
   late final Map<int, List<CalendarOccurrence>> _byDay = _indexByDay();
+
+  /// Os de fora de cada dia, à medida que se pedem (podem ser centenas num mês).
+  final Map<int, List<OutsideEvent>> _outside = {};
 
   late final Map<String, Set<String>> _conflicts = _indexConflicts();
 
@@ -2087,6 +2123,11 @@ class CalendarRange {
   List<DueChore> choresOn(DateTime day) => [
     for (final c in chores)
       if (dayKey(c.dueDate) == dayKey(day)) c,
+  ];
+
+  List<OutsideEvent> outsideOn(DateTime day) => _outside[dayKey(day)] ??= [
+    for (final o in outside)
+      if (o.occursOn(day)) o,
   ];
 
   Holiday? holidayOn(DateTime day) => _holidays[dayKey(day)];
@@ -2136,6 +2177,7 @@ class CalendarRange {
         for (final e in (json['myReminders'] as Map<String, dynamic>? ?? const {}).entries)
           e.key: [for (final m in e.value as List) m as int],
       },
+      outside: [for (final o in json['outside'] as List? ?? const []) OutsideEvent.fromJson(o as Map<String, dynamic>)],
     );
   }
 }

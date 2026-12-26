@@ -171,6 +171,9 @@ class _HouseholdScreenState extends State<HouseholdScreen> {
   Future<void> _invite() async {
     final role = await _pickRole('Convidar como…'.tr, roles: HouseholdRole.invitable);
     if (role == null || !mounted) return;
+    // Um convidado costuma ficar uns dias: pergunta-se logo até quando.
+    final end = role == HouseholdRole.guest ? await _pickEnd('Até quando fica?'.tr) : (until: null);
+    if (end == null || !mounted) return;
     // Por omissão um convite serve uma pessoa (um link reencaminhado não deixa entrar mais ninguém).
     final many = await showDialog<bool>(
       context: context,
@@ -199,7 +202,7 @@ class _HouseholdScreenState extends State<HouseholdScreen> {
     if (many == null || !mounted) return;
 
     try {
-      final invite = await _api.createInvite(widget.householdId, role, maxUses: many ? 10 : 1);
+      final invite = await _api.createInvite(widget.householdId, role, maxUses: many ? 10 : 1, accessUntil: end.until);
       if (!mounted) return;
       await _load();
       if (!mounted) return;
@@ -210,6 +213,51 @@ class _HouseholdScreenState extends State<HouseholdScreen> {
     } catch (e) {
       if (mounted) showError(context, e);
     }
+  }
+
+  /// Até quando um convidado está na casa: sem fim, uns dias, ou o fim do dia que se escolher. Null: desistiu.
+  Future<({DateTime? until})?> _pickEnd(String title) async {
+    final now = clock.now();
+    DateTime endOf(int days) => DateTime(now.year, now.month, now.day + days, 23, 59);
+    final choice = await showDialog<({DateTime? until, bool pick})>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: Text(title),
+        children: [
+          for (final (icon, label, until, pick) in [
+            (Icons.all_inclusive_rounded, 'Sem fim marcado'.tr, null, false),
+            (Icons.today_rounded, 'Só hoje'.tr, endOf(0), false),
+            (Icons.date_range_rounded, 'Uma semana'.tr, endOf(7), false),
+            (Icons.event_rounded, 'Escolher o dia…'.tr, null, true),
+          ])
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(context, (until: until, pick: pick)),
+              child: ListTile(leading: Icon(icon), title: Text(label)),
+            ),
+        ],
+      ),
+    );
+    if (choice == null || !choice.pick) return choice == null ? null : (until: choice.until);
+    if (!mounted) return null;
+    final day = await showDatePicker(
+      context: context,
+      initialDate: DateTime(now.year, now.month, now.day + 1),
+      firstDate: now,
+      lastDate: DateTime(now.year, now.month, now.day + 364),
+    );
+    return day == null ? null : (until: DateTime(day.year, day.month, day.day, 23, 59));
+  }
+
+  Future<void> _changeEnd(Member member) async {
+    final end = await _pickEnd('Até quando fica ${member.displayName}?'.tr);
+    if (end == null || !mounted) return;
+    await _run(
+      () => _api.setAccessUntil(widget.householdId, member.userId, end.until),
+      done: switch (end.until) {
+        null => '${member.displayName} fica na casa sem fim marcado.'.tr,
+        final until => '${member.displayName} sai da casa a ${formatDayMonth(until)}, sozinho.'.tr,
+      },
+    );
   }
 
   /// Anula um convite (o link foi parar a quem não devia): deixa de servir já.
@@ -529,6 +577,7 @@ class _HouseholdScreenState extends State<HouseholdScreen> {
       if (canMarkAbsence && absence == null) ('away', 'Marcar ausência'.tr, _markAbsence),
       if (canMarkAbsence && absence != null) ('back', 'Cancelar ausência'.tr, _cancelAbsence),
       if (!isMe && canManage && !member.isChildProfile) ('role', 'Mudar papel'.tr, _changeRole),
+      if (!isMe && canManage && member.role == HouseholdRole.guest) ('end', 'Até quando fica'.tr, _changeEnd),
       if (!isMe && canManage && !member.isChildProfile && member.role != HouseholdRole.admin)
         ('admin', 'Passar a administração'.tr, _transferAdmin),
       if (member.isChildProfile && details.myRole.canManageContent) ('name', 'Mudar o nome'.tr, _renameChild),
@@ -550,6 +599,7 @@ class _HouseholdScreenState extends State<HouseholdScreen> {
           [
             member.role.label,
             if (member.isChildProfile) 'entra com PIN'.tr,
+            if (member.accessUntil case final until?) 'até ${formatDayMonthShort(until)} às ${formatTime(until)}'.tr,
             if (absence != null)
               absence.covers(clock.now())
                   ? 'fora até ${formatDayMonthShort(absence.endDate)}'.tr
@@ -589,6 +639,7 @@ class _HouseholdScreenState extends State<HouseholdScreen> {
                     invite.maxUses == null
                         ? 'para várias pessoas'.tr
                         : '${invite.usedCount} de ${invite.maxUses} utilizações'.tr,
+                    if (invite.accessUntil case final until?) 'acesso até ${formatDayMonthShort(until)}'.tr,
                   ].join(' · '),
                 ),
                 trailing: TextButton(onPressed: () => _revokeInvite(invite), child: Text('Anular'.tr)),
@@ -718,6 +769,11 @@ class _InviteDialog extends StatelessWidget {
             ),
             const SizedBox(height: 12),
             Text('Entra como ${invite.role.label.toLowerCase()}. Válido até $expires.'.tr, textAlign: TextAlign.center),
+            if (invite.accessUntil case final until?)
+              Text(
+                'Sai da casa sozinho a ${formatDayMonth(until)}, às ${formatTime(until)}.'.tr,
+                textAlign: TextAlign.center,
+              ),
             if (invite.maxUses == 1)
               Text('Serve para uma pessoa.'.tr, textAlign: TextAlign.center, style: theme.textTheme.bodySmall),
           ],

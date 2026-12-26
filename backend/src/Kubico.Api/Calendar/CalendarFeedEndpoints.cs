@@ -138,7 +138,7 @@ public static class CalendarFeedEndpoints
             .Include(m => m.Household)
             .Include(m => m.User)
             .SingleOrDefaultAsync(m => m.CalendarFeedToken == token, ct);
-        if (membership is null
+        if (membership is null || membership.AccessUntil <= clock.GetUtcNow()
             || await access.GetAccessAsync(membership.HouseholdId, membership.Role, HouseholdModule.Calendar, ct) < ModuleAccess.View)
         {
             return Results.NotFound();

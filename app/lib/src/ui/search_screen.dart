@@ -90,6 +90,7 @@ class _SearchScreenState extends State<SearchScreen> {
     SearchKind.school => (Icons.school_rounded, KubicoArea.today),
     SearchKind.wall => (Icons.forum_rounded, KubicoArea.today),
     SearchKind.memory => (Icons.photo_album_rounded, KubicoArea.today),
+    SearchKind.outside => (Icons.event_repeat_rounded, KubicoArea.calendar),
   };
 
   static String _detail(SearchHit hit) {

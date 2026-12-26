@@ -35,6 +35,8 @@ class ResponseCache {
       !path.contains('/lists') &&
       !path.contains('/photos/') &&
       !path.endsWith('/number') &&
+      // A folha de quem fica com as crianças leva a saúde delas e os segredos da casa, e só se vê até acabar.
+      !path.contains('/care') &&
       // A referência Multibanco nunca fica no aparelho.
       !path.endsWith('/reference') &&
       !path.contains('/products/');

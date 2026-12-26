@@ -29,7 +29,10 @@ http.Response _json(Object body) => http.Response.bytes(
 /// Terça, 10/11/2026: a Mãe, a Rita (criança) e o Rui (fora), um evento com conflito, tarefas de hoje e em atraso,
 /// uma lista com compras e um pedido de recompensa à espera.
 class _Server {
-  _Server({required this.me, required this.role, this.pickUp = 'mae', this.meetingDue = false});
+  _Server({required this.me, required this.role, this.pickUp = 'mae', this.meetingDue = false, this.care = false});
+
+  /// A Avó fica com a Rita esta noite, e a escola tem um calendário de fora.
+  final bool care;
 
   final bool meetingDue;
 
@@ -88,10 +91,29 @@ class _Server {
     return switch (path) {
       '/api/households/h1/today' => _json({
         'meetingDue': meetingDue,
+        'care': [
+          if (care)
+            {
+              'id': 's1',
+              'caregiverUserId': null,
+              'caregiverName': 'Avó',
+              'startsAt': '2026-11-10T19:00:00Z',
+              'endsAt': '2026-11-10T23:00:00Z',
+              'childIds': ['rita'],
+              'notes': null,
+              'isOpen': true,
+            },
+        ],
         'household': _read('/api/households/h1'),
         'absences': _read('/api/households/h1/absences'),
         'chores': _read('/api/households/h1/chores'),
-        'calendar': _read('/api/households/h1/events'),
+        'calendar': {
+          ..._read('/api/households/h1/events') as Map<String, dynamic>,
+          if (care)
+            'outside': [
+              {'title': 'Magusto', 'startDate': '2026-11-10', 'endDate': '2026-11-10', 'calendar': 'Escola'},
+            ],
+        },
         'lists': _read('/api/households/h1/lists'),
         'rewards': _read('/api/households/h1/rewards'),
         'payments': role == 'Child'
@@ -444,6 +466,16 @@ void main() {
 
       await tester.tap(find.text('Supermercado'));
       expect(opened, [HouseholdModule.shopping]);
+    });
+  });
+
+  testWidgets('o Hoje diz quem fica com as crianças e o que vem dos calendários de fora', (tester) async {
+    await withClock(Clock.fixed(morning), () async {
+      await _pump(tester, _Server(me: 'mae', role: 'Admin', care: true));
+      expect(find.text('Avó fica com: Rita'), findsOneWidget);
+      expect(find.textContaining('ver a folha'), findsOneWidget);
+      expect(find.text('Magusto'), findsOneWidget);
+      expect(find.text('Dia todo · Escola'), findsOneWidget);
     });
   });
 

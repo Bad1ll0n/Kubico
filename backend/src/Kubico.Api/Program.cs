@@ -11,6 +11,7 @@ using Kubico.Api.Assistant;
 using Kubico.Api.Auth;
 using Kubico.Api.Calendar;
 using Kubico.Api.Calendar.Sync;
+using Kubico.Api.Care;
 using Kubico.Api.Chores;
 using Kubico.Api.Common;
 using Kubico.Api.Expenses;
@@ -148,6 +149,20 @@ builder.Services.AddHttpClient<IHomeAssistantClient, HomeAssistantClient>(http =
         http.MaxResponseContentBufferSize = 8 * 1024 * 1024;
     })
     .ConfigurePrimaryHttpMessageHandler(homeAssistantNetwork.Handler);
+// Os calendários de fora: o endereço é de quem usa a app, por isso nunca a rede privada, e nunca nos registos.
+builder.Services.AddHttpClient<IOutsideCalendarReader, OutsideCalendarReader>(http =>
+    {
+        http.Timeout = TimeSpan.FromSeconds(15);
+        http.MaxResponseContentBufferSize = OutsideCalendarReader.MaxBytes;
+    })
+    .ConfigurePrimaryHttpMessageHandler(new HomeAssistantNetwork(AllowPrivateNetworks: false).Handler)
+    .RemoveAllLoggers();
+builder.Services.AddScoped<OutsideCalendarService>();
+if (builder.Configuration.GetValue("OutsideCalendars:Enabled", true))
+{
+    builder.Services.AddHostedService<OutsideCalendarWorker>();
+}
+
 builder.Services.AddScoped<SmartHomeService>();
 if (builder.Configuration.GetValue("SmartHome:Enabled", true))
 {
@@ -345,6 +360,8 @@ api.MapPetEndpoints();
 api.MapPollEndpoints();
 api.MapResponsibilityEndpoints();
 api.MapMeetingEndpoints();
+api.MapCareEndpoints();
+api.MapOutsideCalendarEndpoints();
 api.MapBudgetEndpoints();
 api.MapSmartHomeEndpoints();
 api.MapProductEndpoints();
