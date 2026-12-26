@@ -199,7 +199,7 @@ public static class MealEndpoints
         return Results.NoContent();
     }
 
-    private static async Task<IResult> GetPlan(
+    internal static async Task<IResult> GetPlan(
         Guid householdId,
         DateOnly? from,
         DateOnly? to,

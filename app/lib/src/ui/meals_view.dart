@@ -15,9 +15,12 @@ import 'theme.dart';
 /// Refeições (F4-09): o plano da semana (almoço e jantar) e as receitas da casa. Os ingredientes das receitas
 /// planeadas vão para a lista de compras com um toque.
 class MealsView extends StatefulWidget {
-  const MealsView({required this.household, super.key});
+  const MealsView({required this.household, this.initialDay, super.key});
 
   final HouseholdSummary household;
+
+  /// Abre na semana deste dia; por omissão, na de hoje.
+  final DateTime? initialDay;
 
   @override
   State<MealsView> createState() => _MealsViewState();
@@ -27,7 +30,7 @@ class MealsView extends StatefulWidget {
 typedef _Meals = ({DateTime monday, List<Recipe> recipes, Map<(DateTime, MealSlot), MealPlanEntry> plan});
 
 class _MealsViewState extends State<MealsView> {
-  late DateTime _monday = _mondayOf(clock.now());
+  late DateTime _monday = _mondayOf(widget.initialDay ?? clock.now());
   late final LiveLoader<_Meals> _loader = LiveLoader(
     realtime: context.read<HouseholdRealtime>(),
     when: (event) => event is MealsChanged,

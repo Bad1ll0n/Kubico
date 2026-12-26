@@ -15,6 +15,7 @@ export 'health_models.dart';
 export 'list_template_models.dart';
 export 'payment_models.dart';
 export 'pet_models.dart';
+export 'planning_models.dart';
 export 'poll_models.dart';
 export 'search_models.dart';
 export 'school_models.dart';
@@ -1194,6 +1195,7 @@ class TodayBundle {
     this.pets,
     this.polls,
     this.memories,
+    this.meetingDue = false,
   });
 
   final HouseholdDetails details;
@@ -1232,6 +1234,9 @@ class TodayBundle {
 
   /// As fotografias e memórias deste dia, há um mês, há seis meses e noutros anos.
   final List<WallPost>? memories;
+
+  /// A reunião da semana está marcada para hoje e ainda não se fez (só para os adultos).
+  final bool meetingDue;
 }
 
 class HouseholdDetails {

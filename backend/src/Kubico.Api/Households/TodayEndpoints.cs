@@ -30,7 +30,8 @@ public sealed record TodayDto(
     object? School = null,
     object? Pets = null,
     object? Polls = null,
-    object? Memories = null);
+    object? Memories = null,
+    bool MeetingDue = false);
 
 public static class TodayEndpoints
 {
@@ -59,8 +60,8 @@ public static class TodayEndpoints
             return household;
         }
 
-        var today = (await db.Households.AsNoTracking().SingleAsync(h => h.Id == householdId, ct))
-            .Today(clock.GetUtcNow());
+        var house = await db.Households.AsNoTracking().SingleAsync(h => h.Id == householdId, ct);
+        var today = house.Today(clock.GetUtcNow());
         var absences = await AbsenceEndpoints.GetAbsences(householdId, principal, db, access, clock, ct);
         var chores = await ChoreEndpoints.GetChores(householdId, null, principal, db, access, ct);
         var calendar = await CalendarEndpoints.GetCalendar(
@@ -116,9 +117,13 @@ public static class TodayEndpoints
         // As fotografias e memórias deste dia noutros anos.
         var memories = await Wall.MemoryEndpoints.OnThisDayAsync(db, householdId, today, ct);
 
+        // A reunião da semana, no dia marcado e enquanto não se fez, para os adultos.
+        var meetingDue = audience != CalendarEndpoints.HouseholdAudience && myRole.CanManageContent()
+            && await Planning.MeetingEndpoints.IsDueTodayAsync(db, house, today, ct);
+
         return Results.Ok(new TodayDto(
             details, Value(absences) ?? Array.Empty<object>(), Value(chores), Value(calendar), Value(lists), Value(rewards), notes, payments,
-            Value(wall), Value(checkIns), medications, savings, school, pets, polls, memories));
+            Value(wall), Value(checkIns), medications, savings, school, pets, polls, memories, meetingDue));
     }
 
     /// <summary>O conteúdo de uma resposta 200; null para as outras (sem acesso à área).</summary>

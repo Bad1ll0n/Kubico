@@ -89,6 +89,13 @@ public class MembershipService(
         db.PollVotes.RemoveRange(await db.PollVotes
             .Where(v => v.UserId == userId && db.Polls.Any(p => p.Id == v.PollId && p.HouseholdId == householdId))
             .ToListAsync(ct));
+        // Os assuntos de que tratava ficam sem ninguém (e os avisos voltam a ir para todos).
+        foreach (var topic in await db.Responsibilities.Where(r => r.HouseholdId == householdId && r.UserId == userId).ToListAsync(ct))
+        {
+            topic.UserId = null;
+            topic.UpdatedAt = now;
+        }
+
         db.MemberAbsences.RemoveRange(
             await db.MemberAbsences.Where(a => a.HouseholdId == householdId && a.UserId == userId).ToListAsync(ct));
         db.Allowances.RemoveRange(

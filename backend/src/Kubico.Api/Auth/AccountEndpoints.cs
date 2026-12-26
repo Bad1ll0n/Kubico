@@ -254,6 +254,10 @@ public static class AccountEndpoints
                 .Join(db.Polls, v => v.PollId, p => p.Id, (v, p) => new { p.HouseholdId, p.Question, p.Options, v.Choices, v.VotedAt })
                 .ToListAsync(ct))
                 .Select(v => new { Casa = Casa(v.HouseholdId), Pergunta = v.Question, Votei = v.Choices.Select(c => v.Options[c]), Em = v.VotedAt }),
+            AssuntosDeQueTrato = (await db.Responsibilities.AsNoTracking().Where(r => r.UserId == userId).ToListAsync(ct))
+                .Select(r => new { Casa = Casa(r.HouseholdId), Assunto = r.Title ?? Planning.ResponsibilityEndpoints.Name(r.Topic) }),
+            ReunioesDaSemana = (await db.WeeklyMeetings.AsNoTracking().Where(m => m.FinishedByUserId == userId).ToListAsync(ct))
+                .Select(m => new { Casa = Casa(m.HouseholdId), Semana = m.WeekOf, Combinado = m.Notes }),
             Recados = (await db.HouseNotes.AsNoTracking().Where(n => n.CreatedByUserId == userId).ToListAsync(ct))
                 .Select(n => new { Casa = Casa(n.HouseholdId), Recado = n.Text, CriadoEm = n.CreatedAt }),
             ReceitasCriadas = (await db.Recipes.AsNoTracking()

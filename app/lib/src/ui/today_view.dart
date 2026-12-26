@@ -20,6 +20,7 @@ import 'deferred.dart';
 import 'design/components.dart';
 import 'design/house.dart';
 import 'health_screen.dart' deferred as health;
+import 'meeting_screen.dart' deferred as meeting;
 import 'memories_screen.dart' deferred as memories;
 import 'payment_amounts.dart';
 import 'payments_view.dart' show describeDue, paymentIcon;
@@ -66,9 +67,11 @@ class _TodayData {
     this.pets,
     this.polls,
     this.memories,
+    this.meetingDue = false,
   });
 
   final HouseholdDetails details;
+  final bool meetingDue;
   final List<MemberAbsence> absences;
   final List<Chore>? chores;
   final CalendarRange? calendar;
@@ -131,6 +134,7 @@ class _TodayViewState extends State<TodayView> {
         pets: bundle.pets,
         polls: bundle.polls,
         memories: bundle.memories,
+        meetingDue: bundle.meetingDue,
       );
     },
   );
@@ -168,6 +172,7 @@ class _TodayViewState extends State<TodayView> {
       ),
       HouseView(key: const ValueKey('house'), rooms: rooms),
       _WhoIsHome(details: data.details, absences: data.absences, today: today),
+      if (data.meetingDue) _meeting(),
       if (data.notes case final notes? when notes.isNotEmpty) _notes(notes),
       if (data.polls case final votes? when votes.isNotEmpty) _polls(data, votes, me?.id),
       if (data.medications case final doses? when doses.isNotEmpty) _medications(data, doses, me?.id),
@@ -744,6 +749,25 @@ class _TodayViewState extends State<TodayView> {
             ),
         ],
       ],
+    );
+  }
+
+  /// A reunião da semana, no dia marcado e até se fazer.
+  Widget _meeting() {
+    Future<void> open() async {
+      await pushDeferred<void>(context, meeting.loadLibrary, () => meeting.MeetingScreen(household: _household));
+      if (mounted) await _loader.load();
+    }
+
+    return _Block(
+      key: const ValueKey('meeting'),
+      header: SectionHeader(
+        'Reunião da semana'.tr,
+        icon: Icons.handshake_rounded,
+        color: context.kubico.area(KubicoArea.today).color,
+        action: TextButton(onPressed: open, child: Text('Começar'.tr)),
+      ),
+      children: [_Line(title: 'Cinco minutos para combinar a semana que vem.'.tr, onTap: open)],
     );
   }
 

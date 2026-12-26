@@ -29,7 +29,9 @@ http.Response _json(Object body) => http.Response.bytes(
 /// Terça, 10/11/2026: a Mãe, a Rita (criança) e o Rui (fora), um evento com conflito, tarefas de hoje e em atraso,
 /// uma lista com compras e um pedido de recompensa à espera.
 class _Server {
-  _Server({required this.me, required this.role, this.pickUp = 'mae'});
+  _Server({required this.me, required this.role, this.pickUp = 'mae', this.meetingDue = false});
+
+  final bool meetingDue;
 
   /// Quem vai buscar a Rita à natação.
   final String? pickUp;
@@ -85,6 +87,7 @@ class _Server {
   http.Response _respond(String path) {
     return switch (path) {
       '/api/households/h1/today' => _json({
+        'meetingDue': meetingDue,
         'household': _read('/api/households/h1'),
         'absences': _read('/api/households/h1/absences'),
         'chores': _read('/api/households/h1/chores'),
@@ -441,6 +444,17 @@ void main() {
 
       await tester.tap(find.text('Supermercado'));
       expect(opened, [HouseholdModule.shopping]);
+    });
+  });
+
+  testWidgets('no dia da reunião da semana, o Hoje convida a começá-la', (tester) async {
+    await withClock(Clock.fixed(morning), () async {
+      await _pump(tester, _Server(me: 'mae', role: 'Admin', meetingDue: true));
+      expect(find.text('Reunião da semana'), findsOneWidget);
+      expect(find.text('Começar'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+      await _pump(tester, _Server(me: 'mae', role: 'Admin'));
+      expect(find.text('Reunião da semana'), findsNothing);
     });
   });
 

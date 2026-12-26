@@ -58,6 +58,7 @@ public static class HouseholdEvents
     /// <summary>A área Casa (F4-07, F4-12, F4-13): mudou um equipamento, documento, recado ou contacto.</summary>
     public const string HomeChanged = "HomeChanged";
     public const string PollsChanged = "PollsChanged";
+    public const string PlanningChanged = "PlanningChanged";
     public const string PetsChanged = "PetsChanged";
     public const string WallChanged = "WallChanged";
     public const string CheckInsChanged = "CheckInsChanged";
@@ -298,6 +299,10 @@ public class HouseholdNotifier(IHubContext<HouseholdHub> hub, HouseholdGroups gr
     /// <summary>Uma votação foi criada, votada, fechada ou apagada (sem dados; é da casa toda).</summary>
     public Task PollsChanged(Guid householdId, CancellationToken ct) =>
         Group(householdId).SendAsync(HouseholdEvents.PollsChanged, householdId, AfterCommit());
+
+    /// <summary>Mudou quem trata de um assunto, ou a reunião da semana (sem dados).</summary>
+    public Task PlanningChanged(Guid householdId, CancellationToken ct) =>
+        Group(householdId).SendAsync(HouseholdEvents.PlanningChanged, householdId, AfterCommit());
 
     /// <summary>Mudou um animal: os dados, um cuidado ou uma refeição (sem dados; é da área Casa).</summary>
     public Task PetsChanged(Guid householdId, CancellationToken ct) =>

@@ -39,6 +39,13 @@ public class Household : IVersioned
     /// <summary>O assistente (F4-24): quem administra a casa pode desligá-lo.</summary>
     public bool AssistantEnabled { get; set; } = true;
 
+    /// <summary>O dia e a hora em que se lembra a reunião da semana aos adultos; null = sem lembrete.</summary>
+    public DayOfWeek? MeetingDay { get; set; }
+    public TimeOnly? MeetingAt { get; set; }
+
+    /// <summary>Quando se escolheu: marcado depois da hora, não conta como atraso.</summary>
+    public DateTimeOffset? MeetingSetAt { get; set; }
+
     public const string DefaultTimeZoneId = "Europe/Lisbon";
 
     /// <summary>Fuso da casa; se o sistema não o conhecer, usa UTC.</summary>

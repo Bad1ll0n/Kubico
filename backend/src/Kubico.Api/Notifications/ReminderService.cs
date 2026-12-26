@@ -6,6 +6,7 @@ using Kubico.Domain.Health;
 using Kubico.Domain.Home;
 using Kubico.Domain.Households;
 using Kubico.Domain.Notifications;
+using Kubico.Domain.Planning;
 using Kubico.Domain.School;
 using Kubico.Domain.Payments;
 using Kubico.Domain.Rewards;
@@ -50,6 +51,9 @@ public class ReminderService(
     public static readonly TimeOnly AllDayBase = new(9, 0);
 
     public static readonly TimeOnly WeeklySummaryAt = new(19, 0);
+    /// <summary>Uma toma de uma criança que continua por fazer passa a avisar também os outros adultos.</summary>
+    public static readonly TimeSpan MedicationBackup = TimeSpan.FromMinutes(30);
+
     public static readonly TimeOnly AllowanceReminderAt = new(18, 0);
 
     /// <summary>O que é para a escola amanhã (e os testes, também 3 dias antes) lembra-se às 18h.</summary>
@@ -70,7 +74,7 @@ public class ReminderService(
         [
             EventRemindersAsync, ChoreRemindersAsync, MorningSummariesAsync, WeeklySummariesAsync, AllowanceRemindersAsync,
             HomeRemindersAsync, PaymentRemindersAsync, MedicationRemindersAsync,
-            SchoolRemindersAsync, ClosePollsAsync,
+            SchoolRemindersAsync, ClosePollsAsync, MeetingRemindersAsync,
         ];
         return EachAsync(kinds, kind => kind(now, ct), ct);
     }
@@ -116,6 +120,35 @@ public class ReminderService(
             return poll is null ? 0 : await Polls.PollEndpoints.CloseAsync(db, notifications, notifier, poll, Guid.Empty, now, ct);
         }, ct);
     }
+
+    /// <summary>A reunião da semana, à hora que a casa escolheu, para os adultos, se ainda não se fez. Recupera-se até 3 horas depois.</summary>
+    private async Task<int> MeetingRemindersAsync(DateTimeOffset now, CancellationToken ct)
+    {
+        var households = await db.Households.AsNoTracking().Where(h => h.MeetingDay != null && h.MeetingAt != null).ToListAsync(ct);
+        return await EachAsync(households, async household =>
+        {
+            var today = household.Today(now);
+            var dueAt = ZonedTime.ToInstant(today.ToDateTime(household.MeetingAt!.Value), household.TimeZone);
+            if (household.MeetingDay != today.DayOfWeek
+                || !IsDue(dueAt, now, dueAt + TimeSpan.FromHours(3), household.MeetingSetAt)
+                || !await Planning.MeetingEndpoints.IsDueTodayAsync(db, household, today, ct))
+            {
+                return 0;
+            }
+
+            var adults = await db.Memberships.AsNoTracking()
+                .Where(m => m.HouseholdId == household.Id && (m.Role == HouseholdRole.Admin || m.Role == HouseholdRole.Adult))
+                .Select(m => m.UserId).ToListAsync(ct);
+            return await SendAsync(household.Id, adults, NotificationKind.MeetingReminder, household.Id, dueAt,
+                "Está na hora da reunião da semana", "Cinco minutos para combinar a semana que vem.", now, ct);
+        }, ct);
+    }
+
+    /// <summary>Para quem vão os avisos de um assunto: quem trata dele, se os podia receber e não está fora; senão, todos.</summary>
+    private Task<List<Guid>> OwnerOrAllAsync(
+        Household household, ResponsibilityTopic topic, List<Guid> usual, DateTimeOffset now, CancellationToken ct,
+        List<Guid>? couldAlso = null) =>
+        Planning.ResponsibilityRouting.RouteAsync(db, household.Id, topic, household.Today(now), usual, ct, couldAlso);
 
     private async Task<int> EventRemindersAsync(DateTimeOffset now, CancellationToken ct)
     {
@@ -255,7 +288,8 @@ public class ReminderService(
     /// <summary>
     /// Os medicamentos, a cada hora marcada (no fuso da casa), se a toma ainda não está feita: para quem o toma e, se é
     /// uma criança, também para os adultos da casa. No telemóvel não aparece o nome do medicamento. Uma toma atrasada
-    /// recupera-se até 2 horas depois.
+    /// recupera-se até 2 horas depois. Quando um adulto trata da saúde, só ele recebe à hora; se a toma continuar por fazer
+    /// <see cref="MedicationBackup"/> depois, os outros adultos também são avisados.
     /// </summary>
     private async Task<int> MedicationRemindersAsync(DateTimeOffset now, CancellationToken ct)
     {
@@ -279,7 +313,10 @@ public class ReminderService(
             foreach (var time in medication.TimesOfDay)
             {
                 var dueAt = ZonedTime.ToInstant(today.ToDateTime(time), household.TimeZone);
-                if (!IsDue(dueAt, now, dueAt + TimeSpan.FromHours(2), medication.UpdatedAt)
+                var until = dueAt + TimeSpan.FromHours(2);
+                var onTime = IsDue(dueAt, now, until, medication.UpdatedAt);
+                var backup = IsDue(dueAt + MedicationBackup, now, until, medication.UpdatedAt);
+                if (!(onTime || backup)
                     || await db.MedicationDoses.AnyAsync(d => d.MedicationId == medication.Id && d.Date == today && d.Time == time, ct))
                 {
                     continue;
@@ -296,6 +333,13 @@ public class ReminderService(
                 }
 
                 var what = medication.Dose is null ? medication.Name : $"{medication.Name} ({medication.Dose})";
+                var responsible = await db.Responsibilities.AnyAsync(
+                    r => r.HouseholdId == medication.HouseholdId && r.Topic == ResponsibilityTopic.Health && r.UserId != null, ct);
+                if (!onTime && !(responsible && person.Role is HouseholdRole.Child))
+                {
+                    continue;
+                }
+
                 sent += await SendAsync(
                     medication.HouseholdId, [person.UserId], NotificationKind.MedicationReminder, medication.Id, dueAt,
                     $"Hora do medicamento: {what}", "Toca para marcar que já tomou.", now, ct,
@@ -303,6 +347,11 @@ public class ReminderService(
                 if (person.Role is HouseholdRole.Child)
                 {
                     var adults = members.Where(m => m.Role.CanManageContent()).Select(m => m.UserId).ToList();
+                    if (now < dueAt + MedicationBackup)
+                    {
+                        adults = await OwnerOrAllAsync(household, ResponsibilityTopic.Health, adults, now, ct);
+                    }
+
                     sent += await SendAsync(
                         medication.HouseholdId, adults, NotificationKind.MedicationReminder, medication.Id, dueAt,
                         $"Hora do medicamento de {person.DisplayName}: {what}", "Toca para marcar que já tomou.", now, ct,
@@ -361,7 +410,8 @@ public class ReminderService(
             }
 
             var adults = student.Role is HouseholdRole.Child
-                ? members.Where(m => m.Role.CanManageContent()).Select(m => m.UserId).ToList()
+                ? await OwnerOrAllAsync(household, ResponsibilityTopic.School,
+                    [.. members.Where(m => m.Role.CanManageContent()).Select(m => m.UserId)], now, ct)
                 : [];
             var sent = 0;
             foreach (var test in tests)
@@ -597,7 +647,8 @@ public class ReminderService(
                     continue;
                 }
 
-                var managers = await access.MembersWithAsync(allowance.HouseholdId, HouseholdModule.Rewards, ModuleAccess.Manage, ct);
+                var managers = await OwnerOrAllAsync(household, ResponsibilityTopic.Bills,
+                    await access.MembersWithAsync(allowance.HouseholdId, HouseholdModule.Rewards, ModuleAccess.Manage, ct), now, ct);
                 sent += await SendAsync(allowance.HouseholdId, managers, NotificationKind.AllowanceDue, allowance.UserId, dueAt,
                     $"Mesada de {name} por pagar", null, now, ct);
             }
@@ -650,13 +701,21 @@ public class ReminderService(
 
             var managers = await access.MembersWithAsync(household.Id, HouseholdModule.Home, ModuleAccess.Manage, ct);
             var viewers = await access.MembersWithAsync(household.Id, HouseholdModule.Home, ModuleAccess.View, ct);
+            var byTopic = new Dictionary<ResponsibilityTopic, List<Guid>>();
+            foreach (var topic in reminders.Select(r => r.Reminder.Topic).Distinct())
+            {
+                byTopic[topic] = await OwnerOrAllAsync(
+                    household, topic, managers, now, ct, topic == ResponsibilityTopic.Pets ? viewers : null);
+            }
+
             return await EachAsync(reminders, r =>
             {
-                // Os documentos vão ao dono (se ainda vir a área) e a quem gere; os aniversários a quem vê a área; o
-                // resto a quem gere.
+                // Os documentos vão ao dono (se ainda vir a área) e a quem trata disso; os aniversários a quem vê a área; o
+                // resto a quem trata do assunto (sem ninguém, a quem gere).
+                var handlers = byTopic[r.Reminder.Topic];
                 List<Guid> recipients = r.Reminder.Owner is { } who
-                    ? [.. managers.Append(who).Where(viewers.Contains).Distinct()]
-                    : r.Reminder.Everyone ? viewers : managers;
+                    ? [.. handlers.Append(who).Where(viewers.Contains).Distinct()]
+                    : r.Reminder.Everyone ? viewers : handlers;
                 return SendAsync(household.Id, recipients, r.Reminder.Kind, r.Reminder.Entity, r.DueAt,
                     r.Reminder.Title, null, now, ct, ReasonKey(r.Reminder.Entity, r.Reminder.Reason));
             }, ct);
@@ -699,7 +758,7 @@ public class ReminderService(
                     continue;
                 }
 
-                return await SendAsync(payment.HouseholdId, await PaymentRecipientsAsync(payment, ct), NotificationKind.PaymentReminder,
+                return await SendAsync(payment.HouseholdId, await PaymentRecipientsAsync(payment, households[payment.HouseholdId], now, ct), NotificationKind.PaymentReminder,
                     payment.Id, dueAt, title, null, now, ct);
             }
 
@@ -751,8 +810,8 @@ public class ReminderService(
         return null;
     }
 
-    /// <summary>O dono, ou quem trata dele; sem ninguém, quem gere as Despesas. Nunca uma criança, nem quem já não o vê.</summary>
-    private async Task<List<Guid>> PaymentRecipientsAsync(RecurringPayment payment, CancellationToken ct)
+    /// <summary>O dono, ou quem trata dele; sem ninguém, quem trata das contas ou, na falta dele, quem gere as Despesas. Nunca uma criança, nem quem já não o vê.</summary>
+    private async Task<List<Guid>> PaymentRecipientsAsync(RecurringPayment payment, Household household, DateTimeOffset now, CancellationToken ct)
     {
         var children = await db.Memberships.AsNoTracking()
             .Where(m => m.HouseholdId == payment.HouseholdId && m.Role == HouseholdRole.Child).Select(m => m.UserId).ToListAsync(ct);
@@ -770,7 +829,8 @@ public class ReminderService(
             }
         }
 
-        return [.. (await access.MembersWithAsync(payment.HouseholdId, HouseholdModule.Expenses, ModuleAccess.Manage, ct)).Except(children)];
+        List<Guid> managers = [.. (await access.MembersWithAsync(payment.HouseholdId, HouseholdModule.Expenses, ModuleAccess.Manage, ct)).Except(children)];
+        return await OwnerOrAllAsync(household, ResponsibilityTopic.Bills, managers, now, ct);
     }
 
     /// <summary>
@@ -779,7 +839,7 @@ public class ReminderService(
     /// </summary>
     private sealed record HomeReminder(
         Guid Entity, string Reason, string Title, Guid? Owner = null, bool Everyone = false, DateTimeOffset? ChangedAt = null,
-        NotificationKind Kind = NotificationKind.HomeReminder);
+        NotificationKind Kind = NotificationKind.HomeReminder, ResponsibilityTopic Topic = ResponsibilityTopic.Home);
 
     /// <summary>
     /// Os cuidados dos animais: as vacinas, as consultas e as desparasitações uma semana antes, tudo no próprio dia, e
@@ -805,7 +865,8 @@ public class ReminderService(
                 -1 => " está por fazer desde ontem",
                 _ => $" está por fazer há {-days} dias",
             };
-            yield return new(c.Id, Title(left), Title(left - late), ChangedAt: c.UpdatedAt, Kind: NotificationKind.PetReminder);
+            yield return new(c.Id, Title(left), Title(left - late), ChangedAt: c.UpdatedAt, Kind: NotificationKind.PetReminder,
+                Topic: ResponsibilityTopic.Pets);
         }
     }
 
@@ -815,22 +876,23 @@ public class ReminderService(
     {
         foreach (var a in appliances)
         {
+            var topic = a.FirstRegistration is null ? ResponsibilityTopic.Home : ResponsibilityTopic.Car;
             if (a.WarrantyUntil == on.AddDays(30))
             {
                 string Title(int days) => $"A garantia de «{a.Name}» acaba daqui a {days} dias";
-                yield return new(a.Id, Title(30), Title(30 - late), ChangedAt: a.UpdatedAt);
+                yield return new(a.Id, Title(30), Title(30 - late), ChangedAt: a.UpdatedAt, Topic: topic);
             }
 
             foreach (var task in a.Maintenance.Where(m => m.NextDue == on))
             {
                 var title = $"Manutenção: {task.Title} ({a.Name})";
-                yield return new(task.Id, title, title, ChangedAt: a.UpdatedAt);
+                yield return new(task.Id, title, title, ChangedAt: a.UpdatedAt, Topic: topic);
             }
 
             if (a.FirstRegistration is { } first && PortugalCalendar.NextInspection(first, on) == on.AddDays(30))
             {
                 string Title(int days) => $"Inspeção de «{a.Name}» daqui a {days} dias";
-                yield return new(a.Id, Title(30), Title(30 - late), ChangedAt: a.UpdatedAt);
+                yield return new(a.Id, Title(30), Title(30 - late), ChangedAt: a.UpdatedAt, Topic: topic);
             }
         }
 
@@ -840,7 +902,7 @@ public class ReminderService(
         {
             foreach (var (_, title) in PortugalCalendar.IucDates(on.Year).Where(d => d.Date == on))
             {
-                yield return new(household.Id, title, title);
+                yield return new(household.Id, title, title, Topic: ResponsibilityTopic.Car);
             }
         }
 
@@ -850,7 +912,7 @@ public class ReminderService(
             {
                 if (date == on)
                 {
-                    yield return new(household.Id, reason, title);
+                    yield return new(household.Id, reason, title, Topic: ResponsibilityTopic.Bills);
                 }
             }
         }

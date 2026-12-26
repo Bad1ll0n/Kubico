@@ -74,6 +74,8 @@ public class KubicoDbContext(DbContextOptions<KubicoDbContext> options) : DbCont
     public DbSet<Kubico.Domain.Pets.PetMeal> PetMeals => Set<Kubico.Domain.Pets.PetMeal>();
     public DbSet<Kubico.Domain.Polls.Poll> Polls => Set<Kubico.Domain.Polls.Poll>();
     public DbSet<Kubico.Domain.Polls.PollVote> PollVotes => Set<Kubico.Domain.Polls.PollVote>();
+    public DbSet<Kubico.Domain.Planning.Responsibility> Responsibilities => Set<Kubico.Domain.Planning.Responsibility>();
+    public DbSet<Kubico.Domain.Planning.WeeklyMeeting> WeeklyMeetings => Set<Kubico.Domain.Planning.WeeklyMeeting>();
     public DbSet<Kubico.Domain.School.SchoolCard> SchoolCards => Set<Kubico.Domain.School.SchoolCard>();
     public DbSet<Kubico.Domain.School.SchoolLesson> SchoolLessons => Set<Kubico.Domain.School.SchoolLesson>();
     public DbSet<Kubico.Domain.School.SchoolWork> SchoolWorks => Set<Kubico.Domain.School.SchoolWork>();
@@ -195,6 +197,7 @@ public class KubicoDbContext(DbContextOptions<KubicoDbContext> options) : DbCont
             e.Property(h => h.TimeZoneId).HasMaxLength(64).HasDefaultValue(Household.DefaultTimeZoneId);
             e.Property(h => h.ChildSignInCode).HasMaxLength(16);
             e.HasIndex(h => h.ChildSignInCode).IsUnique();
+            e.Property(h => h.MeetingDay).HasConversion<string>().HasMaxLength(10);
         });
 
         modelBuilder.Entity<Membership>(e =>
@@ -731,6 +734,26 @@ public class KubicoDbContext(DbContextOptions<KubicoDbContext> options) : DbCont
             e.HasKey(x => new { x.PollId, x.UserId });
             e.HasIndex(x => x.UserId);
             e.HasOne<User>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<Kubico.Domain.Planning.Responsibility>(e =>
+        {
+            e.Property(x => x.Topic).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.Title).HasMaxLength(Kubico.Domain.Planning.Responsibility.MaxTitle);
+            // Cada assunto fixo tem uma só linha por casa.
+            e.HasIndex(x => new { x.HouseholdId, x.Topic }).IsUnique().HasFilter("\"Topic\" <> 'Other'");
+            e.HasIndex(x => x.UserId);
+            e.HasOne<Household>().WithMany().HasForeignKey(x => x.HouseholdId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<User>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.SetNull);
+        });
+
+        modelBuilder.Entity<Kubico.Domain.Planning.WeeklyMeeting>(e =>
+        {
+            e.Property(x => x.Notes).HasMaxLength(Kubico.Domain.Planning.WeeklyMeeting.MaxNotes);
+            e.HasIndex(x => new { x.HouseholdId, x.WeekOf }).IsUnique();
+            e.HasIndex(x => x.FinishedByUserId);
+            e.HasOne<Household>().WithMany().HasForeignKey(x => x.HouseholdId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<User>().WithMany().HasForeignKey(x => x.FinishedByUserId).OnDelete(DeleteBehavior.SetNull);
         });
 
         modelBuilder.Entity<UserPhoto>(e =>

@@ -44,8 +44,8 @@ aumenta. Por isso a ordem dá prioridade a tirar trabalho a quem gere, e não a 
 
 | # | Ideia | Para quem | Tamanho | Depende de |
 | --- | --- | --- | --- | --- |
-| 1 | **Quem trata do quê**: cada assunto (escola, carro, comida, saúde…) tem um responsável por inteiro, com os avisos a irem para ele, e vê-se o equilíbrio | quem gere | médio | — |
-| 2 | **Reunião da semana**: 5 minutos guiados ao domingo: o que ficou, a semana que vem, quem leva, refeições, contas | quem gere | médio | melhor com a 1 |
+| 1 | **Quem trata do quê** (feito a 26/12): cada assunto (escola, carro, comida, saúde…) tem um responsável por inteiro, com os avisos a irem para ele, e vê-se o equilíbrio | quem gere | médio | — |
+| 2 | **Reunião da semana** (feito a 26/12): 5 minutos guiados ao domingo: o que ficou, a semana que vem, quem leva, refeições, contas | quem gere | médio | melhor com a 1 |
 | 3 | **Fica com as crianças**: acesso para avós ou ama com fim marcado, e uma folha com contactos, alergias, medicamentos, rotinas e quem vai buscar | todos | médio | — |
 | 4 | **Calendários de fora**: juntar o endereço do calendário da escola, do clube ou do trabalho, só para ver | todos | médio | — |
 | 5 | **Procurar em tudo** (feito a 26/12): uma caixa para eventos, tarefas, contactos, documentos, receitas e despesas | todos | pequeno | — |

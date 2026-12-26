@@ -29,12 +29,14 @@ import 'home_area_screen.dart' deferred as homearea;
 import 'household_screen.dart' deferred as members;
 import 'kitchen_panel.dart' deferred as kitchen;
 import 'meals_view.dart';
+import 'meeting_screen.dart' deferred as meeting;
 import 'memories_screen.dart' deferred as memories;
 import 'money_view.dart';
 import 'notifications_screen.dart';
 import 'onboarding_screen.dart';
 import 'pets_screen.dart' deferred as pets;
 import 'polls_screen.dart' deferred as polls;
+import 'responsibilities_screen.dart' deferred as responsibilities;
 import 'rewards_view.dart';
 import 'room_status.dart';
 import 'school_screen.dart' deferred as school;
@@ -442,6 +444,21 @@ class _HomeScreenState extends State<HomeScreen> {
         'Escola'.tr,
         () => pushDeferred<void>(context, school.loadLibrary, () => school.SchoolScreen(household: household)),
       ),
+      _menuItem(
+        Icons.balance_rounded,
+        'Quem trata do quê'.tr,
+        () => pushDeferred<void>(
+          context,
+          responsibilities.loadLibrary,
+          () => responsibilities.ResponsibilitiesScreen(household: household),
+        ),
+      ),
+      if (household.role.canManageContent)
+        _menuItem(
+          Icons.handshake_rounded,
+          'Reunião da semana'.tr,
+          () => pushDeferred<void>(context, meeting.loadLibrary, () => meeting.MeetingScreen(household: household)),
+        ),
       _menuItem(
         Icons.photo_album_rounded,
         'Memórias'.tr,

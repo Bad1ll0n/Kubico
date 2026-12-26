@@ -79,6 +79,12 @@ public enum NotificationKind
 
     /// <summary>O resumo semanal por email: só reserva o envio (<see cref="SentReminder"/>), nunca é um aviso na app.</summary>
     WeeklyEmail = 25,
+
+    /// <summary>Ficaste a tratar de um assunto da casa ("Quem trata do quê").</summary>
+    ResponsibilityAssigned = 26,
+
+    /// <summary>Está na hora da reunião da semana (para os adultos).</summary>
+    MeetingReminder = 27,
 }
 
 /// <summary>

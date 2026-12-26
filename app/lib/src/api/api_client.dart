@@ -264,6 +264,7 @@ class ApiClient {
     final polls = json['polls'];
     final memories = json['memories'];
     return TodayBundle(
+      meetingDue: json['meetingDue'] as bool? ?? false,
       checkIns: checkIns == null ? null : _readable(checkIns, CheckIn.fromJson),
       medications: medications == null ? null : _readable(medications, DoseInfo.fromJson),
       school: school == null ? null : _readable(school, Student.fromJson),
@@ -867,6 +868,52 @@ class ApiClient {
     'POST',
     '/api/households/$householdId/savings/$goalId/movements',
     body: {'id': id, 'amountCents': amountCents, 'note': note},
+  );
+
+  // --- Quem trata do quê e a reunião da semana ---
+
+  Future<Responsibilities> getResponsibilities(String householdId) async => Responsibilities.fromJson(
+    await _send('GET', '/api/households/$householdId/responsibilities/') as Map<String, dynamic>,
+  );
+
+  /// Muda quem trata de um assunto; null: ninguém em especial.
+  Future<void> assignTopic(String householdId, Responsibility topic, String? userId) => topic.id == null
+      ? _send(
+          'PUT',
+          '/api/households/$householdId/responsibilities/topics/${topic.topic.apiValue}',
+          body: {'userId': userId},
+        )
+      : _send(
+          'PUT',
+          '/api/households/$householdId/responsibilities/${topic.id}',
+          body: {'title': topic.title, 'userId': userId},
+        );
+
+  Future<void> createTopic(String householdId, {required String id, required String title, String? userId}) => _send(
+    'POST',
+    '/api/households/$householdId/responsibilities/',
+    body: {'id': id, 'title': title, 'userId': userId},
+  );
+
+  Future<void> deleteTopic(String householdId, String id) =>
+      _send('DELETE', '/api/households/$householdId/responsibilities/$id');
+
+  Future<WeeklyMeeting> getMeeting(String householdId) async =>
+      WeeklyMeeting.fromJson(await _send('GET', '/api/households/$householdId/meeting/') as Map<String, dynamic>);
+
+  Future<void> finishMeeting(String householdId, DateTime weekOf, String notes) =>
+      _send('PUT', '/api/households/$householdId/meeting/', body: {'weekOf': apiDate(weekOf), 'notes': notes});
+
+  /// O dia e a hora do lembrete da reunião; null desliga-o.
+  Future<void> saveMeetingReminder(String householdId, MeetingReminder? reminder) => _send(
+    'PUT',
+    '/api/households/$householdId/meeting/reminder',
+    body: {
+      'day': reminder == null ? null : WeeklyMeeting.weekdayToApi(reminder.weekday),
+      'at': reminder == null
+          ? null
+          : '${'${reminder.hour}'.padLeft(2, '0')}:${'${reminder.minute}'.padLeft(2, '0')}:00',
+    },
   );
 
   String _polls(String householdId) => '/api/households/$householdId/polls';
