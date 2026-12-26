@@ -61,6 +61,7 @@ public static class HouseholdEvents
     public const string PlanningChanged = "PlanningChanged";
     public const string CareChanged = "CareChanged";
     public const string PetsChanged = "PetsChanged";
+    public const string MetersChanged = "MetersChanged";
     public const string WallChanged = "WallChanged";
     public const string CheckInsChanged = "CheckInsChanged";
     public const string HealthChanged = "HealthChanged";
@@ -316,6 +317,10 @@ public class HouseholdNotifier(IHubContext<HouseholdHub> hub, HouseholdGroups gr
     /// <summary>Mudou um animal: os dados, um cuidado ou uma refeição (sem dados; é da área Casa).</summary>
     public Task PetsChanged(Guid householdId, CancellationToken ct) =>
         Area(householdId, HouseholdModule.Home).SendAsync(HouseholdEvents.PetsChanged, householdId, AfterCommit());
+
+    /// <summary>Mudou um contador ou uma leitura (sem dados; é da área Despesas).</summary>
+    public Task MetersChanged(Guid householdId, CancellationToken ct) =>
+        Area(householdId, HouseholdModule.Expenses).SendAsync(HouseholdEvents.MetersChanged, householdId, AfterCommit());
 
     public Task HomeChanged(Guid householdId, CancellationToken ct) =>
         Area(householdId, HouseholdModule.Home).SendAsync(HouseholdEvents.HomeChanged, householdId, AfterCommit());

@@ -5,13 +5,16 @@ import '../api/models.dart';
 /// Para onde leva tocar num aviso: a casa e a área (ou o ecrã dos membros, num perfil de criança bloqueado).
 @immutable
 class NotificationTarget {
-  const NotificationTarget({required this.householdId, this.module, this.members = false});
+  const NotificationTarget({required this.householdId, this.module, this.members = false, this.meters = false});
 
   final String householdId;
   final HouseholdModule? module;
 
   /// O ecrã dos membros e convites (por exemplo, para mudar o PIN de uma criança bloqueada).
   final bool members;
+
+  /// Os contadores, por cima dos pagamentos.
+  final bool meters;
 
   /// O destino de um aviso pelo tipo (o mesmo nome no servidor, `NotificationKind`, e no `data` do FCM).
   static NotificationTarget? of(String kind, String? householdId) {
@@ -31,6 +34,7 @@ class NotificationTarget {
       'AllowanceDue' => NotificationTarget(householdId: householdId, module: HouseholdModule.rewards),
       'PaymentReminder' ||
       'BudgetAlert' => NotificationTarget(householdId: householdId, module: HouseholdModule.expenses),
+      'MeterReading' => NotificationTarget(householdId: householdId, module: HouseholdModule.expenses, meters: true),
       'ChildPinLocked' => NotificationTarget(householdId: householdId, members: true),
       'HomeReminder' => NotificationTarget(householdId: householdId, module: HouseholdModule.home),
       // Um aviso no mural: abre o Hoje, onde o aviso fixado está no topo.
@@ -52,10 +56,11 @@ class NotificationTarget {
       other is NotificationTarget &&
       other.householdId == householdId &&
       other.module == module &&
-      other.members == members;
+      other.members == members &&
+      other.meters == meters;
 
   @override
-  int get hashCode => Object.hash(householdId, module, members);
+  int get hashCode => Object.hash(householdId, module, members, meters);
 }
 
 /// Pedidos para abrir um aviso (tocado no sino da app ou no telemóvel). O ecrã principal ouve-os: muda para a casa

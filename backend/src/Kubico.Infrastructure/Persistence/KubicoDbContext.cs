@@ -68,6 +68,8 @@ public class KubicoDbContext(DbContextOptions<KubicoDbContext> options) : DbCont
     public DbSet<Kubico.Domain.Health.Medication> Medications => Set<Kubico.Domain.Health.Medication>();
     public DbSet<Kubico.Domain.Health.MedicationDose> MedicationDoses => Set<Kubico.Domain.Health.MedicationDose>();
     public DbSet<ListTemplate> ListTemplates => Set<ListTemplate>();
+    public DbSet<Kubico.Domain.Meters.Meter> Meters => Set<Kubico.Domain.Meters.Meter>();
+    public DbSet<Kubico.Domain.Meters.MeterReading> MeterReadings => Set<Kubico.Domain.Meters.MeterReading>();
     public DbSet<Kubico.Domain.Pets.Pet> Pets => Set<Kubico.Domain.Pets.Pet>();
     public DbSet<Kubico.Domain.Pets.PetCare> PetCares => Set<Kubico.Domain.Pets.PetCare>();
     public DbSet<Kubico.Domain.Pets.PetRecord> PetRecords => Set<Kubico.Domain.Pets.PetRecord>();
@@ -648,6 +650,27 @@ public class KubicoDbContext(DbContextOptions<KubicoDbContext> options) : DbCont
             e.HasKey(x => new { x.PetId, x.Date, x.Number });
             e.HasIndex(x => new { x.HouseholdId, x.Date });
             e.HasOne<Kubico.Domain.Pets.Pet>().WithMany().HasForeignKey(x => x.PetId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<Kubico.Domain.Meters.Meter>(e =>
+        {
+            e.Property(x => x.Name).HasMaxLength(Kubico.Domain.Meters.Meter.MaxName);
+            e.Property(x => x.Kind).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.Reference).HasMaxLength(60);
+            e.Property(x => x.Phone).HasMaxLength(40);
+            e.Property(x => x.Notes).HasMaxLength(500);
+            e.HasIndex(x => x.HouseholdId);
+            e.HasOne<Household>().WithMany().HasForeignKey(x => x.HouseholdId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<User>().WithMany().HasForeignKey(x => x.CreatedByUserId).OnDelete(DeleteBehavior.SetNull);
+        });
+
+        modelBuilder.Entity<Kubico.Domain.Meters.MeterReading>(e =>
+        {
+            e.Ignore(x => x.Values);
+            e.HasIndex(x => new { x.MeterId, x.Date }).IsUnique();
+            e.HasIndex(x => x.HouseholdId);
+            e.HasOne<Kubico.Domain.Meters.Meter>().WithMany().HasForeignKey(x => x.MeterId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<User>().WithMany().HasForeignKey(x => x.CreatedByUserId).OnDelete(DeleteBehavior.SetNull);
         });
 
         modelBuilder.Entity<Kubico.Domain.School.SchoolCard>(e =>

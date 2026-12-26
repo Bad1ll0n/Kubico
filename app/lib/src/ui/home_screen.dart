@@ -33,6 +33,7 @@ import 'kitchen_panel.dart' deferred as kitchen;
 import 'meals_view.dart';
 import 'meeting_screen.dart' deferred as meeting;
 import 'memories_screen.dart' deferred as memories;
+import 'meters_screen.dart' deferred as meters;
 import 'money_view.dart';
 import 'notifications_screen.dart';
 import 'onboarding_screen.dart';
@@ -136,7 +137,11 @@ class _HomeScreenState extends State<HomeScreen> {
       if (target.module == HouseholdModule.expenses) _askMoney(MoneyView.payments);
       _selectedList = null;
     });
-    if (target.members) {
+    if (target.meters) {
+      final household = session.households.firstWhere((h) => h.id == target.householdId);
+      await pushDeferred<void>(context, meters.loadLibrary, () => meters.MetersScreen(household: household));
+    }
+    if (target.members && mounted) {
       await pushDeferred<void>(
         context,
         members.loadLibrary,
@@ -194,6 +199,8 @@ class _HomeScreenState extends State<HomeScreen> {
       case SearchKind.expense || SearchKind.payment:
         _show(HouseholdModule.expenses);
         setState(() => _askMoney(hit.kind == SearchKind.expense ? MoneyView.expenses : MoneyView.payments));
+      case SearchKind.meter:
+        await pushDeferred<void>(context, meters.loadLibrary, () => meters.MetersScreen(household: household));
       case SearchKind.note:
         await homeArea(0);
       case SearchKind.appliance:

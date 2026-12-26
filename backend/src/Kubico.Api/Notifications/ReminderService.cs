@@ -74,7 +74,7 @@ public class ReminderService(
         Func<DateTimeOffset, CancellationToken, Task<int>>[] kinds =
         [
             EventRemindersAsync, ChoreRemindersAsync, MorningSummariesAsync, WeeklySummariesAsync, AllowanceRemindersAsync,
-            HomeRemindersAsync, PaymentRemindersAsync, MedicationRemindersAsync,
+            HomeRemindersAsync, PaymentRemindersAsync, MeterRemindersAsync, MedicationRemindersAsync,
             SchoolRemindersAsync, ClosePollsAsync, MeetingRemindersAsync, EndGuestAccessAsync,
         ];
         return EachAsync(kinds, kind => kind(now, ct), ct);
@@ -781,6 +781,49 @@ public class ReminderService(
 
                 return await SendAsync(payment.HouseholdId, await PaymentRecipientsAsync(payment, households[payment.HouseholdId], now, ct), NotificationKind.PaymentReminder,
                     payment.Id, dueAt, title, null, now, ct);
+            }
+
+            return 0;
+        }, ct);
+    }
+
+    /// <summary>As leituras dos contadores, às 9h: no próprio dia e, se continuar por fazer, 3 dias depois. Só a quem trata das contas.</summary>
+    private async Task<int> MeterRemindersAsync(DateTimeOffset now, CancellationToken ct)
+    {
+        var meters = await db.Meters.AsNoTracking().Where(m => m.FirstDue != null).ToListAsync(ct);
+        if (meters.Count == 0)
+        {
+            return 0;
+        }
+
+        var households = await HouseholdsAsync(meters.Select(m => m.HouseholdId), ct);
+        return await EachAsync(meters, async meter =>
+        {
+            var household = households[meter.HouseholdId];
+            var today = household.Today(now);
+            var due = Enumerable.Range(0, _catchUp ? CatchUpDays + 1 : 1)
+                .Select(late => today.AddDays(-late))
+                .Select(on => (On: on, DueAt: ZonedTime.ToInstant(on.ToDateTime(HomeRemindersAt), household.TimeZone)))
+                .Where(d => IsDue(d.DueAt, now, now.AddTicks(1), meter.ScheduleSetAt))
+                .ToList();
+            if (due.Count == 0)
+            {
+                return 0;
+            }
+
+            var readings = await db.MeterReadings.AsNoTracking().Where(r => r.MeterId == meter.Id).ToListAsync(ct);
+            foreach (var (on, dueAt) in due)
+            {
+                if (meter.NextDue(readings, on) is not { } day || on.DayNumber - day.DayNumber is not (0 or 3))
+                {
+                    continue;
+                }
+
+                var managers = await access.MembersWithAsync(meter.HouseholdId, HouseholdModule.Expenses, ModuleAccess.Manage, ct);
+                return await SendAsync(meter.HouseholdId, await OwnerOrAllAsync(household, ResponsibilityTopic.Bills, managers, now, ct),
+                    NotificationKind.MeterReading, meter.Id, dueAt,
+                    day == today ? $"Está na hora de ler o contador «{meter.Name}»" : $"Falta a leitura do contador «{meter.Name}», de {day:dd/MM}",
+                    null, now, ct);
             }
 
             return 0;

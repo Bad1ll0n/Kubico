@@ -278,6 +278,11 @@ public static class AccountEndpoints
                 .Select(r => new { Casa = Casa(r.HouseholdId), Cuidado = r.Title, Em = r.Date, PesoEmGramas = r.WeightGrams, Notas = r.Notes }),
             RefeicoesDosAnimais = (await db.PetMeals.AsNoTracking().Where(m => m.UserId == userId).ToListAsync(ct))
                 .Select(m => new { Casa = Casa(m.HouseholdId), Em = m.At }),
+            Contadores = (await db.Meters.AsNoTracking().Where(m => m.CreatedByUserId == userId).ToListAsync(ct))
+                .Select(m => new { Casa = Casa(m.HouseholdId), Nome = m.Name, Tipo = m.Kind.ToString(), Referencia = m.Reference, Telefone = m.Phone, Notas = m.Notes }),
+            LeiturasDosContadores = (await db.MeterReadings.AsNoTracking().Where(r => r.CreatedByUserId == userId)
+                .Join(db.Meters, r => r.MeterId, m => m.Id, (r, m) => new { Reading = r, m.Name }).ToListAsync(ct))
+                .Select(r => new { Casa = Casa(r.Reading.HouseholdId), Contador = r.Name, Dia = r.Reading.Date, Numeros = r.Reading.Values }),
             OsMeusLembretes = (await db.EventReminders.AsNoTracking()
                 .Where(r => r.UserId == userId)
                 .Join(db.CalendarEvents.OpenTo(userId), r => r.EventId, e => e.Id, (r, e) => new { e.HouseholdId, e.Title, r.Minutes })

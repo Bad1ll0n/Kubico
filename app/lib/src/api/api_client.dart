@@ -271,6 +271,7 @@ class ApiClient {
     final memories = json['memories'];
     return TodayBundle(
       meetingDue: json['meetingDue'] as bool? ?? false,
+      meters: [for (final m in json['meters'] as List? ?? const []) MeterDue.fromJson(m as Map<String, dynamic>)],
       care: [for (final s in json['care'] as List? ?? const []) CareStay.fromJson(s as Map<String, dynamic>)],
       checkIns: checkIns == null ? null : _readable(checkIns, CheckIn.fromJson),
       medications: medications == null ? null : _readable(medications, DoseInfo.fromJson),
@@ -1034,6 +1035,40 @@ class ApiClient {
   Future<void> closePoll(String householdId, String pollId) => _send('POST', '${_polls(householdId)}/$pollId/close');
 
   Future<void> deletePoll(String householdId, String pollId) => _send('DELETE', '${_polls(householdId)}/$pollId');
+
+  String _meters(String householdId) => '/api/households/$householdId/meters';
+
+  /// Os contadores da casa, com o gasto de cada mês e as leituras.
+  Future<List<Meter>> getMeters(String householdId) async =>
+      _readable(await _send('GET', '${_meters(householdId)}/'), Meter.fromJson);
+
+  Future<void> saveMeter(String householdId, Meter meter, {required bool isNew}) => _send(
+    isNew ? 'POST' : 'PUT',
+    isNew ? '${_meters(householdId)}/' : '${_meters(householdId)}/${meter.id}',
+    body: {
+      'id': meter.id,
+      'name': meter.name,
+      'kind': meter.kind.wire,
+      'registers': meter.registers,
+      'unitPrice': meter.unitPrice,
+      'reference': meter.reference,
+      'phone': meter.phone,
+      'notes': meter.notes,
+      'nextDue': meter.nextDue == null ? null : apiDate(meter.nextDue!),
+      'everyMonths': meter.everyMonths,
+    },
+  );
+
+  Future<void> deleteMeter(String householdId, String meterId) => _send('DELETE', '${_meters(householdId)}/$meterId');
+
+  Future<void> addMeterReading(String householdId, String meterId, MeterReading reading) => _send(
+    'POST',
+    '${_meters(householdId)}/$meterId/readings',
+    body: {'id': reading.id, 'date': apiDate(reading.date), 'values': reading.values, 'isNewMeter': reading.isNewMeter},
+  );
+
+  Future<void> deleteMeterReading(String householdId, String meterId, String readingId) =>
+      _send('DELETE', '${_meters(householdId)}/$meterId/readings/$readingId');
 
   String _pets(String householdId) => '/api/households/$householdId/pets';
 

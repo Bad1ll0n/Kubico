@@ -16,7 +16,8 @@ enum SearchKind {
   school('School', 'Escola'),
   wall('Wall', 'Mural'),
   memory('Memory', 'Memórias'),
-  outside('Outside', 'Calendários de fora');
+  outside('Outside', 'Calendários de fora'),
+  meter('Meter', 'Contadores');
 
   const SearchKind(this.wire, this._label);
 

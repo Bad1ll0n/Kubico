@@ -13,6 +13,7 @@ import 'dates_pt.dart';
 import 'deferred.dart';
 import 'design/components.dart';
 import 'design/house.dart';
+import 'meters_screen.dart' deferred as meters;
 import 'payment_amounts.dart';
 import 'payment_dialogs.dart';
 import 'payment_editor.dart' deferred as editor;
@@ -396,10 +397,12 @@ class _PaymentsViewState extends State<PaymentsView> {
         child: ListView(
           padding: readablePadding(context),
           children: [
-            if (active.isEmpty)
-              _empty(context)
-            else ...[
+            if (active.isEmpty) ...[
+              _empty(context),
+              _meters(context),
+            ] else ...[
               _summary(context, overview, late.length, week),
+              _meters(context),
               for (final p in decide) _decide(context, p),
               if (late.isNotEmpty) ...[
                 SectionHeader('Em atraso'.tr, count: late.length, color: context.kubico.warning),
@@ -445,6 +448,15 @@ class _PaymentsViewState extends State<PaymentsView> {
       ),
     );
   }
+
+  Widget _meters(BuildContext context) => ListTile(
+    leading: Icon(Icons.speed_rounded, color: context.kubico.area(KubicoArea.money).color),
+    title: Text('Contadores'.tr),
+    subtitle: Text('Leituras e gasto da água, da luz e do gás'.tr),
+    trailing: const Icon(Icons.chevron_right_rounded),
+    onTap: () =>
+        pushDeferred<void>(context, meters.loadLibrary, () => meters.MetersScreen(household: widget.household)),
+  );
 
   /// Está a chegar o dia de decidir se um contrato (ou uma experiência grátis) continua.
   Widget _decide(BuildContext context, RecurringPayment p) {

@@ -29,6 +29,7 @@ public enum SearchKind
 
     /// <summary>Um evento de um calendário de fora: abre o calendário nesse dia.</summary>
     Outside,
+    Meter,
 }
 
 public record SearchRequest([property: Required, StringLength(100, MinimumLength = 1)] string Query);
@@ -163,6 +164,11 @@ public static class SearchEndpoints
             {
                 Add(new(SearchKind.Expense, e.Id, e.Description, Date: e.Date, AmountCents: e.AmountCents, UserId: e.PaidByUserId),
                     NameOf(e.PaidByUserId));
+            }
+
+            foreach (var m in await db.Meters.AsNoTracking().Where(m => m.HouseholdId == householdId).ToListAsync(ct))
+            {
+                Add(new(SearchKind.Meter, m.Id, m.Name, m.Reference), m.Notes, m.Phone);
             }
         }
 

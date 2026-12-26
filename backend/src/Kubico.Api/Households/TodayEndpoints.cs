@@ -32,7 +32,8 @@ public sealed record TodayDto(
     object? Polls = null,
     object? Memories = null,
     bool MeetingDue = false,
-    object? Care = null);
+    object? Care = null,
+    object? Meters = null);
 
 public static class TodayEndpoints
 {
@@ -127,9 +128,14 @@ public static class TodayEndpoints
             ? null
             : await Care.CareEndpoints.TodayForAsync(db, householdId, me, myRole, clock.GetUtcNow(), ct);
 
+        // As leituras dos contadores que estão na altura de fazer, para quem vê as Despesas (as crianças nunca, como nos pagamentos).
+        var meters = audience == CalendarEndpoints.HouseholdAudience || paymentsError is not null
+            ? null
+            : await Meters.MeterEndpoints.TodayForAsync(db, householdId, today, ct);
+
         return Results.Ok(new TodayDto(
             details, Value(absences) ?? Array.Empty<object>(), Value(chores), Value(calendar), Value(lists), Value(rewards), notes, payments,
-            Value(wall), Value(checkIns), medications, savings, school, pets, polls, memories, meetingDue, care));
+            Value(wall), Value(checkIns), medications, savings, school, pets, polls, memories, meetingDue, care, meters));
     }
 
     /// <summary>O conteúdo de uma resposta 200; null para as outras (sem acesso à área).</summary>

@@ -24,6 +24,8 @@ import 'care_words.dart';
 import 'health_screen.dart' deferred as health;
 import 'meeting_screen.dart' deferred as meeting;
 import 'memories_screen.dart' deferred as memories;
+import 'meter_words.dart';
+import 'meters_screen.dart' deferred as meters;
 import 'payment_amounts.dart';
 import 'payments_view.dart' show describeDue, paymentIcon;
 import 'pet_words.dart';
@@ -71,7 +73,11 @@ class _TodayData {
     this.memories,
     this.meetingDue = false,
     this.care = const [],
+    this.meters = const [],
   });
+
+  /// As leituras dos contadores que estão na altura de fazer.
+  final List<MeterDue> meters;
 
   final HouseholdDetails details;
   final bool meetingDue;
@@ -140,6 +146,7 @@ class _TodayViewState extends State<TodayView> {
         memories: bundle.memories,
         meetingDue: bundle.meetingDue,
         care: bundle.care,
+        meters: bundle.meters,
       );
     },
   );
@@ -185,6 +192,7 @@ class _TodayViewState extends State<TodayView> {
       if (data.calendar != null) _agenda(data, me?.id, today),
       if (data.chores != null) _chores(data, me?.id, today),
       if (data.payments != null) ?_payments(data, me?.id, today),
+      if (data.meters.isNotEmpty) _meters(data.meters, today),
       if (data.school case final students? when students.isNotEmpty) _school(data, students, me?.id, today),
       if (data.pets case final animals? when animals.isNotEmpty) _pets(data, animals, today),
       if (data.checkIns case final checkIns?) _checkIns(data, checkIns, me?.id),
@@ -591,6 +599,30 @@ class _TodayViewState extends State<TodayView> {
           if (due.length > 3) _Empty('E mais ${due.length - 3}.'.tr),
         ],
       ),
+    );
+  }
+
+  Widget _meters(List<MeterDue> due, DateTime today) {
+    final color = context.kubico.area(KubicoArea.money).color;
+    void open() => pushDeferred<void>(context, meters.loadLibrary, () => meters.MetersScreen(household: _household));
+    return _Block(
+      key: const ValueKey('meters'),
+      header: SectionHeader(
+        'Contadores'.tr,
+        icon: Icons.speed_rounded,
+        color: color,
+        action: TextButton(onPressed: open, child: Text('Ver'.tr)),
+      ),
+      children: [
+        for (final m in due)
+          _Line(
+            leading: Icon(meterIcon(m.kind), color: color),
+            title: m.name,
+            subtitle: m.due.isBefore(today) ? null : describeMeterDue(m.due, today),
+            warning: m.due.isBefore(today) ? describeMeterDue(m.due, today) : null,
+            onTap: open,
+          ),
+      ],
     );
   }
 

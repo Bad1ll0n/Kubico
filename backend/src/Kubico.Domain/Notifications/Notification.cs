@@ -88,6 +88,9 @@ public enum NotificationKind
 
     /// <summary>Ficas com as crianças: quando, e a folha com o que é preciso saber.</summary>
     CareStay = 28,
+
+    /// <summary>Está na hora de ler um contador (água, luz ou gás).</summary>
+    MeterReading = 29,
 }
 
 /// <summary>
