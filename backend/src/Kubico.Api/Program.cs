@@ -40,6 +40,14 @@ var builder = WebApplication.CreateBuilder(args);
 // aberto) nem sem as definições obrigatórias de produção.
 ProductionChecks.Validate(builder.Configuration, builder.Environment);
 
+// Um pedido normal tem poucos KB. Os ficheiros e o assistente declaram o seu limite no endpoint; no resto, os 30 MB
+// que o servidor aceitava só serviam para lhe gastar a memória.
+builder.WebHost.ConfigureKestrel(o =>
+{
+    o.Limits.MaxRequestBodySize = 1024 * 1024;
+    o.AddServerHeader = false;
+});
+
 // --- Serviços -------------------------------------------------------------
 
 builder.Services.AddKubicoPersistence(builder.Configuration);

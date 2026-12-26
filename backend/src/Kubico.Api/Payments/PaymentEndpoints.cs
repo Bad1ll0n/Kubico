@@ -1,6 +1,7 @@
 using System.ComponentModel.DataAnnotations;
 using System.Security.Claims;
 using Kubico.Api.Activity;
+using Kubico.Api.Auth;
 using Kubico.Api.Common;
 using Kubico.Api.Realtime;
 using Kubico.Domain.Expenses;
@@ -124,7 +125,7 @@ public static class PaymentEndpoints
         payments.MapDelete("/{paymentId:guid}", Delete);
         payments.MapGet("/{paymentId:guid}/history", GetHistory);
         payments.MapPut("/{paymentId:guid}/occurrences/{date}", SaveBill);
-        payments.MapGet("/{paymentId:guid}/occurrences/{date}/reference", GetReference);
+        payments.MapGet("/{paymentId:guid}/occurrences/{date}/reference", GetReference).RequireActiveSession();
         payments.MapPost("/{paymentId:guid}/occurrences/{date}/pay", Pay);
         payments.MapDelete("/{paymentId:guid}/occurrences/{date}/pay", Undo);
         payments.MapPost("/{paymentId:guid}/occurrences/{date}/skip", Skip);

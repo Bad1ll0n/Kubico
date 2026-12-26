@@ -34,7 +34,7 @@ public class LogPushSender(ILogger<LogPushSender> logger) : IPushSender
 {
     public Task<PushResult> SendAsync(string deviceToken, PushMessage message, CancellationToken ct)
     {
-        logger.LogInformation("Push (sem Firebase configurado): {Title}", message.Title);
+        logger.LogInformation("Um aviso não saiu para o telemóvel: sem Firebase configurado.");
         return Task.FromResult(PushResult.Sent);
     }
 }

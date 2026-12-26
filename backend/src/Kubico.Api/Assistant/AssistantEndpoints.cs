@@ -10,6 +10,7 @@ using Kubico.Domain.Assistant;
 using Kubico.Domain.Chores;
 using Kubico.Domain.Households;
 using Kubico.Infrastructure.Persistence;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
@@ -83,7 +84,8 @@ public static partial class AssistantEndpoints
             .RequireAuthorization();
 
         household.MapGet("/", GetStatus);
-        household.MapPost("/", Propose);
+        // Um PDF até 10 MB em base64 (mais um terço), com a frase.
+        household.MapPost("/", Propose).WithMetadata(new RequestSizeLimitAttribute(14 * 1024 * 1024 + 64 * 1024));
         household.MapPut("/settings", SaveSettings).RequireActiveSession();
         return api;
     }

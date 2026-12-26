@@ -107,6 +107,7 @@ public static partial class Texts
     {
         ["Email"] = ("o email", "email"),
         ["Password"] = ("a palavra-passe", "password"),
+        ["NewPassword"] = ("a palavra-passe nova", "new password"),
         ["DisplayName"] = ("o nome", "name"),
         ["Name"] = ("o nome", "name"),
         ["Title"] = ("o título", "title"),
@@ -186,6 +187,7 @@ public static partial class Texts
         ["Pedido inválido."] = "Invalid request.",
         ["Alguém mudou isto ao mesmo tempo. Atualiza e tenta outra vez."] =
             "Someone changed this at the same time. Refresh and try again.",
+        ["Essa palavra-passe é fácil de adivinhar. Junta três ou quatro palavras à tua escolha."] = "That password is easy to guess. Put together three or four words of your choice.",
         ["Demasiados pedidos. Tenta outra vez daqui a {0} segundos."] = "Too many requests. Try again in {0} seconds.",
         ["Demasiadas tentativas erradas. Tenta outra vez daqui a {0} minutos."] = "Too many wrong attempts. Try again in {0} minutes.",
         ["Demasiadas tentativas erradas. Tenta outra vez daqui a um minuto."] = "Too many wrong attempts. Try again in a minute.",

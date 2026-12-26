@@ -498,6 +498,11 @@ public static class AccountEndpoints
             return wrong;
         }
 
+        if (PasswordRules.Check(request.NewPassword, user.Email, user.DisplayName, nameof(request.NewPassword)) is { } easy)
+        {
+            return easy;
+        }
+
         user.PasswordHash = hasher.HashPassword(user, request.NewPassword);
         await db.SaveChangesAsync(ct);
         await sessions.SignOutEverywhereAsync(userId, ct, keep: HouseholdHub.SessionOf(principal));

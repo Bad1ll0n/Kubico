@@ -16,10 +16,10 @@ public record RegisterRequest(
     [property: Required, StringLength(100, MinimumLength = 1)] string DisplayName);
 
 public record LoginRequest(
-    [property: Required, EmailAddress] string Email,
-    [property: Required] string Password);
+    [property: Required, EmailAddress, StringLength(256)] string Email,
+    [property: Required, StringLength(128)] string Password);
 
-public record RefreshRequest([property: Required] string RefreshToken);
+public record RefreshRequest([property: Required, StringLength(200)] string RefreshToken);
 
 /// <summary>
 /// Terminar sessão em todos os dispositivos. Os endereços de calendário subscritos (feed ICS) desta pessoa também
@@ -33,7 +33,7 @@ public record LogoutAllRequest(bool ResetCalendarFeeds = true);
 /// </summary>
 public record TwoFactorChallengeDto(bool TwoFactorRequired, string ChallengeToken);
 
-public record TwoFactorLoginRequest([property: Required] string ChallengeToken, [property: Required] string Code);
+public record TwoFactorLoginRequest([property: Required, StringLength(4000)] string ChallengeToken, [property: Required, StringLength(40)] string Code);
 
 /// <summary>Quem tem a sessão. Os perfis de criança não têm email. <c>Language</c> é a língua em que recebe os avisos ("pt" ou "en").</summary>
 /// <summary><c>Photo</c>: a versão da fotografia de perfil (para a pedir em <c>/api/users/{id}/photo</c>), null sem ela.</summary>
@@ -75,6 +75,11 @@ public static class AuthEndpoints
             CancellationToken ct) =>
         {
             var email = NormalizeEmail(request.Email);
+            if (PasswordRules.Check(request.Password, email, request.DisplayName, nameof(request.Password)) is { } easy)
+            {
+                return easy;
+            }
+
             if (await db.Users.AnyAsync(u => u.Email == email, ct))
             {
                 return Results.Problem(
@@ -247,7 +252,7 @@ public static class AuthEndpoints
     /// Adivinhar a partir de muitos IPs continua travado pelo limite de pedidos por IP (RateLimits.Login).
     /// </summary>
     public static string ThrottleKey(string identity, HttpContext http) =>
-        $"{identity}|{http.Connection.RemoteIpAddress}";
+        $"{identity}|{ClientAddress.Of(http)}";
 
     internal static IResult? CheckPassword(
         LoginThrottle throttle, IPasswordHasher<User> hasher, HttpContext http, User user, string? password)

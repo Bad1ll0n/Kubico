@@ -61,6 +61,9 @@ services:
       Email__From: "${EMAIL_FROM:-Kubico <nao-responder@kubico.local>}"
       Assistant__DailyLimit: ${ASSISTANT_DAILY_LIMIT:-30}
       Assistant__ServerDailyLimit: ${ASSISTANT_SERVER_DAILY_LIMIT:-500}
+    # Sem privilégios de Linux nem forma de os ganhar: uma falha na API não sai do contentor com mais poder.
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     volumes:
       - ./secrets:/run/secrets:ro
     ports:

@@ -27,9 +27,9 @@ Future<_Home> _home(String baseUrl, String tag) async {
   final suffix = DateTime.now().microsecondsSinceEpoch;
   final admin = ApiClient(baseUrl: baseUrl);
   final partner = ApiClient(baseUrl: baseUrl);
-  final adminAuth = await admin.register('admin-$tag$suffix@kubico.test', 'palavra-passe', 'Admin');
+  final adminAuth = await admin.register('admin-$tag$suffix@kubico.test', 'palavra-passe-segura', 'Admin');
   admin.accessToken = adminAuth.accessToken;
-  final partnerAuth = await partner.register('partner-$tag$suffix@kubico.test', 'palavra-passe', 'Parceiro');
+  final partnerAuth = await partner.register('partner-$tag$suffix@kubico.test', 'palavra-passe-segura', 'Parceiro');
   partner.accessToken = partnerAuth.accessToken;
   final household = await admin.createHousehold('Casa $suffix');
   await partner.acceptInvite((await admin.createInvite(household.id, HouseholdRole.adult)).code);
@@ -64,10 +64,10 @@ void main() {
   test('entrar com a palavra-passe, renovar a sessão e sair', () async {
     final suffix = DateTime.now().microsecondsSinceEpoch;
     final email = 'entrar$suffix@kubico.test';
-    await ApiClient(baseUrl: baseUrl!).register(email, 'palavra-passe', 'Ana');
+    await ApiClient(baseUrl: baseUrl!).register(email, 'palavra-passe-segura', 'Ana');
     final api = ApiClient(baseUrl: baseUrl);
 
-    final auth = await api.login(email, 'palavra-passe');
+    final auth = await api.login(email, 'palavra-passe-segura');
     api.accessToken = auth.accessToken;
     expect((await api.getMe()).user.displayName, 'Ana');
 
@@ -160,10 +160,10 @@ void main() {
     final admin = ApiClient(baseUrl: baseUrl!);
     final partner = ApiClient(baseUrl: baseUrl);
 
-    admin.accessToken = (await admin.register('admin$suffix@kubico.test', 'palavra-passe', 'Admin')).accessToken;
+    admin.accessToken = (await admin.register('admin$suffix@kubico.test', 'palavra-passe-segura', 'Admin')).accessToken;
     partner.accessToken = (await partner.register(
       'partner$suffix@kubico.test',
-      'palavra-passe',
+      'palavra-passe-segura',
       'Parceiro',
     )).accessToken;
 
@@ -193,9 +193,9 @@ void main() {
     final admin = ApiClient(baseUrl: baseUrl!);
     final partner = ApiClient(baseUrl: baseUrl);
 
-    final adminAuth = await admin.register('admin-c$suffix@kubico.test', 'palavra-passe', 'Admin');
+    final adminAuth = await admin.register('admin-c$suffix@kubico.test', 'palavra-passe-segura', 'Admin');
     admin.accessToken = adminAuth.accessToken;
-    final partnerAuth = await partner.register('partner-c$suffix@kubico.test', 'palavra-passe', 'Parceiro');
+    final partnerAuth = await partner.register('partner-c$suffix@kubico.test', 'palavra-passe-segura', 'Parceiro');
     partner.accessToken = partnerAuth.accessToken;
 
     final household = await admin.createHousehold('Casa $suffix');

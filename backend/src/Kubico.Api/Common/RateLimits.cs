@@ -50,7 +50,7 @@ public static class RateLimits
                 var limit = section.GetValue(setting, perMinute);
                 options.AddPolicy(name, http => enabled
                     ? RateLimitPartition.GetFixedWindowLimiter(
-                        $"{name}:{http.Connection.RemoteIpAddress}",
+                        $"{name}:{ClientAddress.Of(http)}",
                         _ => new FixedWindowRateLimiterOptions
                         {
                             PermitLimit = limit,
@@ -59,6 +59,21 @@ public static class RateLimits
                         })
                     : RateLimitPartition.GetNoLimiter(name));
             }
+
+            // E um teto largo para tudo o resto, por pessoa (ou por endereço, sem sessão): a app nunca lá chega, um
+            // programa a encher a base ou a varrer a API sim.
+            var total = section.GetValue("TotalPerMinute", 600);
+            options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(http =>
+                enabled && http.Request.Path.StartsWithSegments("/api")
+                    ? RateLimitPartition.GetFixedWindowLimiter(
+                        http.User.Identity?.IsAuthenticated == true ? $"user:{http.User.GetUserId()}" : $"ip:{ClientAddress.Of(http)}",
+                        _ => new FixedWindowRateLimiterOptions
+                        {
+                            PermitLimit = total,
+                            Window = TimeSpan.FromMinutes(1),
+                            QueueLimit = 0,
+                        })
+                    : RateLimitPartition.GetNoLimiter("none"));
 
             options.OnRejected = async (context, ct) =>
             {

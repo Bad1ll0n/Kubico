@@ -10,9 +10,9 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Kubico.Api.Auth;
 
-public record FamilyCodeRequest([property: Required] string FamilyCode);
+public record FamilyCodeRequest([property: Required, StringLength(40)] string FamilyCode);
 
-public record ChildLoginRequest([property: Required] string FamilyCode, Guid UserId, [property: Required] string Pin);
+public record ChildLoginRequest([property: Required, StringLength(40)] string FamilyCode, Guid UserId, [property: Required, StringLength(20)] string Pin);
 
 /// <summary>Um perfil de criança para escolher no ecrã de entrada.</summary>
 public record ChildProfileOptionDto(Guid UserId, string DisplayName, string Color, string? Avatar = null);

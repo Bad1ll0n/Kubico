@@ -89,6 +89,13 @@ public static class PasswordRecoveryEndpoints
         {
             var address = request.Email.Trim().ToLowerInvariant();
             var now = clock.GetUtcNow();
+
+            // Antes de gastar o código: quem escolhe uma fácil tenta outra com o mesmo.
+            if (PasswordRules.Check(request.NewPassword, address, null, nameof(request.NewPassword)) is { } easy)
+            {
+                return easy;
+            }
+
             var reset = await db.PasswordResets.AsNoTracking()
                 .Where(r => r.User.Email == address && r.UsedAt == null && r.ExpiresAt > now)
                 .OrderByDescending(r => r.CreatedAt)

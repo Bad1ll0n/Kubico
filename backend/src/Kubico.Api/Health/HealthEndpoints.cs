@@ -2,6 +2,7 @@ using System.ComponentModel.DataAnnotations;
 using System.Globalization;
 using System.Security.Claims;
 using System.Text.Json;
+using Kubico.Api.Auth;
 using Kubico.Api.Common;
 using Kubico.Api.Households;
 using Kubico.Api.Realtime;
@@ -61,7 +62,8 @@ public static class HealthEndpoints
     {
         var group = api.MapGroup("/households/{householdId:guid}/health")
             .WithTags("Health")
-            .RequireAuthorization();
+            .RequireAuthorization()
+            .RequireActiveSession();
 
         group.MapGet("/", GetHealth);
         group.MapPut("/{userId:guid}/card", SaveCard);
